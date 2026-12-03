@@ -237,6 +237,8 @@ export function renderAppShell(opts: {
 
   if (opts.user.deviceProfile === 'lite') {
     const flatLinks = groups.flatMap((g) => g.items);
+    const activeItem = flatLinks.find((i) => i.key === opts.activeKey);
+    const standardHref = `${bp}${activeItem ? activeItem.href : '/'}?mode=standard`;
     return `<!doctype html>
 <html lang="uz">
 <head>
@@ -270,7 +272,7 @@ button,.btn{background:#0b4fd8;color:#fff;border-color:#0b4fd8;cursor:pointer;te
     <b>QDTU · MASOFAVIY 3 (Lite)</b>
     <div>
       <span>${esc(opts.user.fullName)} (${esc(opts.user.primaryRole)})</span>
-      <a href="${bp}${opts.activeKey === 'home' ? '/' : '/' + opts.activeKey}?mode=standard" style="margin-left:8px;text-decoration:underline">Standard rejim</a>
+      <a href="${standardHref}" style="margin-left:8px;text-decoration:underline">Standard rejim</a>
     </div>
   </div>
 </header>

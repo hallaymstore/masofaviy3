@@ -301,7 +301,7 @@ export async function upsertHemisStudent(
   ipAddress = '',
   userAgent = ''
 ): Promise<{ userId: number; studentId: number; groupId: number | null; facultyId: number | null }> {
-  return withTransaction(async (client) => {
+  const result = await withTransaction(async (client) => {
     let facultyId: number | null = null;
     if (profile.facultyName) {
       const fCode = profile.facultyCode || profile.facultyName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
@@ -458,18 +458,20 @@ export async function upsertHemisStudent(
       ]
     );
 
-    await writeAuditLog({
-      actorUserId: userId,
-      action: 'HEMIS_USER_UPSERT',
-      entityType: 'students',
-      entityId: studentId,
-      ipAddress,
-      userAgent,
-      details: { studentIdNumber: profile.studentIdNumber, group: profile.groupName, faculty: profile.facultyName }
-    });
-
     return { userId, studentId, groupId, facultyId };
   });
+
+  await writeAuditLog({
+    actorUserId: result.userId,
+    action: 'HEMIS_USER_UPSERT',
+    entityType: 'students',
+    entityId: result.studentId,
+    ipAddress,
+    userAgent,
+    details: { studentIdNumber: profile.studentIdNumber, group: profile.groupName, faculty: profile.facultyName }
+  });
+
+  return result;
 }
 
 export async function syncHemisStudentEducationData(

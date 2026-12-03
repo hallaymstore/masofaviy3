@@ -10,7 +10,7 @@ import {
   verifyCsrf
 } from '../auth/session.js';
 import { config } from '../config.js';
-import { query } from '../db/pool.js';
+import { query, withTransaction } from '../db/pool.js';
 import {
   authenticateWithHemis,
   getHemisPublicStats,
@@ -19,8 +19,15 @@ import {
 } from '../hemis/hemis-client.js';
 import { resourceEngine } from '../monitoring/resource-engine.js';
 import { writeAuditLog } from '../security/audit.js';
-import { decryptMfaSecret, verifyPassword, verifyTotpCode } from '../security/crypto.js';
-import { getStorageQuotaStatus } from '../storage/file-store.js';
+import {
+  decryptMfaSecret,
+  encryptMfaSecret,
+  generateTotpSecret,
+  hashPassword,
+  verifyPassword,
+  verifyTotpCode
+} from '../security/crypto.js';
+import { getStorageQuotaStatus, saveUploadedStream } from '../storage/file-store.js';
 import { esc, renderAppShell, renderLoginPage, renderSvgBarChart } from './ui-renderer.js';
 
 const WEEKDAYS = ['', 'Dushanba', 'Seshanba', 'Chorshanba', 'Payshanba', 'Juma', 'Shanba', 'Yakshanba'];
@@ -537,20 +544,47 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
   app.get('/attendance', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
-    const rows = await query<{ attendance_date: Date; status: string; total_seconds: number; late_minutes: number; method: string; student_name: string; subject_name: string }>(
-      `SELECT a.attendance_date, a.status, a.total_seconds, a.late_minutes, a.method, u.full_name AS student_name,
-              COALESCE(sub.name, 'Dars') AS subject_name
-       FROM attendance a
-       JOIN students st ON st.id = a.student_id
-       JOIN users u ON u.id = st.user_id
-       LEFT JOIN schedules sc ON sc.id = a.schedule_id
-       LEFT JOIN subjects sub ON sub.id = sc.subject_id
-       WHERE ($1::bigint IS NULL OR a.student_id = $1)
-       ORDER BY a.attendance_date DESC LIMIT 150`,
-      [user.primaryRole === 'talaba' ? user.studentId ?? 0 : null]
-    );
+    const q = (req.query || {}) as { ok?: string; err?: string };
+    const [rows, students, schedules] = await Promise.all([
+      query<{ attendance_date: Date; status: string; total_seconds: number; late_minutes: number; method: string; student_name: string; subject_name: string }>(
+        `SELECT a.attendance_date, a.status, a.total_seconds, a.late_minutes, a.method, u.full_name AS student_name,
+                COALESCE(sub.name, 'Dars') AS subject_name
+         FROM attendance a
+         JOIN students st ON st.id = a.student_id
+         JOIN users u ON u.id = st.user_id
+         LEFT JOIN schedules sc ON sc.id = a.schedule_id
+         LEFT JOIN subjects sub ON sub.id = sc.subject_id
+         WHERE ($1::bigint IS NULL OR a.student_id = $1)
+         ORDER BY a.attendance_date DESC LIMIT 150`,
+        [user.primaryRole === 'talaba' ? user.studentId ?? 0 : null]
+      ),
+      user.permissions.has('attendance.manage')
+        ? query<{ id: number; full_name: string; student_id_number: string }>(
+            `SELECT st.id, u.full_name, st.student_id_number FROM students st JOIN users u ON u.id = st.user_id ORDER BY u.full_name LIMIT 200`
+          )
+        : Promise.resolve({ rows: [] }),
+      user.permissions.has('attendance.manage')
+        ? query<{ id: number; subject_name: string; group_name: string }>(
+            `SELECT sc.id, sub.name AS subject_name, g.name AS group_name FROM schedules sc JOIN subjects sub ON sub.id = sc.subject_id JOIN groups g ON g.id = sc.group_id WHERE sc.is_active = TRUE ORDER BY sc.weekday, sc.start_time LIMIT 100`
+          )
+        : Promise.resolve({ rows: [] })
+    ]);
 
-    const bodyHtml = `<div class="card">
+    const markForm = user.permissions.has('attendance.manage') && students.rows.length
+      ? `<div class="card">
+          <h3>Qo‘lda davomat belgilash</h3>
+          <form method="post" action="${bp}/attendance/mark-form" class="grid grid-4">
+            <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
+            <div><label>Talaba</label><select name="studentId" required>${students.rows.map((s) => `<option value="${s.id}">${esc(s.full_name)} (${esc(s.student_id_number)})</option>`).join('')}</select></div>
+            <div><label>Dars</label><select name="scheduleId"><option value="">— Umumiy —</option>${schedules.rows.map((sc) => `<option value="${sc.id}">${esc(sc.group_name)} · ${esc(sc.subject_name)}</option>`).join('')}</select></div>
+            <div><label>Sana</label><input type="date" name="date" value="${new Date().toISOString().slice(0, 10)}" required></div>
+            <div><label>Holat</label><select name="status"><option value="present">Qatnashdi</option><option value="late">Kechikdi</option><option value="absent">Qatnashmadi</option><option value="excused">Sababli</option></select></div>
+            <div><button type="submit" class="btn btn-primary">Saqlash</button></div>
+          </form>
+        </div>`
+      : '';
+
+    const bodyHtml = `${markForm}<div class="card">
       <h2>Davomat jurnali</h2>
       <div class="table-wrap"><table>
         <thead><tr><th>Sana</th><th>Talaba</th><th>Fan</th><th>Holat</th><th>Davomiylik</th><th>Kechikish</th><th>Usul</th></tr></thead>
@@ -566,23 +600,58 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
       </table></div>
     </div>`;
     reply.type('text/html; charset=utf-8');
-    return renderAppShell({ user, activeKey: 'attendance', title: 'Davomat', bodyHtml });
+    return renderAppShell({ user, activeKey: 'attendance', title: 'Davomat', bodyHtml, flash: { ok: q.ok, err: q.err } });
+  });
+
+  app.post('/attendance/mark-form', async (req, reply) => {
+    const user = await requireAuth(req, reply);
+    if (!user) return;
+    if (!verifyCsrf(req, user)) return reply.code(403).send('CSRF xato');
+    if (!user.permissions.has('attendance.manage')) return reply.code(403).send('Ruxsat yo‘q');
+    const b = (req.body || {}) as Record<string, string>;
+    await query(
+      `INSERT INTO attendance (lesson_id, schedule_id, student_id, attendance_date, status, method, updated_by)
+       VALUES (NULL, $1, $2, $3::date, $4, 'manual', $5)
+       ON CONFLICT (COALESCE(lesson_id, 0), COALESCE(schedule_id, 0), student_id, attendance_date)
+       DO UPDATE SET status = EXCLUDED.status, method = 'manual', updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
+      [b.scheduleId ? Number(b.scheduleId) : null, Number(b.studentId), b.date || new Date().toISOString().slice(0, 10), b.status || 'present', user.id]
+    );
+    return reply.redirect(`${bp}/attendance?ok=${encodeURIComponent('Davomat saqlandi')}`);
   });
 
   app.get('/grades', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
-    const rows = await query<{ subject_name: string; student_name: string; control_type: string; source_type: string; score: string; max_score: string; created_at: Date }>(
-      `SELECT sub.name AS subject_name, u.full_name AS student_name, gr.control_type, gr.source_type,
-              gr.score::text, gr.max_score::text, gr.created_at
-       FROM grades gr
-       JOIN subjects sub ON sub.id = gr.subject_id
-       JOIN students st ON st.id = gr.student_id
-       JOIN users u ON u.id = st.user_id
-       WHERE ($1::bigint IS NULL OR gr.student_id = $1)
-       ORDER BY gr.created_at DESC LIMIT 200`,
-      [user.primaryRole === 'talaba' ? user.studentId ?? 0 : null]
-    );
+    const q = (req.query || {}) as { ok?: string; err?: string };
+    const [rows, subjects, students] = await Promise.all([
+      query<{ subject_name: string; student_name: string; control_type: string; source_type: string; score: string; max_score: string; created_at: Date }>(
+        `SELECT sub.name AS subject_name, u.full_name AS student_name, gr.control_type, gr.source_type,
+                gr.score::text, gr.max_score::text, gr.created_at
+         FROM grades gr
+         JOIN subjects sub ON sub.id = gr.subject_id
+         JOIN students st ON st.id = gr.student_id
+         JOIN users u ON u.id = st.user_id
+         WHERE ($1::bigint IS NULL OR gr.student_id = $1)
+         ORDER BY gr.created_at DESC LIMIT 200`,
+        [user.primaryRole === 'talaba' ? user.studentId ?? 0 : null]
+      ),
+      user.permissions.has('grades.manage') ? query<{ id: number; name: string }>('SELECT id, name FROM subjects ORDER BY name') : Promise.resolve({ rows: [] }),
+      user.permissions.has('grades.manage') ? query<{ id: number; full_name: string; student_id_number: string }>('SELECT st.id, u.full_name, st.student_id_number FROM students st JOIN users u ON u.id = st.user_id ORDER BY u.full_name LIMIT 200') : Promise.resolve({ rows: [] })
+    ]);
+
+    const gradeForm = user.permissions.has('grades.manage') && subjects.rows.length && students.rows.length
+      ? `<div class="card">
+          <h3>Yangi baho qo‘yish</h3>
+          <form method="post" action="${bp}/grades/create-form" class="grid grid-4">
+            <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
+            <div><label>Talaba</label><select name="studentId" required>${students.rows.map((s) => `<option value="${s.id}">${esc(s.full_name)} (${esc(s.student_id_number)})</option>`).join('')}</select></div>
+            <div><label>Fan</label><select name="subjectId" required>${subjects.rows.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select></div>
+            <div><label>Nazorat turi</label><select name="controlType"><option value="current">Joriy</option><option value="midterm">Oraliq</option><option value="final">Yakuniy</option></select></div>
+            <div><label>Ball (0–100)</label><input type="number" name="score" min="0" max="100" step="0.5" required></div>
+            <div><button type="submit" class="btn btn-primary">Baho qo‘yish</button></div>
+          </form>
+        </div>`
+      : '';
 
     const exportsBar = user.permissions.has('reports.export')
       ? `<div style="display:flex;gap:8px;margin-bottom:10px">
@@ -591,7 +660,7 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
          </div>`
       : '';
 
-    const bodyHtml = `<div class="card">
+    const bodyHtml = `${gradeForm}<div class="card">
       <h2>Elektron jurnal va baholar</h2>
       ${exportsBar}
       <div class="table-wrap"><table>
@@ -603,21 +672,59 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
       </table></div>
     </div>`;
     reply.type('text/html; charset=utf-8');
-    return renderAppShell({ user, activeKey: 'grades', title: 'Elektron jurnal', bodyHtml });
+    return renderAppShell({ user, activeKey: 'grades', title: 'Elektron jurnal', bodyHtml, flash: { ok: q.ok, err: q.err } });
+  });
+
+  app.post('/grades/create-form', async (req, reply) => {
+    const user = await requireAuth(req, reply);
+    if (!user) return;
+    if (!verifyCsrf(req, user)) return reply.code(403).send('CSRF xato');
+    if (!user.permissions.has('grades.manage')) return reply.code(403).send('Ruxsat yo‘q');
+    const b = (req.body || {}) as Record<string, string>;
+    await query(
+      `INSERT INTO grades (subject_id, student_id, control_type, source_type, score, max_score, comment, graded_by)
+       VALUES ($1, $2, $3, 'manual', $4, 100, 'Qo‘lda kiritilgan', $5)`,
+      [Number(b.subjectId), Number(b.studentId), ['current', 'midterm', 'final'].includes(b.controlType) ? b.controlType : 'current', Number(b.score || 0), user.id]
+    );
+    await writeAuditLog({ actorUserId: user.id, action: 'GRADE_FORM_CREATE', entityType: 'grades' });
+    return reply.redirect(`${bp}/grades?ok=${encodeURIComponent('Baho qo‘yildi')}`);
   });
 
   app.get('/exams', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
-    const exams = await query<{ id: number; title: string; exam_type: string; duration_minutes: number; subject_name: string; q_cnt: string }>(
-      `SELECT e.id, e.title, e.exam_type, e.duration_minutes, sub.name AS subject_name,
-              (SELECT COUNT(*)::text FROM questions q WHERE q.exam_id = e.id) AS q_cnt
-       FROM exams e JOIN subjects sub ON sub.id = e.subject_id
-       WHERE ($1 = FALSE OR e.is_published = TRUE)
-       ORDER BY e.created_at DESC LIMIT 50`,
-      [user.primaryRole === 'talaba']
-    );
-    const bodyHtml = `<div class="card">
+    const q = (req.query || {}) as { ok?: string; err?: string };
+    const [exams, subjects, groups] = await Promise.all([
+      query<{ id: number; title: string; exam_type: string; duration_minutes: number; subject_name: string; q_cnt: string }>(
+        `SELECT e.id, e.title, e.exam_type, e.duration_minutes, sub.name AS subject_name,
+                (SELECT COUNT(*)::text FROM questions q WHERE q.exam_id = e.id) AS q_cnt
+         FROM exams e JOIN subjects sub ON sub.id = e.subject_id
+         WHERE ($1 = FALSE OR e.is_published = TRUE)
+         ORDER BY e.created_at DESC LIMIT 50`,
+        [user.primaryRole === 'talaba']
+      ),
+      user.permissions.has('exams.manage') ? query<{ id: number; name: string }>('SELECT id, name FROM subjects ORDER BY name') : Promise.resolve({ rows: [] }),
+      user.permissions.has('exams.manage') ? query<{ id: number; name: string }>('SELECT id, name FROM groups ORDER BY name') : Promise.resolve({ rows: [] })
+    ]);
+    const createExamHtml = user.permissions.has('exams.manage') && subjects.rows.length
+      ? `<div class="card">
+          <h3>Yangi nazorat testi va savol qo‘shish</h3>
+          <form method="post" action="${bp}/exams/create-form" class="grid grid-3">
+            <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
+            <div><label>Test nomi</label><input type="text" name="title" required placeholder="Oraliq nazorat #1"></div>
+            <div><label>Fan</label><select name="subjectId" required>${subjects.rows.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select></div>
+            <div><label>Guruh</label><select name="groupId"><option value="">Barcha</option>${groups.rows.map((g) => `<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select></div>
+            <div><label>Turi</label><select name="examType"><option value="quiz">Joriy test</option><option value="midterm">Oraliq nazorat</option><option value="final">Yakuniy nazorat</option></select></div>
+            <div><label>Vaqt (daq)</label><input type="number" name="durationMinutes" value="20" min="1" max="240"></div>
+            <div><label>1-savol matni</label><input type="text" name="qText" required placeholder="Savolni kiriting"></div>
+            <div><label>A (to‘g‘ri javob)</label><input type="text" name="opt0" required></div>
+            <div><label>B variant</label><input type="text" name="opt1" required></div>
+            <div><label>C variant</label><input type="text" name="opt2" required></div>
+            <div><button type="submit" class="btn btn-primary">Testni yaratish</button></div>
+          </form>
+        </div>`
+      : '';
+    const bodyHtml = `${createExamHtml}<div class="card">
       <h2>Oraliq va yakuniy nazorat testlari</h2>
       <div class="table-wrap"><table>
         <thead><tr><th>Nomi</th><th>Fan</th><th>Turi</th><th>Vaqt</th><th>Savollar</th><th>Amal</th></tr></thead>
@@ -629,7 +736,28 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
       </table></div>
     </div>`;
     reply.type('text/html; charset=utf-8');
-    return renderAppShell({ user, activeKey: 'exams', title: 'Testlar', bodyHtml });
+    return renderAppShell({ user, activeKey: 'exams', title: 'Testlar', bodyHtml, flash: { ok: q.ok, err: q.err } });
+  });
+
+  app.post('/exams/create-form', async (req, reply) => {
+    const user = await requireAuth(req, reply);
+    if (!user) return;
+    if (!verifyCsrf(req, user)) return reply.code(403).send('CSRF xato');
+    if (!user.permissions.has('exams.manage')) return reply.code(403).send('Ruxsat yo‘q');
+    const b = (req.body || {}) as Record<string, string>;
+    await withTransaction(async (client) => {
+      const eRes = await client.query<{ id: number }>(
+        `INSERT INTO exams (subject_id, group_id, created_by, title, exam_type, duration_minutes, is_published)
+         VALUES ($1, $2, $3, $4, $5, $6, TRUE) RETURNING id`,
+        [Number(b.subjectId), b.groupId ? Number(b.groupId) : null, user.id, String(b.title || '').trim(), ['quiz', 'midterm', 'final'].includes(b.examType) ? b.examType : 'midterm', Math.max(1, Number(b.durationMinutes || 20))]
+      );
+      await client.query(
+        `INSERT INTO questions (exam_id, subject_id, created_by, question_text, question_type, options_json, correct_answer_json, points)
+         VALUES ($1, $2, $3, $4, 'single_choice', $5::jsonb, '0'::jsonb, 1)`,
+        [eRes.rows[0].id, Number(b.subjectId), user.id, String(b.qText || '').trim(), JSON.stringify([b.opt0 || 'A', b.opt1 || 'B', b.opt2 || 'C'])]
+      );
+    });
+    return reply.redirect(`${bp}/exams?ok=${encodeURIComponent('Test va savol qo‘shildi')}`);
   });
 
   app.post<{ Params: { id: string } }>('/exams/take/:id', async (req, reply) => {
@@ -724,14 +852,29 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
   app.get('/library', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
-    const q = String((req.query as { q?: string })?.q || '').trim();
+    const qObj = (req.query || {}) as { q?: string; ok?: string; err?: string };
+    const q = String(qObj.q || '').trim();
     const rows = await query<{ id: number; title: string; author: string; resource_type: string; file_id: string | null; external_url: string }>(
       `SELECT id, title, author, resource_type, file_id, external_url FROM library_resources
        WHERE ($1 = '' OR title ILIKE '%' || $1 || '%' OR author ILIKE '%' || $1 || '%')
        ORDER BY created_at DESC LIMIT 100`,
       [q]
     );
-    const bodyHtml = `<div class="card">
+    const uploadHtml = user.permissions.has('library.manage')
+      ? `<div class="card">
+          <h3>Kutubxonaga yangi resurs qo‘shish</h3>
+          <form method="post" action="${bp}/library/create-form" enctype="multipart/form-data" class="grid grid-3">
+            <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
+            <div><label>Nomi</label><input type="text" name="title" required></div>
+            <div><label>Muallif</label><input type="text" name="author"></div>
+            <div><label>Turi</label><select name="resourceType"><option value="book">Kitob</option><option value="lecture_notes">Ma’ruza matni</option><option value="slides">Slayd</option><option value="manual">Qo‘llanma</option></select></div>
+            <div><label>Fayl (PDF/DOCX/PPTX)</label><input type="file" name="file"></div>
+            <div><label>Yoki tashqi havola</label><input type="text" name="externalUrl" placeholder="https://..."></div>
+            <div style="display:flex;align-items:flex-end"><button type="submit" class="btn btn-primary btn-block">Qo‘shish</button></div>
+          </form>
+        </div>`
+      : '';
+    const bodyHtml = `${uploadHtml}<div class="card">
       <h2>Elektron kutubxona</h2>
       <form method="get" action="${bp}/library" style="display:flex;gap:8px;margin-bottom:12px">
         <input type="text" name="q" value="${esc(q)}" placeholder="Kitob yoki muallif nomi...">
@@ -746,19 +889,82 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
       </table></div>
     </div>`;
     reply.type('text/html; charset=utf-8');
-    return renderAppShell({ user, activeKey: 'library', title: 'Elektron kutubxona', bodyHtml });
+    return renderAppShell({ user, activeKey: 'library', title: 'Elektron kutubxona', bodyHtml, flash: { ok: qObj.ok, err: qObj.err } });
+  });
+
+  app.post('/library/create-form', async (req, reply) => {
+    const user = await requireAuth(req, reply);
+    if (!user) return;
+    if (!user.permissions.has('library.manage')) return reply.code(403).send('Ruxsat yo‘q');
+    let title = '';
+    let author = '';
+    let resourceType = 'book';
+    let externalUrl = '';
+    let fileId: string | null = null;
+    let csrfVal = '';
+    if (req.isMultipart()) {
+      for await (const part of req.parts()) {
+        if (part.type === 'file' && part.filename) {
+          const saved = await saveUploadedStream({
+            stream: part.file,
+            originalName: part.filename,
+            mimeType: part.mimetype,
+            category: 'library',
+            uploaderUserId: user.id
+          });
+          fileId = saved.fileId;
+        } else if (part.type === 'file') {
+          await part.toBuffer();
+        } else if (part.fieldname === '_csrf') csrfVal = String(part.value || '');
+        else if (part.fieldname === 'title') title = String(part.value || '').trim();
+        else if (part.fieldname === 'author') author = String(part.value || '').trim();
+        else if (part.fieldname === 'resourceType') resourceType = String(part.value || 'book');
+        else if (part.fieldname === 'externalUrl') externalUrl = String(part.value || '').trim();
+      }
+      if (csrfVal !== user.csrfToken) return reply.code(403).send('CSRF xato');
+    } else {
+      if (!verifyCsrf(req, user)) return reply.code(403).send('CSRF xato');
+      const b = (req.body || {}) as Record<string, string>;
+      title = String(b.title || '').trim();
+      author = String(b.author || '').trim();
+      resourceType = String(b.resourceType || 'book');
+      externalUrl = String(b.externalUrl || '').trim();
+    }
+    if (title) {
+      await query(
+        `INSERT INTO library_resources (uploaded_by, title, author, resource_type, file_id, external_url) VALUES ($1, $2, $3, $4, $5, $6)`,
+        [user.id, title.slice(0, 220), author.slice(0, 160), ['book', 'lecture_notes', 'slides', 'video', 'manual'].includes(resourceType) ? resourceType : 'book', fileId, externalUrl.slice(0, 500)]
+      );
+    }
+    return reply.redirect(`${bp}/library?ok=${encodeURIComponent('Resurs kutubxonaga qo‘shildi')}`);
   });
 
   app.get('/communications', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
+    const qObj = (req.query || {}) as { ok?: string; err?: string };
+    const isStaff = user.primaryRole !== 'talaba';
     const [anns, reqs] = await Promise.all([
-      query<{ title: string; body: string; created_at: Date }>('SELECT title, body, created_at FROM announcements ORDER BY created_at DESC LIMIT 20'),
-      query<{ subject_text: string; status: string; resolution_note: string; created_at: Date }>(
-        `SELECT subject_text, status, resolution_note, created_at FROM student_requests WHERE user_id = $1 OR $2 <> 'talaba' ORDER BY created_at DESC LIMIT 30`,
-        [user.id, user.primaryRole]
+      query<{ title: string; body: string; created_at: Date }>('SELECT title, body, created_at FROM announcements ORDER BY is_pinned DESC, created_at DESC LIMIT 20'),
+      query<{ id: number; subject_text: string; body: string; status: string; resolution_note: string; author_name: string; created_at: Date }>(
+        `SELECT r.id, r.subject_text, r.body, r.status, r.resolution_note, u.full_name AS author_name, r.created_at
+         FROM student_requests r JOIN users u ON u.id = r.user_id
+         WHERE r.user_id = $1 OR $2 = TRUE
+         ORDER BY r.created_at DESC LIMIT 30`,
+        [user.id, isStaff]
       )
     ]);
+    const annForm = isStaff
+      ? `<div class="card">
+          <h3>Yangi e’lon chop etish</h3>
+          <form method="post" action="${bp}/announcements-form">
+            <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
+            <div class="field"><label>Sarlavha</label><input type="text" name="title" required></div>
+            <div class="field"><label>E’lon matni</label><textarea name="body" rows="2" required></textarea></div>
+            <button type="submit" class="btn btn-teal">E’lon qilish</button>
+          </form>
+        </div>`
+      : '';
     const bodyHtml = `<div class="grid grid-2">
       <div class="card">
         <h3>Yangi ariza yuborish</h3>
@@ -771,15 +977,47 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
       </div>
       <div class="card">
         <h3>Arizalar holati</h3>
-        ${reqs.rows.map((r) => `<div style="padding:6px 0;border-bottom:1px solid var(--border)"><b>${esc(r.subject_text)}</b> <span class="badge">${esc(r.status)}</span></div>`).join('') || '<p>Arizalar yo‘q.</p>'}
+        ${reqs.rows.map((r) => `<div style="padding:8px 0;border-bottom:1px solid var(--border)">
+          <b>${esc(r.subject_text)}</b> <span class="badge">${esc(r.status)}</span>
+          <br><small style="color:var(--muted)">${esc(r.author_name)}: ${esc(r.body)}</small>
+          ${isStaff && r.status === 'pending' ? `<form method="post" action="${bp}/requests-review/${r.id}" style="display:flex;gap:6px;margin-top:6px">
+            <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
+            <button type="submit" name="status" value="approved" class="btn btn-sm btn-teal">Tasdiqlash</button>
+            <button type="submit" name="status" value="rejected" class="btn btn-sm btn-danger">Rad etish</button>
+          </form>` : ''}
+        </div>`).join('') || '<p>Arizalar yo‘q.</p>'}
       </div>
     </div>
+    ${annForm}
     <div class="card">
       <h3>E’lonlar</h3>
       ${anns.rows.map((a) => `<div style="padding:6px 0;border-bottom:1px solid var(--border)"><b>${esc(a.title)}</b><p style="margin:3px 0">${esc(a.body)}</p></div>`).join('') || '<p>E’lonlar yo‘q.</p>'}
     </div>`;
     reply.type('text/html; charset=utf-8');
-    return renderAppShell({ user, activeKey: 'comm', title: 'Bildirishnoma va arizalar', bodyHtml });
+    return renderAppShell({ user, activeKey: 'comm', title: 'Bildirishnoma va arizalar', bodyHtml, flash: { ok: qObj.ok, err: qObj.err } });
+  });
+
+  app.post('/announcements-form', async (req, reply) => {
+    const user = await requireAuth(req, reply);
+    if (!user) return;
+    if (!verifyCsrf(req, user)) return reply.code(403).send('CSRF xato');
+    if (user.primaryRole === 'talaba') return reply.code(403).send('Ruxsat yo‘q');
+    const b = (req.body || {}) as Record<string, string>;
+    if (b.title && b.body) {
+      await query('INSERT INTO announcements (author_user_id, title, body) VALUES ($1, $2, $3)', [user.id, b.title.slice(0, 200), b.body.slice(0, 3000)]);
+    }
+    return reply.redirect(`${bp}/communications?ok=${encodeURIComponent('E’lon joylandi')}`);
+  });
+
+  app.post<{ Params: { id: string } }>('/requests-review/:id', async (req, reply) => {
+    const user = await requireAuth(req, reply);
+    if (!user) return;
+    if (!verifyCsrf(req, user)) return reply.code(403).send('CSRF xato');
+    if (user.primaryRole === 'talaba') return reply.code(403).send('Ruxsat yo‘q');
+    const b = (req.body || {}) as { status?: string };
+    const status = b.status === 'approved' ? 'approved' : 'rejected';
+    await query('UPDATE student_requests SET status = $1, reviewed_by = $2, updated_at = NOW() WHERE id = $3', [status, user.id, Number(req.params.id)]);
+    return reply.redirect(`${bp}/communications?ok=${encodeURIComponent('Ariza holati yangilandi')}`);
   });
 
   app.post('/requests-form', async (req, reply) => {
@@ -873,9 +1111,18 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
   app.get('/manage', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
-    if (!user.permissions.has('structure.manage') && !user.permissions.has('users.manage')) {
+    if (!user.permissions.has('structure.manage') && !user.permissions.has('users.manage') && !user.permissions.has('schedule.manage')) {
       return reply.code(403).send('Ruxsat yo‘q');
     }
+    const qObj = (req.query || {}) as { ok?: string; err?: string };
+    const [faculties, groups, subjects, teachers, usersList] = await Promise.all([
+      query<{ id: number; name: string }>('SELECT id, name FROM faculties WHERE is_active = TRUE ORDER BY name'),
+      query<{ id: number; name: string; education_form: string }>('SELECT id, name, education_form FROM groups WHERE is_active = TRUE ORDER BY name'),
+      query<{ id: number; name: string; code: string }>('SELECT id, name, code FROM subjects WHERE is_active = TRUE ORDER BY name'),
+      query<{ id: number; full_name: string }>('SELECT t.id, u.full_name FROM teachers t JOIN users u ON u.id = t.user_id ORDER BY u.full_name'),
+      query<{ id: number; login: string; full_name: string; primary_role: string; auth_source: string }>('SELECT id, login, full_name, primary_role, auth_source FROM users ORDER BY id DESC LIMIT 50')
+    ]);
+
     const bodyHtml = `<div class="grid grid-2">
       <div class="card">
         <h3>HEMIS ommaviy tuzilmani sinxronlash</h3>
@@ -894,36 +1141,247 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
           <button type="submit" class="btn btn-primary">Import qilish</button>
         </form>
       </div>
+    </div>
+
+    <div class="grid grid-3">
+      <div class="card">
+        <h3>Fakultet qo‘shish</h3>
+        <form method="post" action="${bp}/manage/faculty-form">
+          <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
+          <div class="field"><label>Nomi</label><input type="text" name="name" required></div>
+          <button type="submit" class="btn btn-primary btn-sm">Qo‘shish</button>
+        </form>
+      </div>
+      <div class="card">
+        <h3>Guruh qo‘shish</h3>
+        <form method="post" action="${bp}/manage/group-form">
+          <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
+          <div class="field"><label>Guruh nomi</label><input type="text" name="name" required placeholder="SI-101-26"></div>
+          <div class="field"><label>Fakultet</label><select name="facultyId"><option value="">—</option>${faculties.rows.map((f) => `<option value="${f.id}">${esc(f.name)}</option>`).join('')}</select></div>
+          <div class="field"><label>Ta’lim shakli</label><select name="educationForm"><option value="kunduzgi">Kunduzgi</option><option value="masofaviy">Masofaviy</option><option value="sirtqi">Sirtqi</option><option value="kechki">Kechki</option></select></div>
+          <button type="submit" class="btn btn-primary btn-sm">Qo‘shish</button>
+        </form>
+      </div>
+      <div class="card">
+        <h3>Fan qo‘shish</h3>
+        <form method="post" action="${bp}/manage/subject-form">
+          <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
+          <div class="field"><label>Fan nomi</label><input type="text" name="name" required></div>
+          <div class="field"><label>Kod</label><input type="text" name="code" placeholder="CS-101"></div>
+          <button type="submit" class="btn btn-primary btn-sm">Qo‘shish</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="grid grid-2">
+      <div class="card">
+        <h3>Foydalanuvchi / Xodim / O‘qituvchi yaratish</h3>
+        <form method="post" action="${bp}/manage/user-form" class="grid grid-2">
+          <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
+          <div><label>Login</label><input type="text" name="login" required></div>
+          <div><label>Parol (kamida 8 belgi)</label><input type="password" name="password" required minlength="8"></div>
+          <div><label>F.I.Sh.</label><input type="text" name="fullName" required></div>
+          <div><label>Rol</label><select name="role">
+            <option value="oqituvchi">O‘qituvchi</option>
+            <option value="talaba">Talaba</option>
+            <option value="dekan">Dekan</option>
+            <option value="kafedra_mudiri">Kafedra mudiri</option>
+            <option value="tyutor">Tyutor</option>
+            <option value="texnik_xodim">Texnik xodim</option>
+            <option value="prorektor">Prorektor</option>
+            <option value="rektor">Rektor</option>
+            <option value="admin">Admin</option>
+          </select></div>
+          <div><label>Guruh (talaba bo‘lsa)</label><select name="groupId"><option value="">—</option>${groups.rows.map((g) => `<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select></div>
+          <div style="display:flex;align-items:flex-end"><button type="submit" class="btn btn-teal btn-block">Yaratish</button></div>
+        </form>
+      </div>
+
+      <div class="card">
+        <h3>Dars jadvaliga dars qo‘shish (to‘qnashuv nazorati bilan)</h3>
+        <form method="post" action="${bp}/manage/schedule-form" class="grid grid-2">
+          <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
+          <div><label>Fan</label><select name="subjectId" required>${subjects.rows.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select></div>
+          <div><label>Guruh</label><select name="groupId" required>${groups.rows.map((g) => `<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select></div>
+          <div><label>O‘qituvchi</label><select name="teacherId" required>${teachers.rows.map((t) => `<option value="${t.id}">${esc(t.full_name)}</option>`).join('')}</select></div>
+          <div><label>Hafta kuni</label><select name="weekday"><option value="1">Dushanba</option><option value="2">Seshanba</option><option value="3">Chorshanba</option><option value="4">Payshanba</option><option value="5">Juma</option><option value="6">Shanba</option></select></div>
+          <div><label>Boshlanish</label><input type="time" name="startTime" value="08:30" required></div>
+          <div><label>Tugash</label><input type="time" name="endTime" value="09:50" required></div>
+          <div style="grid-column:1/-1"><button type="submit" class="btn btn-primary">Jadvalga qo‘shish</button></div>
+        </form>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Oxirgi foydalanuvchilar (${usersList.rows.length})</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Login</th><th>F.I.Sh.</th><th>Rol</th><th>Manba</th></tr></thead>
+        <tbody>${usersList.rows.map((u) => `<tr><td><code>${esc(u.login)}</code></td><td>${esc(u.full_name)}</td><td><span class="badge">${esc(u.primary_role)}</span></td><td>${esc(u.auth_source)}</td></tr>`).join('')}</tbody>
+      </table></div>
     </div>`;
     reply.type('text/html; charset=utf-8');
-    return renderAppShell({ user, activeKey: 'manage', title: 'Tuzilma va import', bodyHtml });
+    return renderAppShell({ user, activeKey: 'manage', title: 'Tuzilma va import', bodyHtml, flash: { ok: qObj.ok, err: qObj.err } });
   });
 
   app.post('/manage/sync-hemis-form', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
     if (!verifyCsrf(req, user)) return reply.code(403).send('CSRF xato');
-    // Reuse API endpoint logic directly via internal inject
-    await app.inject({
+    const res = await app.inject({
       method: 'POST',
       url: '/api/academic/sync-hemis-public',
       headers: { cookie: req.headers.cookie || '', 'x-csrf-token': user.csrfToken }
     });
-    return reply.redirect(`${bp}/manage`);
+    const j = res.json();
+    if (res.statusCode >= 400) {
+      return reply.redirect(`${bp}/manage?err=${encodeURIComponent(j?.message || 'HEMIS sinxronlash xatosi')}`);
+    }
+    return reply.redirect(`${bp}/manage?ok=${encodeURIComponent(`Sinxronlandi: ${j.facultiesSynced} fakultet, ${j.programsSynced} yo‘nalish`)}`);
+  });
+
+  app.post('/manage/faculty-form', async (req, reply) => {
+    const user = await requireAuth(req, reply);
+    if (!user) return;
+    if (!verifyCsrf(req, user)) return reply.code(403).send('CSRF xato');
+    const b = (req.body || {}) as { name?: string };
+    const r = await app.inject({ method: 'POST', url: '/api/academic/faculties', headers: { cookie: req.headers.cookie || '', 'x-csrf-token': user.csrfToken }, payload: { name: b.name } });
+    const j = r.json();
+    return reply.redirect(`${bp}/manage?${r.statusCode < 400 ? 'ok=' + encodeURIComponent('Fakultet qo‘shildi') : 'err=' + encodeURIComponent(j?.message || 'Xato')}`);
+  });
+
+  app.post('/manage/group-form', async (req, reply) => {
+    const user = await requireAuth(req, reply);
+    if (!user) return;
+    if (!verifyCsrf(req, user)) return reply.code(403).send('CSRF xato');
+    const b = (req.body || {}) as { name?: string; facultyId?: string; educationForm?: string };
+    const r = await app.inject({
+      method: 'POST',
+      url: '/api/academic/groups',
+      headers: { cookie: req.headers.cookie || '', 'x-csrf-token': user.csrfToken },
+      payload: { name: b.name, facultyId: b.facultyId ? Number(b.facultyId) : undefined, educationForm: b.educationForm || 'kunduzgi' }
+    });
+    const j = r.json();
+    return reply.redirect(`${bp}/manage?${r.statusCode < 400 ? 'ok=' + encodeURIComponent('Guruh qo‘shildi') : 'err=' + encodeURIComponent(j?.message || 'Xato')}`);
+  });
+
+  app.post('/manage/subject-form', async (req, reply) => {
+    const user = await requireAuth(req, reply);
+    if (!user) return;
+    if (!verifyCsrf(req, user)) return reply.code(403).send('CSRF xato');
+    const b = (req.body || {}) as { name?: string; code?: string };
+    const r = await app.inject({ method: 'POST', url: '/api/academic/subjects', headers: { cookie: req.headers.cookie || '', 'x-csrf-token': user.csrfToken }, payload: { name: b.name, code: b.code || undefined } });
+    const j = r.json();
+    return reply.redirect(`${bp}/manage?${r.statusCode < 400 ? 'ok=' + encodeURIComponent('Fan qo‘shildi') : 'err=' + encodeURIComponent(j?.message || 'Xato')}`);
+  });
+
+  app.post('/manage/user-form', async (req, reply) => {
+    const user = await requireAuth(req, reply);
+    if (!user) return;
+    if (!verifyCsrf(req, user)) return reply.code(403).send('CSRF xato');
+    const b = (req.body || {}) as { login?: string; password?: string; fullName?: string; role?: string; groupId?: string };
+    const r = await app.inject({
+      method: 'POST',
+      url: '/api/users',
+      headers: { cookie: req.headers.cookie || '', 'x-csrf-token': user.csrfToken },
+      payload: { login: b.login, password: b.password, fullName: b.fullName, role: b.role, groupId: b.groupId ? Number(b.groupId) : undefined }
+    });
+    const j = r.json();
+    return reply.redirect(`${bp}/manage?${r.statusCode < 400 ? 'ok=' + encodeURIComponent('Foydalanuvchi yaratildi') : 'err=' + encodeURIComponent(j?.message || 'Xato')}`);
+  });
+
+  app.post('/manage/schedule-form', async (req, reply) => {
+    const user = await requireAuth(req, reply);
+    if (!user) return;
+    if (!verifyCsrf(req, user)) return reply.code(403).send('CSRF xato');
+    const b = (req.body || {}) as Record<string, string>;
+    const r = await app.inject({
+      method: 'POST',
+      url: '/api/schedules',
+      headers: { cookie: req.headers.cookie || '', 'x-csrf-token': user.csrfToken },
+      payload: {
+        subjectId: Number(b.subjectId),
+        groupId: Number(b.groupId),
+        teacherId: Number(b.teacherId),
+        weekday: Number(b.weekday),
+        startTime: b.startTime,
+        endTime: b.endTime
+      }
+    });
+    const j = r.json();
+    return reply.redirect(`${bp}/manage?${r.statusCode < 400 ? 'ok=' + encodeURIComponent('Dars jadvalga qo‘shildi') : 'err=' + encodeURIComponent(j?.message || 'Xato')}`);
   });
 
   app.get('/profile', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
-    const bodyHtml = `<div class="card">
-      <h2>Shaxsiy profil va xavfsizlik</h2>
-      <p><b>F.I.Sh.:</b> ${esc(user.fullName)}</p>
-      <p><b>Login:</b> <code>${esc(user.login)}</code></p>
-      <p><b>Rol:</b> <span class="badge badge-teal">${esc(user.primaryRole)}</span></p>
-      <p><b>Manba:</b> ${esc(user.authSource)} · <b>2FA (MFA):</b> ${user.mfaEnabled ? 'Yoqilgan' : 'Yoqilmagan'}</p>
-      <p><b>Interfeys rejimi:</b> ${esc(user.deviceProfile)} (<a href="${bp}/profile?mode=lite">Lite</a> / <a href="${bp}/profile?mode=standard">Standard</a>)</p>
+    const qObj = (req.query || {}) as { ok?: string; err?: string; mfaSecret?: string };
+    const bodyHtml = `<div class="grid grid-2">
+      <div class="card">
+        <h2>Shaxsiy profil va xavfsizlik</h2>
+        <p><b>F.I.Sh.:</b> ${esc(user.fullName)}</p>
+        <p><b>Login:</b> <code>${esc(user.login)}</code></p>
+        <p><b>Rol:</b> <span class="badge badge-teal">${esc(user.primaryRole)}</span></p>
+        <p><b>Manba:</b> ${esc(user.authSource)} · <b>2FA (MFA):</b> ${user.mfaEnabled ? '<span class="badge badge-ok">Yoqilgan</span>' : '<span class="badge badge-warn">Yoqilmagan</span>'}</p>
+        <p><b>Interfeys rejimi:</b> ${esc(user.deviceProfile)} (<a href="${bp}/profile?mode=lite">Lite</a> / <a href="${bp}/profile?mode=standard">Standard</a>)</p>
+      </div>
+      <div class="card">
+        <h3>2-bosqichli himoya (TOTP 2FA)</h3>
+        ${qObj.mfaSecret ? `<div class="alert alert-ok">Authenticator ilovangizga kalitni kiriting: <code>${esc(qObj.mfaSecret)}</code></div>
+          <form method="post" action="${bp}/profile/mfa-enable-form">
+            <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
+            <div class="field"><label>6 xonali kodni tasdiqlang</label><input type="text" name="code" required pattern="\\d{6}"></div>
+            <button type="submit" class="btn btn-teal">2FA ni faollashtirish</button>
+          </form>`
+        : `<form method="post" action="${bp}/profile/mfa-setup-form">
+            <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
+            <button type="submit" class="btn btn-primary">${user.mfaEnabled ? '2FA kalitini yangilash' : '2FA kaliti yaratish'}</button>
+          </form>`}
+        ${user.authSource === 'local' ? `<hr style="margin:14px 0;border:0;border-top:1px solid var(--border)">
+          <h3>Parolni o‘zgartirish</h3>
+          <form method="post" action="${bp}/profile/password-form">
+            <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
+            <div class="field"><label>Yangi parol (kamida 8 belgi)</label><input type="password" name="newPassword" required minlength="8"></div>
+            <button type="submit" class="btn btn-sm">Parolni yangilash</button>
+          </form>` : ''}
+      </div>
     </div>`;
     reply.type('text/html; charset=utf-8');
-    return renderAppShell({ user, activeKey: 'profile', title: 'Profil va xavfsizlik', bodyHtml });
+    return renderAppShell({ user, activeKey: 'profile', title: 'Profil va xavfsizlik', bodyHtml, flash: { ok: qObj.ok, err: qObj.err } });
+  });
+
+  app.post('/profile/mfa-setup-form', async (req, reply) => {
+    const user = await requireAuth(req, reply);
+    if (!user) return;
+    if (!verifyCsrf(req, user)) return reply.code(403).send('CSRF xato');
+    const secret = generateTotpSecret();
+    await query('UPDATE users SET mfa_secret_enc = $1, updated_at = NOW() WHERE id = $2', [encryptMfaSecret(secret), user.id]);
+    return reply.redirect(`${bp}/profile?mfaSecret=${encodeURIComponent(secret)}`);
+  });
+
+  app.post('/profile/mfa-enable-form', async (req, reply) => {
+    const user = await requireAuth(req, reply);
+    if (!user) return;
+    if (!verifyCsrf(req, user)) return reply.code(403).send('CSRF xato');
+    const b = (req.body || {}) as { code?: string };
+    const r = await query<{ mfa_secret_enc: string | null }>('SELECT mfa_secret_enc FROM users WHERE id = $1', [user.id]);
+    const secret = decryptMfaSecret(r.rows[0]?.mfa_secret_enc || '');
+    if (!verifyTotpCode(secret, String(b.code || ''))) {
+      return reply.redirect(`${bp}/profile?err=${encodeURIComponent('2FA kod noto‘g‘ri')}`);
+    }
+    await query('UPDATE users SET mfa_enabled = TRUE, updated_at = NOW() WHERE id = $1', [user.id]);
+    return reply.redirect(`${bp}/profile?ok=${encodeURIComponent('2FA muvaffaqiyatli yoqildi')}`);
+  });
+
+  app.post('/profile/password-form', async (req, reply) => {
+    const user = await requireAuth(req, reply);
+    if (!user) return;
+    if (!verifyCsrf(req, user)) return reply.code(403).send('CSRF xato');
+    const b = (req.body || {}) as { newPassword?: string };
+    const pw = String(b.newPassword || '');
+    if (pw.length < 8) return reply.redirect(`${bp}/profile?err=${encodeURIComponent('Parol kamida 8 belgi bo‘lsin')}`);
+    const hash = await hashPassword(pw);
+    await query('UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2', [hash, user.id]);
+    await writeAuditLog({ actorUserId: user.id, action: 'PASSWORD_CHANGED', entityType: 'users', entityId: user.id });
+    return reply.redirect(`${bp}/profile?ok=${encodeURIComponent('Parol yangilandi')}`);
   });
 }
