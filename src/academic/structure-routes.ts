@@ -150,7 +150,7 @@ export async function registerStructureRoutes(app: FastifyInstance): Promise<voi
                VALUES ($1, $2, $3, TRUE, NOW())
                ON CONFLICT (hemis_id) DO UPDATE SET name = EXCLUDED.name, updated_at = NOW()
                RETURNING id`,
-              [sp.facultyCode || fKey, fKey, sp.facultyName]
+              [fKey, fKey, sp.facultyName]
             );
             facId = fRes.rows[0].id;
             seenFac.set(fKey, facId);
