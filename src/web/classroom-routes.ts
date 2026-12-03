@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import { requireAuth, verifyCsrf, type AuthUser } from '../auth/session.js';
 import { config } from '../config.js';
 import { query } from '../db/pool.js';
+import { saveUploadedStream } from '../storage/file-store.js';
 import { sendPortalNotification } from './portal-extras.js';
 import { esc, execStatusBadge, fmtDate, lessonTypeBadge, renderAppShell, WEEKDAYS } from './ui-renderer.js';
 
@@ -78,7 +79,7 @@ export async function registerClassroomRoutes(app: FastifyInstance): Promise<voi
 
     const isHost = user.id === sc.teacher_user_id || user.permissions.has('attendance.manage') || user.permissions.has('live.host');
 
-    const [polls, votes, myVotes, questions, fbStats, myFb, fbDetails, recentDates, activeQr, roster] = await Promise.all([
+    const [polls, votes, myVotes, questions, fbStats, myFb, fbDetails, recentDates, activeQr, roster, presentations] = await Promise.all([
       query<{ id: number; question: string; options_json: string[]; is_open: boolean; created_at: Date }>(
         `SELECT id, question, options_json, is_open, created_at FROM classroom_polls
          WHERE schedule_id = $1 AND poll_date = $2::date ORDER BY id DESC LIMIT 10`,
@@ -138,10 +139,10 @@ export async function registerClassroomRoutes(app: FastifyInstance): Promise<voi
         : Promise.resolve({ rows: [] }),
       isHost
         ? query<{
-            student_id: number; user_id: number; full_name: string; student_code: string;
+            student_id: number; user_id: number; full_name: string; student_id_number: string;
             att_status: string | null; grade_score: string | null;
           }>(
-            `SELECT s.id AS student_id, u.id AS user_id, u.full_name, s.student_code,
+            `SELECT s.id AS student_id, u.id AS user_id, u.full_name, s.student_id_number,
                     att.status AS att_status, gr.score::text AS grade_score
              FROM students s
              JOIN users u ON u.id = s.user_id
@@ -162,7 +163,21 @@ export async function registerClassroomRoutes(app: FastifyInstance): Promise<voi
              ORDER BY u.full_name ASC`,
             [scheduleId, targetDate, sc.subject_id, sc.group_id]
           )
-        : Promise.resolve({ rows: [] })
+        : Promise.resolve({ rows: [] }),
+      query<{
+        id: number; title: string; file_id: string; original_name: string; size_bytes: string;
+        status: string; author_name: string; student_id: number | null; created_at: Date;
+      }>(
+        `SELECT p.id, p.title, p.file_id, f.original_name, f.size_bytes::text, p.status,
+                u.full_name AS author_name, st.id AS student_id, p.created_at
+         FROM classroom_presentations p
+         JOIN files f ON f.id = p.file_id
+         JOIN users u ON u.id = p.uploader_user_id
+         LEFT JOIN students st ON st.user_id = u.id
+         WHERE p.schedule_id = $1 AND p.lesson_date = $2::date
+         ORDER BY p.id DESC LIMIT 50`,
+        [scheduleId, targetDate]
+      )
     ]);
 
     const voteCounts = new Map<string, number>();
@@ -257,6 +272,70 @@ export async function registerClassroomRoutes(app: FastifyInstance): Promise<voi
         </div>
       </div>
 
+      <div class="card" style="margin-bottom:14px">
+        <div class="section-head">
+          <div>
+            <h3>🖥️ Amaliy dars taqdimotlari & Elektron Doska (${presentations.rows.length})</h3>
+            <p class="section-sub">Talabalar tayyorlagan PPT/PPTX, PDF, Word, Excel yoki rasmlarni yuklab, auditoriya elektron doskasida Full Screen ochib tushuntirishlari mumkin</p>
+          </div>
+          <span class="badge badge-teal">PPT · PDF · DOCX · XLSX</span>
+        </div>
+        <form method="post" action="${bp}/classroom/${scheduleId}/presentations-form" enctype="multipart/form-data" class="item-card accent-teal" style="margin-bottom:12px">
+          <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
+          <input type="hidden" name="date" value="${esc(targetDate)}">
+          <div class="grid grid-3" style="align-items:end">
+            <div class="field" style="margin:0">
+              <label>Taqdimot / Mavzu nomi</label>
+              <input type="text" name="title" required placeholder="Masalan: 3-amaliy ish — Moliyaviy tahlil">
+            </div>
+            <div class="field" style="margin:0">
+              <label>Fayl (PPTX, PDF, DOCX, XLSX, Rasm, Video)</label>
+              <input type="file" name="file" required accept=".ppt,.pptx,.odp,.pdf,.doc,.docx,.odt,.xls,.xlsx,.xlsm,.ods,.csv,.txt,.png,.jpg,.jpeg,.webp,.mp4">
+            </div>
+            <div>
+              <button type="submit" class="btn btn-teal btn-block">📤 Taqdimotni joylash</button>
+            </div>
+          </div>
+        </form>
+        ${presentations.rows.length ? `
+          <div class="item-grid">
+            ${presentations.rows.map((p) => {
+              const extLabel = (p.original_name.split('.').pop() || 'FAYL').toUpperCase();
+              const kb = Math.max(1, Math.round(Number(p.size_bytes || 0) / 1024));
+              const statusBadge = p.status === 'presented'
+                ? '<span class="badge badge-ok">Himoya qilindi ✓</span>'
+                : '<span class="badge badge-blue">Doskaga tayyor</span>';
+              return `<div class="item-card ${p.status === 'presented' ? 'accent-ok' : 'accent-blue'}">
+                <div class="item-top">
+                  <span class="badge badge-blue">${esc(extLabel)} · ${kb >= 1024 ? `${(kb / 1024).toFixed(1)} MB` : `${kb} KB`}</span>
+                  ${statusBadge}
+                </div>
+                <div class="item-title">${esc(p.title)}</div>
+                <div class="item-meta">Tayyorladi: <b>${esc(p.author_name)}</b> · ${esc(fmtDate(p.created_at, true))}</div>
+                <div style="font-size:12px;color:var(--muted);margin-bottom:8px">${esc(p.original_name)}</div>
+                <div class="item-foot" style="gap:6px;flex-wrap:wrap">
+                  <a class="btn btn-sm btn-teal" href="${bp}/files/${esc(p.file_id)}/view?board=1&presId=${p.id}&scheduleId=${scheduleId}&date=${esc(targetDate)}">🖥️ Elektron doskada ochish (Full Screen)</a>
+                  <a class="btn btn-sm" href="${bp}/api/files/${esc(p.file_id)}?download=1">⬇ Yuklab olish</a>
+                </div>
+                ${isHost && p.student_id ? `
+                  <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:8px;padding-top:8px;border-top:1px solid var(--border);align-items:center">
+                    <span style="font-size:12px;color:var(--muted)">Baholash:</span>
+                    ${[5, 4, 3, 2].map((gVal) => `
+                      <form method="post" action="${bp}/classroom/${scheduleId}/presentation-grade/${p.id}" style="margin:0">
+                        <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
+                        <input type="hidden" name="date" value="${esc(targetDate)}">
+                        <input type="hidden" name="gradeScore" value="${gVal}">
+                        <button type="submit" class="btn btn-sm ${gVal >= 4 ? 'btn-primary' : ''}">${gVal}</button>
+                      </form>
+                    `).join('')}
+                  </div>
+                ` : ''}
+              </div>`;
+            }).join('')}
+          </div>
+        ` : '<p class="muted" style="margin:0">Ushbu dars sanasi uchun hali talabalar taqdimoti yuklanmagan.</p>'}
+      </div>
+
       ${isHost ? `
         <div class="card" style="margin-bottom:14px">
           <div class="section-head">
@@ -274,7 +353,7 @@ export async function registerClassroomRoutes(app: FastifyInstance): Promise<voi
               <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
                 <div>
                   <span class="badge badge-blue">🎲 Tanlangan talaba</span>
-                  <div style="font-size:18px;font-weight:700;margin-top:4px">${esc(pickedStudent.full_name)} <small style="color:var(--muted)">(${esc(pickedStudent.student_code || '')})</small></div>
+                  <div style="font-size:18px;font-weight:700;margin-top:4px">${esc(pickedStudent.full_name)} <small style="color:var(--muted)">(${esc(pickedStudent.student_id_number || '')})</small></div>
                   <div class="item-meta">Joriy holat: ${attBadge(pickedStudent.att_status)} ${pickedStudent.grade_score ? `· Bugungi baho: <b>${esc(pickedStudent.grade_score)} / 5</b>` : ''}</div>
                 </div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
@@ -307,7 +386,7 @@ export async function registerClassroomRoutes(app: FastifyInstance): Promise<voi
                 <tbody>
                   ${roster.rows.map((st) => `
                     <tr>
-                      <td><b>${esc(st.full_name)}</b><br><small style="color:var(--muted)">${esc(st.student_code || '')}</small></td>
+                      <td><b>${esc(st.full_name)}</b><br><small style="color:var(--muted)">${esc(st.student_id_number || '')}</small></td>
                       <td>${attBadge(st.att_status)}</td>
                       <td>${st.grade_score ? `<span class="badge badge-ok">${esc(st.grade_score)} / 5</span>` : '<span class="muted">—</span>'}</td>
                       <td>
@@ -586,6 +665,107 @@ export async function registerClassroomRoutes(app: FastifyInstance): Promise<voi
     return classroomRedirect(reply, bp, scheduleId, dateStr, {
       ok: `${stu.full_name} — ${msgs.join(', ') || 'yangilandi'}`
     });
+  });
+
+  app.post<{ Params: { scheduleId: string } }>('/classroom/:scheduleId/presentations-form', async (req, reply) => {
+    const user = await requireAuth(req, reply);
+    if (!user) return;
+    const scheduleId = Number(req.params.scheduleId);
+    let dateStr = todayTashkent();
+    let title = '';
+    let csrfVal = '';
+    let savedFileId: string | null = null;
+    let savedName = '';
+
+    if (req.isMultipart()) {
+      for await (const part of req.parts()) {
+        if (part.type === 'file' && part.filename) {
+          const saved = await saveUploadedStream({
+            stream: part.file,
+            originalName: part.filename,
+            mimeType: part.mimetype,
+            category: 'presentation',
+            uploaderUserId: user.id
+          });
+          savedFileId = saved.fileId;
+          savedName = part.filename;
+        } else if (part.type === 'file') {
+          await part.toBuffer();
+        } else if (part.fieldname === '_csrf') {
+          csrfVal = String(part.value || '');
+        } else if (part.fieldname === 'date') {
+          dateStr = resolveDateStr(String(part.value || ''));
+        } else if (part.fieldname === 'title') {
+          title = String(part.value || '').trim();
+        }
+      }
+      if (csrfVal !== user.csrfToken) return reply.code(403).send('CSRF xato');
+    } else {
+      return reply.code(400).send('Multipart shakl talab etiladi');
+    }
+
+    if (!savedFileId) {
+      return classroomRedirect(reply, bp, scheduleId, dateStr, { err: 'Iltimos, taqdimot faylini tanlang' });
+    }
+    const cleanTitle = (title || savedName || 'Talaba taqdimoti').slice(0, 200);
+    await query(
+      `INSERT INTO classroom_presentations (schedule_id, lesson_date, uploader_user_id, title, file_id)
+       VALUES ($1, $2::date, $3, $4, $5)`,
+      [scheduleId, dateStr, user.id, cleanTitle, savedFileId]
+    );
+    return classroomRedirect(reply, bp, scheduleId, dateStr, { ok: `Taqdimot joylandi: ${cleanTitle}` });
+  });
+
+  app.post<{ Params: { scheduleId: string; presId: string } }>('/classroom/:scheduleId/presentation-grade/:presId', async (req, reply) => {
+    const user = await requireAuth(req, reply);
+    if (!user) return;
+    if (!verifyCsrf(req, user)) return reply.code(403).send('CSRF xato');
+    const scheduleId = Number(req.params.scheduleId);
+    const presId = Number(req.params.presId);
+    if (!(await isScheduleHost(user, scheduleId))) return reply.code(403).send('Ruxsat yo‘q');
+
+    const b = (req.body || {}) as { date?: string; gradeScore?: string; returnView?: string };
+    const dateStr = resolveDateStr(b.date);
+    const score = Math.max(2, Math.min(5, Math.round(Number(b.gradeScore || 5))));
+
+    const pRes = await query<{
+      id: number; title: string; file_id: string; uploader_user_id: number;
+      student_id: number | null; full_name: string; subject_id: number; subject_name: string;
+    }>(
+      `SELECT p.id, p.title, p.file_id, p.uploader_user_id, st.id AS student_id, u.full_name,
+              sc.subject_id, sub.name AS subject_name
+       FROM classroom_presentations p
+       JOIN users u ON u.id = p.uploader_user_id
+       LEFT JOIN students st ON st.user_id = u.id
+       JOIN schedules sc ON sc.id = p.schedule_id
+       JOIN subjects sub ON sub.id = sc.subject_id
+       WHERE p.id = $1 AND p.schedule_id = $2 LIMIT 1`,
+      [presId, scheduleId]
+    );
+    const pres = pRes.rows[0];
+    if (!pres) return classroomRedirect(reply, bp, scheduleId, dateStr, { err: 'Taqdimot topilmadi' });
+
+    await query(`UPDATE classroom_presentations SET status = 'presented' WHERE id = $1`, [presId]);
+    if (pres.student_id) {
+      await query(
+        `INSERT INTO grades (subject_id, student_id, control_type, source_type, score, max_score, comment, graded_by, graded_at)
+         VALUES ($1, $2, 'current', 'manual', $3, 5, $4, $5, ($6::date + TIME '12:00')::timestamptz)`,
+        [pres.subject_id, pres.student_id, score, `Taqdimot himoyasi: ${pres.title}`, user.id, dateStr]
+      );
+      await sendPortalNotification({
+        userId: pres.uploader_user_id,
+        kind: 'grade',
+        title: `Taqdimot baholandi: ${pres.subject_name}`,
+        body: `"${pres.title}" taqdimotingiz uchun ${score}/5 ball qo‘yildi.`,
+        linkUrl: `${bp}/grades`
+      });
+    }
+
+    const okMsg = `${pres.full_name} taqdimoti ${score}/5 bilan baholandi ✓`;
+    if (b.returnView === '1') {
+      return reply.redirect(`${bp}/files/${encodeURIComponent(pres.file_id)}/view?board=1&presId=${presId}&scheduleId=${scheduleId}&date=${encodeURIComponent(dateStr)}&ok=${encodeURIComponent(okMsg)}`);
+    }
+    return classroomRedirect(reply, bp, scheduleId, dateStr, { ok: okMsg });
   });
 
   app.post<{ Params: { scheduleId: string } }>('/classroom/:scheduleId/poll-form', async (req, reply) => {

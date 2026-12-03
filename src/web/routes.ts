@@ -1159,7 +1159,7 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
                 <span>Maksimal ball: <b>${esc(a.max_score)}</b></span>
                 ${a.due_at ? `<span>· Muddat: <b>${esc(fmtDate(a.due_at))}</b></span>` : ''}
               </div>
-              ${a.my_file_id ? `<div><a class="btn btn-sm" href="${bp}/api/files/${esc(a.my_file_id)}">Yuklangan faylimni ko‘rish</a></div>` : ''}
+              ${a.my_file_id ? `<div style="display:flex;gap:6px;flex-wrap:wrap"><a class="btn btn-sm btn-teal" href="${bp}/files/${esc(a.my_file_id)}/view">👁 Faylni ochish</a><a class="btn btn-sm" href="${bp}/api/files/${esc(a.my_file_id)}?download=1">⬇ Yuklab olish</a></div>` : ''}
               ${user.studentId ? `<form method="post" action="${bp}/courses/submit-form/${a.id}" enctype="multipart/form-data" class="item-foot" style="display:grid;gap:6px">
                 <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
                 <input type="text" name="contentText" placeholder="Javob matni yoki izoh...">
@@ -1181,7 +1181,7 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
             <tbody>${pendingSubs.rows.map((s) => `<tr>
               <td><b>${esc(s.student_name)}</b></td>
               <td>${esc(s.subject_name)}<br><small style="color:var(--muted)">${esc(s.assignment_title)}</small></td>
-              <td>${esc(s.content_text || '—')} ${s.file_id ? `<br><a class="btn btn-sm" href="${bp}/api/files/${esc(s.file_id)}">Fayl</a>` : ''}</td>
+              <td>${esc(s.content_text || '—')} ${s.file_id ? `<br><a class="btn btn-sm btn-teal" href="${bp}/files/${esc(s.file_id)}/view">👁 Ochish</a> <a class="btn btn-sm" href="${bp}/api/files/${esc(s.file_id)}?download=1">⬇</a>` : ''}</td>
               <td>${esc(fmtDate(s.submitted_at, true))}</td>
               <td>
                 <form method="post" action="${bp}/courses/grade-submission/${s.id}" style="display:flex;gap:5px;align-items:center;margin:0">
@@ -2000,7 +2000,7 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
               <div class="item-meta">Muallif: <b>${esc(r.author || 'Ko‘rsatilmagan')}</b></div>
               <div class="item-foot">
                 <span class="badge">${r.file_id ? 'Mahalliy fayl' : 'Tashqi havola'}</span>
-                ${r.file_id ? `<a class="btn btn-sm btn-teal" href="${bp}/api/files/${esc(r.file_id)}">Yuklab olish ↓</a>` : r.external_url ? `<a class="btn btn-sm btn-primary" href="${esc(r.external_url)}" target="_blank" rel="noopener">Ochish →</a>` : '—'}
+                ${r.file_id ? `<div style="display:flex;gap:6px"><a class="btn btn-sm btn-teal" href="${bp}/files/${esc(r.file_id)}/view">👁 Ochish</a><a class="btn btn-sm" href="${bp}/api/files/${esc(r.file_id)}?download=1">⬇ Yuklab olish</a></div>` : r.external_url ? `<a class="btn btn-sm btn-primary" href="${esc(r.external_url)}" target="_blank" rel="noopener">Ochish →</a>` : '—'}
               </div>
             </div>`).join('')}
           </div>`
@@ -2108,7 +2108,7 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
               </div>
               <div style="font-size:13px;color:var(--muted)">${esc(r.author_name)} · ${esc(fmtDate(r.created_at, true))}</div>
               <p style="margin:0;font-size:13px">${esc(r.body)}</p>
-              ${r.file_id ? `<div><a class="btn btn-sm" href="${bp}/api/files/${esc(r.file_id)}" target="_blank">📎 Tasdiqlovchi hujjat</a></div>` : ''}
+              ${r.file_id ? `<div style="display:flex;gap:6px"><a class="btn btn-sm btn-teal" href="${bp}/files/${esc(r.file_id)}/view">📎 Hujjatni ochish</a><a class="btn btn-sm" href="${bp}/api/files/${esc(r.file_id)}?download=1">⬇ Yuklab olish</a></div>` : ''}
               ${isStaff && r.status === 'pending' ? `<form method="post" action="${bp}/requests-review/${r.id}" style="display:flex;gap:6px;margin-top:4px">
                 <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
                 <button type="submit" name="status" value="approved" class="btn btn-sm btn-teal">Tasdiqlash</button>

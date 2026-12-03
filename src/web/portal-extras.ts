@@ -203,7 +203,7 @@ export async function registerPortalExtraRoutes(app: FastifyInstance): Promise<v
         <div class="card">
           <div class="section-head"><h3>Dars yozuvlari va adabiyotlar</h3></div>
           ${recs.rows.map((r) => `<div class="lesson-slot" style="padding:8px 2px"><div><b>▶ ${esc(r.title)}</b><div class="item-meta">${Math.max(1, Math.round(r.duration_seconds / 60))} daq · ${esc(fmtDate(r.created_at))}</div></div>${r.file_id ? `<a class="btn btn-sm btn-teal" href="${bp}/api/files/${esc(r.file_id)}" target="_blank">Ko‘rish</a>` : ''}</div>`).join('')}
-          ${libs.rows.map((l) => `<div class="lesson-slot" style="padding:8px 2px"><div><b>▤ ${esc(l.title)}</b><div class="item-meta">${esc(l.author || 'Muallif')}</div></div>${l.file_id ? `<a class="btn btn-sm" href="${bp}/api/files/${esc(l.file_id)}">Fayl</a>` : l.external_url ? `<a class="btn btn-sm" href="${esc(l.external_url)}" target="_blank">Havola</a>` : ''}</div>`).join('')}
+          ${libs.rows.map((l) => `<div class="lesson-slot" style="padding:8px 2px"><div><b>▤ ${esc(l.title)}</b><div class="item-meta">${esc(l.author || 'Muallif')}</div></div>${l.file_id ? `<div style="display:flex;gap:4px"><a class="btn btn-sm btn-teal" href="${bp}/files/${esc(l.file_id)}/view">👁 Ochish</a><a class="btn btn-sm" href="${bp}/api/files/${esc(l.file_id)}?download=1">⬇</a></div>` : l.external_url ? `<a class="btn btn-sm" href="${esc(l.external_url)}" target="_blank">Havola</a>` : ''}</div>`).join('')}
           ${!recs.rows.length && !libs.rows.length ? '<p style="color:var(--muted);margin:0">Yozuvlar va adabiyotlar hozircha qo‘shilmagan.</p>' : ''}
         </div>
       </div>`;

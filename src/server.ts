@@ -22,6 +22,7 @@ import { registerMediaRoutes } from './media/routes.js';
 import { sfuEngine } from './media/sfu-engine.js';
 import { resourceEngine } from './monitoring/resource-engine.js';
 import { startTelegramBotPoller, stopTelegramBotPoller } from './notifications/telegram-bot.js';
+import { registerDocPreviewRoutes } from './storage/doc-preview.js';
 import { registerFileRoutes } from './storage/file-store.js';
 import { registerClassroomRoutes } from './web/classroom-routes.js';
 import { registerPortalExtraRoutes } from './web/portal-extras.js';
@@ -109,6 +110,7 @@ export async function buildApp() {
 
   await registerAuthRoutes(app);
   await registerFileRoutes(app);
+  await registerDocPreviewRoutes(app);
   await registerStructureRoutes(app);
   await registerLearningRoutes(app);
   await registerAdminAnalyticsRoutes(app);

@@ -107,4 +107,13 @@
     script.defer = true;
     document.body.appendChild(script);
   }
+
+  const boardStage = document.getElementById('boardStage');
+  if (boardStage) {
+    const ver = document.documentElement.getAttribute('data-asset-ver') || '';
+    const script = document.createElement('script');
+    script.src = `${basePath}/public/js/board-viewer.js${ver ? '?v=' + encodeURIComponent(ver) : ''}`;
+    script.defer = true;
+    document.body.appendChild(script);
+  }
 })();

@@ -727,3 +727,20 @@ th { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.03em; color
   .sidebar.is-open { left: 0; }
   .mobile-only { display: inline-flex; }
 }
+
+#boardStage:fullscreen,
+#boardStage:-webkit-full-screen {
+  width: 100vw;
+  height: 100vh;
+  border-radius: 0;
+}
+#boardStage:fullscreen #boardSlideImg,
+#boardStage:-webkit-full-screen #boardSlideImg {
+  max-height: calc(100vh - 104px) !important;
+  max-width: 98vw !important;
+}
+#boardStage:fullscreen #boardBlankSheet,
+#boardStage:-webkit-full-screen #boardBlankSheet {
+  height: calc(100vh - 110px) !important;
+  width: 98vw !important;
+}
