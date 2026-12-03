@@ -7,9 +7,7 @@ RETENTION_DAYS="${RETENTION_DAYS:-14}"
 mkdir -p "$BACKUP_DIR"
 
 if [[ -f "$APP_DIR/.env" ]]; then
-  set -a
-  source "$APP_DIR/.env"
-  set +a
+  DATABASE_URL="$(grep -E '^DATABASE_URL=' "$APP_DIR/.env" | head -n 1 | cut -d= -f2- | tr -d '\r\"'\''')"
 fi
 
 STAMP="$(date +%Y%m%d_%H%M%S)"
