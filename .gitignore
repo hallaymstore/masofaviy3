@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+storage/
+logs/
+backups/
+*.log
+*.tgz
+*.tar.gz
+*.sql.gz
+*.gpg
+.DS_Store
+public/js/webrtc-room.bundle.js
+public/js/webrtc-room.bundle.js.map

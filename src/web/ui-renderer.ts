@@ -1,0 +1,377 @@
+import { config } from '../config.js';
+import type { AuthUser } from '../auth/session.js';
+
+export function esc(s: unknown): string {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#039;'
+  }[c] || c));
+}
+
+export function renderLoginPage(opts: {
+  mode: 'lite' | 'standard';
+  error?: string;
+  hemisReachable?: boolean;
+  hemisStudentsCount?: number;
+}): string {
+  const bp = config.basePath;
+  const isLite = opts.mode === 'lite';
+
+  if (isLite) {
+    return `<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kirish · ${esc(config.institutionShort)} Masofaviy 3 (Lite)</title>
+<style>
+body{margin:0;padding:12px;background:#f4f7fb;color:#0f172a;font:15px/1.45 Arial,sans-serif}
+.box{max-width:420px;margin:16px auto;background:#fff;border:1px solid #cbd5e1;border-top:4px solid #0d9488;padding:16px;border-radius:6px}
+.hd{text-align:center;margin-bottom:12px}
+.hd img{width:64px;height:64px;border-radius:50%}
+h1{font-size:17px;margin:8px 0 2px}
+p{margin:0 0 8px;color:#475569;font-size:13px}
+label{display:block;font-weight:700;margin:8px 0 3px;font-size:13px}
+input,select,button{width:100%;box-sizing:border-box;padding:9px;border:1px solid #94a3b8;border-radius:4px;font:inherit}
+button{background:#0b4fd8;color:#fff;border-color:#0b4fd8;font-weight:700;margin-top:10px;cursor:pointer}
+.err{background:#fef2f2;border:1px solid #fca5a5;color:#991b1b;padding:8px;border-radius:4px;margin-bottom:10px}
+.ft{text-align:center;margin-top:12px;font-size:12px;color:#475569}
+</style>
+</head>
+<body>
+<div class="box">
+  <div class="hd">
+    <img src="${bp}/public/img/qdtu-logo.png" alt="QDTU">
+    <h1>${esc(config.institutionName)}</h1>
+    <p>HALLAYM EDU · MASOFAVIY 3 (Ultra Lite rejim)</p>
+  </div>
+  ${opts.error ? `<div class="err">${esc(opts.error)}</div>` : ''}
+  <form method="post" action="${bp}/auth/login-form">
+    <input type="hidden" name="mode" value="lite">
+    <label for="authType">Kirish turi</label>
+    <select id="authType" name="authType">
+      <option value="hemis">HEMIS (Talaba ID)</option>
+      <option value="local">Xodim / Admin hisobi</option>
+    </select>
+    <label for="login">Talaba ID / Login</label>
+    <input id="login" name="login" type="text" required autocomplete="username" placeholder="Masalan: 538221000111">
+    <label for="password">Parol</label>
+    <input id="password" name="password" type="password" required autocomplete="current-password" placeholder="Parolingiz">
+    <label for="otp">2FA kod (faqat admin uchun)</label>
+    <input id="otp" name="otp" type="text" inputmode="numeric" placeholder="Ixtiyoriy 6 xonali kod">
+    <button type="submit">Kirish</button>
+  </form>
+  <div class="ft">
+    <p>HEMIS holati: ${opts.hemisReachable ? 'Ulangan' : 'Tekshirilmoqda'}</p>
+    <a href="${bp}/login?mode=standard">Standart ko‘rinishga o‘tish</a>
+  </div>
+</div>
+</body>
+</html>`;
+  }
+
+  return `<!doctype html>
+<html lang="uz" data-theme="light" data-base-path="${esc(bp)}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kirish | ${esc(config.institutionName)} · MASOFAVIY 3</title>
+<link rel="icon" href="${bp}/public/img/qdtu-logo.png">
+<link rel="stylesheet" href="${bp}/public/css/app.css">
+</head>
+<body class="login-page">
+  <main class="login-card">
+    <div class="login-top-tools">
+      <button type="button" class="btn btn-sm" data-toggle-theme title="Tungi/Kunduzgi rejim">◐</button>
+      <button type="button" id="loginMenuBtn" class="btn btn-sm" title="Qo‘shimcha imkoniyatlar">⋮</button>
+    </div>
+
+    <div class="login-brand">
+      <img src="${bp}/public/img/qdtu-logo.png" alt="Qarshi davlat texnika universiteti logotipi">
+      <h1>${esc(config.institutionName)}</h1>
+      <p>HALLAYM EDU · MASOFAVIY 3 axborot-ta’lim tizimi</p>
+    </div>
+
+    <div id="loginMenuPanel" class="login-menu-panel hidden">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+        <span>HEMIS Student API:</span>
+        <span class="badge ${opts.hemisReachable ? 'badge-ok' : 'badge-warn'}">${opts.hemisReachable ? 'Faol (student.kstu.uz)' : 'Aloqa tekshirilmoqda'}</span>
+      </div>
+      ${opts.hemisStudentsCount ? `<div style="margin-bottom:6px;color:var(--muted)">OTM talabalar soni (HEMIS): <b>${opts.hemisStudentsCount}</b></div>` : ''}
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+        <a class="btn btn-sm" href="${bp}/login?mode=lite">Ultra Lite rejim (2G/3G)</a>
+        <a class="btn btn-sm" href="https://student.kstu.uz/dashboard/reset" target="_blank" rel="noopener">HEMIS parolni tiklash</a>
+      </div>
+    </div>
+
+    ${opts.error ? `<div class="alert alert-err" role="alert">${esc(opts.error)}</div>` : ''}
+
+    <div class="login-tabs" role="tablist">
+      <button type="button" class="login-tab is-active" data-login-tab="hemis">HEMIS (Talaba ID)</button>
+      <button type="button" class="login-tab" data-login-tab="local">Xodim / Admin</button>
+    </div>
+
+    <p id="loginHint" style="margin:0 0 12px;color:var(--muted);font-size:13px">student.kstu.uz dagi Talaba ID va parolingiz bilan kiring.</p>
+
+    <form id="loginForm" method="post" action="${bp}/auth/login-form">
+      <input type="hidden" id="authTypeInput" name="authType" value="hemis">
+      <input type="hidden" name="mode" value="standard">
+
+      <div class="field">
+        <label for="loginInput">Talaba ID yoki Login</label>
+        <input id="loginInput" name="login" type="text" required autocomplete="username" placeholder="Masalan: 538221000111">
+      </div>
+
+      <div class="field">
+        <label for="passwordInput">Parol</label>
+        <div style="display:flex;gap:6px">
+          <input id="passwordInput" name="password" type="password" required autocomplete="current-password" placeholder="Parol">
+          <button type="button" id="togglePwBtn" class="btn btn-sm" aria-label="Parolni ko‘rsatish">👁</button>
+        </div>
+      </div>
+
+      <div id="otpFieldWrap" class="field hidden">
+        <label for="otpInput">2FA Tasdiqlash kodi (TOTP)</label>
+        <input id="otpInput" name="otp" type="text" inputmode="numeric" placeholder="6 xonali kod">
+      </div>
+
+      <button type="submit" class="btn btn-primary btn-block" style="padding:11px">Tizimga kirish</button>
+    </form>
+
+    <div style="margin-top:10px;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12.5px">
+      <a href="${bp}/login?mode=lite">📱 Kuchsiz telefonlar (Lite)</a>
+      <a href="https://student.kstu.uz" target="_blank" rel="noopener">student.kstu.uz</a>
+    </div>
+  </main>
+
+  <footer class="login-foot">
+    <b>Masofaviy 3.0</b> · QDTU · Ultra Lite &amp; WebRTC SFU · ${new Date().toISOString().slice(0, 10)}
+  </footer>
+  <script src="${bp}/public/js/app.js" defer></script>
+</body>
+</html>`;
+}
+
+export interface NavItem {
+  href: string;
+  label: string;
+  ico: string;
+  key: string;
+  perm?: string;
+}
+
+export interface NavGroup {
+  title: string;
+  items: NavItem[];
+}
+
+export function buildNavGroups(user: AuthUser): NavGroup[] {
+  const groups: NavGroup[] = [
+    {
+      title: 'Bosh sahifa',
+      items: [
+        { href: '/', label: 'Boshqaruv paneli', ico: '⌂', key: 'home' },
+        { href: '/search', label: 'Umumiy qidiruv', ico: '⌕', key: 'search' },
+        { href: '/communications', label: 'Bildirishnoma va arizalar', ico: '✉', key: 'comm' }
+      ]
+    },
+    {
+      title: 'O‘quv jarayoni',
+      items: [
+        { href: '/live', label: 'Jonli darslar', ico: '◉', key: 'live' },
+        { href: '/schedule', label: 'Dars jadvali', ico: '▦', key: 'schedule' },
+        { href: '/courses', label: 'Topshiriqlar', ico: '✎', key: 'courses' },
+        { href: '/recordings', label: 'Dars yozuvlari', ico: '▶', key: 'recordings' }
+      ]
+    },
+    {
+      title: 'Nazorat va baholash',
+      items: [
+        { href: '/attendance', label: 'Davomat', ico: '✓', key: 'attendance' },
+        { href: '/grades', label: 'Elektron jurnal', ico: '★', key: 'grades' },
+        { href: '/exams', label: 'Testlar va nazorat', ico: '☑', key: 'exams' }
+      ]
+    },
+    {
+      title: 'Kutubxona',
+      items: [
+        { href: '/library', label: 'Elektron kutubxona', ico: '▤', key: 'library' }
+      ]
+    }
+  ];
+
+  const mgmtItems: NavItem[] = [];
+  if (user.permissions.has('admin.dashboard')) mgmtItems.push({ href: '/admin', label: 'Admin statistika', ico: '◫', key: 'admin' });
+  if (user.permissions.has('structure.manage') || user.permissions.has('schedule.manage') || user.permissions.has('users.manage')) {
+    mgmtItems.push({ href: '/manage', label: 'Tuzilma va import', ico: '⚙', key: 'manage' });
+  }
+  if (user.permissions.has('monitoring.view')) {
+    mgmtItems.push({ href: '/monitoring', label: 'Server va SFU holati', ico: '⚡', key: 'monitoring' });
+  }
+  if (mgmtItems.length) {
+    groups.push({ title: 'Boshqaruv', items: mgmtItems });
+  }
+
+  groups.push({
+    title: 'Sozlamalar',
+    items: [
+      { href: '/profile', label: 'Profil va xavfsizlik', ico: '◎', key: 'profile' }
+    ]
+  });
+  return groups;
+}
+
+export function renderAppShell(opts: {
+  user: AuthUser;
+  activeKey: string;
+  title: string;
+  bodyHtml: string;
+  flash?: { ok?: string; err?: string };
+}): string {
+  const bp = config.basePath;
+  const groups = buildNavGroups(opts.user);
+  const flashHtml = `${opts.flash?.err ? `<div class="alert alert-err">${esc(opts.flash.err)}</div>` : ''}${opts.flash?.ok ? `<div class="alert alert-ok">${esc(opts.flash.ok)}</div>` : ''}`;
+
+  if (opts.user.deviceProfile === 'lite') {
+    const flatLinks = groups.flatMap((g) => g.items);
+    return `<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(opts.title)} · Masofaviy 3 Lite</title>
+<style>
+body{margin:0;font:14px/1.45 Arial,sans-serif;background:#f4f7fb;color:#0f172a}
+header{background:#0b4fd8;color:#fff;padding:10px 12px}
+header a{color:#fff;text-decoration:none;margin-right:10px;font-size:13px}
+nav{background:#fff;border-bottom:1px solid #cbd5e1;padding:6px 12px;overflow-x:auto;white-space:nowrap}
+nav a{display:inline-block;padding:4px 8px;margin-right:4px;border-radius:4px;color:#0f172a;text-decoration:none;font-size:13px;border:1px solid #e2e8f0}
+nav a.act{background:#0d9488;color:#fff;border-color:#0d9488;font-weight:700}
+main{max-width:920px;margin:12px auto;padding:0 10px}
+.card{background:#fff;border:1px solid #cbd5e1;border-radius:6px;padding:12px;margin-bottom:10px}
+.alert-err{background:#fef2f2;border:1px solid #fca5a5;color:#991b1b;padding:8px;border-radius:4px;margin-bottom:8px}
+.alert-ok{background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;padding:8px;border-radius:4px;margin-bottom:8px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{border:1px solid #cbd5e1;padding:6px;text-align:left}
+input,select,textarea,button{font:inherit;padding:6px 8px;border:1px solid #94a3b8;border-radius:4px;max-width:100%}
+button,.btn{background:#0b4fd8;color:#fff;border-color:#0b4fd8;cursor:pointer;text-decoration:none;display:inline-block}
+.btn-sm{padding:4px 8px;font-size:12px}
+.btn-teal{background:#0d9488;border-color:#0d9488}
+.grid{display:block}.kpi{background:#fff;border:1px solid #cbd5e1;padding:8px 10px;margin-bottom:8px;border-left:3px solid #0b4fd8}
+.kpi-val{font-size:18px;font-weight:700}
+</style>
+</head>
+<body>
+<header>
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">
+    <b>QDTU · MASOFAVIY 3 (Lite)</b>
+    <div>
+      <span>${esc(opts.user.fullName)} (${esc(opts.user.primaryRole)})</span>
+      <a href="${bp}${opts.activeKey === 'home' ? '/' : '/' + opts.activeKey}?mode=standard" style="margin-left:8px;text-decoration:underline">Standard rejim</a>
+    </div>
+  </div>
+</header>
+<nav>
+  ${flatLinks.map((i) => `<a href="${bp}${i.href}" class="${i.key === opts.activeKey ? 'act' : ''}">${esc(i.label)}</a>`).join('')}
+</nav>
+<main>
+  ${flashHtml}
+  ${opts.bodyHtml}
+</main>
+<script src="${bp}/public/js/legacy-es5.js"></script>
+</body>
+</html>`;
+  }
+
+  return `<!doctype html>
+<html lang="uz" data-theme="light" data-base-path="${esc(bp)}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(opts.title)} · ${esc(config.institutionShort)} Masofaviy 3</title>
+<link rel="icon" href="${bp}/public/img/qdtu-logo.png">
+<link rel="stylesheet" href="${bp}/public/css/app.css">
+</head>
+<body>
+<div class="app-shell">
+  <aside id="appSidebar" class="sidebar" aria-label="Asosiy navigatsiya">
+    <div class="sidebar-head">
+      <div class="sidebar-brand">
+        <img src="${bp}/public/img/qdtu-logo.png" alt="QDTU">
+        <div class="sidebar-brand-meta">
+          <b>HALLAYM EDU</b>
+          <small>MASOFAVIY 3 · QDTU</small>
+        </div>
+      </div>
+      <button type="button" id="collapseSidebarBtn" class="btn btn-sm" title="Menyuni yig‘ish">«</button>
+    </div>
+    <div class="nav-wrap">
+      ${groups
+        .map(
+          (g) => `<details class="nav-group" open>
+            <summary><span>${esc(g.title)}</span><span>⌄</span></summary>
+            ${g.items
+              .map(
+                (it) => `<a class="nav-link ${it.key === opts.activeKey ? 'is-active' : ''}" href="${bp}${it.href}">
+                  <span class="nav-ico">${it.ico}</span>
+                  <span class="nav-label">${esc(it.label)}</span>
+                </a>`
+              )
+              .join('')}
+          </details>`
+        )
+        .join('')}
+    </div>
+  </aside>
+
+  <div class="main-col">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button type="button" id="mobileMenuBtn" class="btn btn-sm mobile-only">☰ Menyu</button>
+        <b style="font-size:15px">${esc(opts.title)}</b>
+      </div>
+      <div class="topbar-right">
+        <span class="badge badge-teal">${esc(opts.user.primaryRole)}</span>
+        <span style="font-weight:600;font-size:13px">${esc(opts.user.fullName)}</span>
+        <a class="btn btn-sm" href="${bp}/?mode=lite" title="Kuchsiz qurilmalar rejimi">Lite</a>
+        <button type="button" class="btn btn-sm" data-toggle-theme title="Tungi rejim">◐</button>
+        <form method="post" action="${bp}/auth/logout-form" style="margin:0">
+          <input type="hidden" name="_csrf" value="${esc(opts.user.csrfToken)}">
+          <button type="submit" class="btn btn-sm">Chiqish</button>
+        </form>
+      </div>
+    </header>
+    <main class="content-wrap">
+      ${flashHtml}
+      ${opts.bodyHtml}
+    </main>
+  </div>
+</div>
+<script src="${bp}/public/js/app.js" defer></script>
+</body>
+</html>`;
+}
+
+export function renderSvgBarChart(title: string, rows: Array<{ label: string; value: number; suffix?: string }>): string {
+  if (!rows.length) {
+    return `<div class="card"><h3>${esc(title)}</h3><p style="color:var(--muted)">Hozircha ma’lumot yo‘q.</p></div>`;
+  }
+  const maxVal = Math.max(1, ...rows.map((r) => r.value));
+  const rowH = 28;
+  const h = rows.length * rowH + 16;
+  const bars = rows
+    .map((r, i) => {
+      const y = i * rowH + 8;
+      const w = Math.max(4, Math.round((r.value / maxVal) * 260));
+      return `<g transform="translate(0,${y})">
+        <text x="0" y="15" font-size="12" fill="currentColor">${esc(r.label.slice(0, 26))}</text>
+        <rect x="190" y="3" width="${w}" height="16" rx="3" fill="#0d9488"/>
+        <text x="${196 + w}" y="15" font-size="12" font-weight="700" fill="currentColor">${esc(r.value)}${esc(r.suffix || '')}</text>
+      </g>`;
+    })
+    .join('');
+  return `<div class="card"><h3>${esc(title)}</h3><svg viewBox="0 0 520 ${h}" width="100%" height="${h}" role="img" aria-label="${esc(title)}">${bars}</svg></div>`;
+}

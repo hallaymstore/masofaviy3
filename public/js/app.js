@@ -1,0 +1,77 @@
+// HALLAYM EDU — MASOFAVIY 3 Standard Mode Progressive Enhancement
+(() => {
+  const root = document.documentElement;
+  const basePath = root.dataset.basePath || '';
+
+  // Theme toggle
+  const savedTheme = localStorage.getItem('m3_theme');
+  if (savedTheme === 'dark' || savedTheme === 'light') {
+    root.dataset.theme = savedTheme;
+  }
+  document.querySelectorAll('[data-toggle-theme]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+      root.dataset.theme = next;
+      localStorage.setItem('m3_theme', next);
+    });
+  });
+
+  // Sidebar mobile toggle & desktop collapse
+  const sidebar = document.getElementById('appSidebar');
+  const mobBtn = document.getElementById('mobileMenuBtn');
+  const colBtn = document.getElementById('collapseSidebarBtn');
+  if (mobBtn && sidebar) {
+    mobBtn.addEventListener('click', () => sidebar.classList.toggle('is-open'));
+  }
+  if (colBtn) {
+    if (localStorage.getItem('m3_sb_col') === '1') root.classList.add('sidebar-collapsed');
+    colBtn.addEventListener('click', () => {
+      const collapsed = root.classList.toggle('sidebar-collapsed');
+      localStorage.setItem('m3_sb_col', collapsed ? '1' : '0');
+    });
+  }
+
+  // Login tabs + password toggle + menu
+  const loginForm = document.getElementById('loginForm');
+  if (loginForm) {
+    const authTypeInput = document.getElementById('authTypeInput');
+    const otpWrap = document.getElementById('otpFieldWrap');
+    const loginHint = document.getElementById('loginHint');
+    document.querySelectorAll('[data-login-tab]').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        const mode = tab.dataset.loginTab;
+        document.querySelectorAll('[data-login-tab]').forEach((t) => t.classList.toggle('is-active', t === tab));
+        if (authTypeInput) authTypeInput.value = mode;
+        if (otpWrap) otpWrap.classList.toggle('hidden', mode !== 'local');
+        if (loginHint) {
+          loginHint.textContent = mode === 'hemis'
+            ? 'student.kstu.uz dagi Talaba ID va parolingiz bilan kiring.'
+            : 'Admin, o‘qituvchi yoki xodim hisobi bilan kiring.';
+        }
+      });
+    });
+
+    const togglePw = document.getElementById('togglePwBtn');
+    const pwInput = document.getElementById('passwordInput');
+    if (togglePw && pwInput) {
+      togglePw.addEventListener('click', () => {
+        pwInput.type = pwInput.type === 'password' ? 'text' : 'password';
+      });
+    }
+
+    const menuBtn = document.getElementById('loginMenuBtn');
+    const menuPanel = document.getElementById('loginMenuPanel');
+    if (menuBtn && menuPanel) {
+      menuBtn.addEventListener('click', () => menuPanel.classList.toggle('hidden'));
+    }
+  }
+
+  // Lazy-load modern WebRTC bundle ONLY when on a live room page
+  const roomRoot = document.getElementById('webrtcRoomRoot');
+  if (roomRoot) {
+    const script = document.createElement('script');
+    script.src = `${basePath}/public/js/webrtc-room.bundle.js`;
+    script.defer = true;
+    document.body.appendChild(script);
+  }
+})();

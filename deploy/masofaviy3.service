@@ -1,0 +1,36 @@
+[Unit]
+Description=HALLAYM EDU — MASOFAVIY 3 LMS & Mediasoup SFU
+After=network-online.target postgresql.service coturn.service
+Wants=network-online.target postgresql.service
+
+[Service]
+Type=simple
+User=hallaym
+Group=hallaym
+WorkingDirectory=/home/hallaym/masofaviy3
+Environment=NODE_ENV=production
+EnvironmentFile=/home/hallaym/masofaviy3/.env
+ExecStart=/home/hallaym/.nvm/versions/node/v22.23.2/bin/node /home/hallaym/masofaviy3/dist/server.js
+Restart=always
+RestartSec=3
+TimeoutStopSec=20
+KillSignal=SIGTERM
+
+# Resource bounds for shared 3.8 GiB RAM / 2 vCPU server
+MemoryHigh=1200M
+MemoryMax=1650M
+LimitNOFILE=65536
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths=/var/lib/masofaviy3 /var/log/masofaviy3 /home/hallaym/masofaviy3
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target
