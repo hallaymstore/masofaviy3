@@ -1,3 +1,4 @@
+import { backfillHistoricalLessons } from '../academic/lesson-scheduler.js';
 import { config } from '../config.js';
 import { query, withTransaction } from '../db/pool.js';
 import { writeAuditLog } from '../security/audit.js';
@@ -633,7 +634,7 @@ export async function syncHemisStudentEducationData(
           : 'lecture';
 
         const extId = `hemis-sch-${groupId}-${weekday}-${startTime}-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 24)}`;
-        await client.query(
+        const schRes = await client.query<{ id: number }>(
           `INSERT INTO schedules (subject_id, group_id, teacher_id, external_id, weekday, start_time, end_time, room, lesson_type, delivery_mode, source)
            VALUES ($1, $2, $3, $4, $5, $6::time, $7::time, $8, $9, 'online', 'hemis')
            ON CONFLICT (external_id) DO UPDATE SET
@@ -641,28 +642,108 @@ export async function syncHemisStudentEducationData(
              end_time = EXCLUDED.end_time,
              room = EXCLUDED.room,
              lesson_type = EXCLUDED.lesson_type,
-             updated_at = NOW()`,
+             updated_at = NOW()
+           RETURNING id`,
           [subjectId, groupId, teacherId, extId, weekday, startTime, endTime, room, lessonType]
         );
+        if (rawDate && !Number.isNaN(rawDate.getTime()) && schRes.rows[0]?.id) {
+          const dStr = rawDate.toISOString().slice(0, 10);
+          const todayStr = new Date(Date.now() + config.utcOffsetMinutes * 60_000).toISOString().slice(0, 10);
+          if (dStr < todayStr) {
+            await client.query(
+              `INSERT INTO lessons (schedule_id, subject_id, group_id, teacher_id, lesson_date, topic, status, execution_mode, duration_minutes)
+               VALUES ($1, $2, $3, $4, $5::date, $6, 'completed', 'offline_held', 80)
+               ON CONFLICT (schedule_id, lesson_date) DO NOTHING`,
+              [schRes.rows[0].id, subjectId, groupId, teacherId, dStr, `${title}`]
+            ).catch(() => {});
+          }
+        }
         schedulesSynced++;
       }
     }
 
-    for (const a of attList.slice(0, 200)) {
-      const dt = a.lesson_date ? new Date(Number(a.lesson_date) * 1000) : a.date ? new Date(String(a.date)) : null;
-      if (!dt || Number.isNaN(dt.getTime())) continue;
+    // Upgrade old subjectless HEMIS attendance rows into structured subject/schedule-linked history
+    await client.query(
+      `DELETE FROM attendance WHERE student_id = $1 AND method = 'hemis_sync' AND external_id IS NULL`,
+      [studentId]
+    ).catch(() => {});
+
+    for (const a of attList.slice(0, 300)) {
+      const dt = parseHemisTimestamp(a.lesson_date || a.date);
+      if (!dt) continue;
       const dateKey = dt.toISOString().slice(0, 10);
+      const wd = ((dt.getUTCDay() + 6) % 7) + 1;
+
+      const subjObj = (a.subject || {}) as { id?: string | number; name?: string };
+      const subjName = String(subjObj.name || a.subject_name || '').trim();
+      let subjectId: number | null = null;
+      if (subjName) {
+        subjectId = subjectByName.get(subjName.toLowerCase()) ?? null;
+        if (!subjectId) {
+          const hSubjId = `hemis-subj-${subjObj.id || subjName.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32)}`;
+          const sRes = await client.query<{ id: number }>(
+            `INSERT INTO subjects (code, hemis_subject_id, name, language)
+             VALUES ($1, $2, $3, 'uz')
+             ON CONFLICT (hemis_subject_id) DO UPDATE SET name = EXCLUDED.name RETURNING id`,
+            [`H-${subjName.toUpperCase().replace(/[^A-Z0-9]+/g, '').slice(0, 8)}`, hSubjId, subjName]
+          );
+          subjectId = sRes.rows[0].id;
+          subjectByName.set(subjName.toLowerCase(), subjectId);
+        }
+      }
+
+      const pairObj = (a.lessonPair || {}) as { start_time?: string; name?: string };
+      const pairStart = String(pairObj.start_time || a.start_time || '').slice(0, 5);
+      const trName = String((a.trainingType as { name?: string })?.name || '').trim();
+      const empName = String((a.employee as { name?: string })?.name || '').trim();
+
+      let scheduleId: number | null = null;
+      let lessonId: number | null = null;
+      if (subjectId) {
+        const schMatch = await client.query<{ id: number; teacher_id: number }>(
+          `SELECT id, teacher_id FROM schedules
+           WHERE subject_id = $1 AND ($2::bigint IS NULL OR group_id = $2)
+           ORDER BY (weekday = $3) DESC, (to_char(start_time,'HH24:MI') = $4) DESC, id ASC LIMIT 1`,
+          [subjectId, groupId, wd, pairStart]
+        );
+        if (schMatch.rows[0]) {
+          scheduleId = schMatch.rows[0].id;
+          const lRes = await client.query<{ id: number }>(
+            `INSERT INTO lessons (schedule_id, subject_id, group_id, teacher_id, lesson_date, topic, status, execution_mode, duration_minutes)
+             VALUES ($1, $2, $3, $4, $5::date, $6, 'completed', 'offline_held', 80)
+             ON CONFLICT (schedule_id, lesson_date) DO UPDATE SET topic = CASE WHEN lessons.topic = '' THEN EXCLUDED.topic ELSE lessons.topic END
+             RETURNING id`,
+            [scheduleId, subjectId, groupId, schMatch.rows[0].teacher_id, dateKey, `${subjName}${trName ? ` (${trName})` : ''}`]
+          ).catch(() => ({ rows: [] as Array<{ id: number }> }));
+          lessonId = lRes.rows[0]?.id ?? null;
+        }
+      }
+
       const status = a.explicable
         ? 'excused'
         : Number(a.absent_off || 0) > 0 || Number(a.absent_on || 0) > 0
         ? 'absent'
         : 'present';
+      const absentHours = status === 'present' ? 0 : Math.max(2, Number(a.absent_off || 0) + Number(a.absent_on || 0) || 2);
+      const extAttId = `hemis-att-${studentId}-${dateKey}-${subjectId || 0}-${a.id || pairStart || attendanceSynced}`;
+      const noteText = [trName, pairStart, empName].filter(Boolean).join(' · ') || 'HEMIS davomat sinxronizatsiyasi';
+
       await client.query(
-        `INSERT INTO attendance (lesson_id, schedule_id, student_id, attendance_date, status, method, note, updated_by)
-         VALUES (NULL, NULL, $1, $2::date, $3, 'hemis_sync', 'HEMIS davomat sinxronizatsiyasi', $4)
-         ON CONFLICT (COALESCE(lesson_id, 0), COALESCE(schedule_id, 0), student_id, attendance_date)
-         DO UPDATE SET status = EXCLUDED.status, updated_at = NOW()`,
-        [studentId, dateKey, status, userId]
+        `INSERT INTO attendance (
+           lesson_id, schedule_id, subject_id, student_id, attendance_date,
+           status, absent_hours, external_id, method, note, updated_by
+         )
+         VALUES ($1, $2, $3, $4, $5::date, $6, $7, $8, 'hemis_sync', $9, $10)
+         ON CONFLICT (external_id)
+         DO UPDATE SET
+           status = EXCLUDED.status,
+           subject_id = COALESCE(EXCLUDED.subject_id, attendance.subject_id),
+           schedule_id = COALESCE(EXCLUDED.schedule_id, attendance.schedule_id),
+           lesson_id = COALESCE(EXCLUDED.lesson_id, attendance.lesson_id),
+           absent_hours = EXCLUDED.absent_hours,
+           note = EXCLUDED.note,
+           updated_at = NOW()`,
+        [lessonId, scheduleId, subjectId, studentId, dateKey, status, absentHours, extAttId, noteText, userId]
       );
       attendanceSynced++;
     }
@@ -783,6 +864,8 @@ export async function syncHemisStudentEducationData(
       tasksSynced++;
     }
   });
+
+  await backfillHistoricalLessons().catch(() => 0);
 
   return { subjectsSynced, schedulesSynced, attendanceSynced, gradesSynced, tasksSynced };
 }

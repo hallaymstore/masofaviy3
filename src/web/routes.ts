@@ -666,8 +666,58 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
     const pillsHtml = `<div class="filter-pills">
       <a class="pill ${dayFilter === 'all' ? 'is-active' : ''}" href="${bp}/schedule?day=all">Haftalik (${rows.rows.length})</a>
       <a class="pill ${dayFilter === 'today' ? 'is-active' : ''}" href="${bp}/schedule?day=today">Bugun · ${esc(WEEKDAYS[todayWd] || 'Bugun')} (${todayLessons.length})</a>
-      ${[1, 2, 3, 4, 5, 6].filter((wd) => byDay.has(wd)).map((wd) => `<a class="pill ${filterDayNum === wd && dayFilter !== 'today' ? 'is-active' : ''}" href="${bp}/schedule?day=${wd}">${esc(WEEKDAYS[wd])} (${byDay.get(wd)!.length})</a>`).join('')}
+      ${[1, 2, 3, 4, 5, 6].filter((wd) => byDay.has(wd)).map((wd) => `<a class="pill ${filterDayNum === wd && dayFilter !== 'today' && dayFilter !== 'history' ? 'is-active' : ''}" href="${bp}/schedule?day=${wd}">${esc(WEEKDAYS[wd])} (${byDay.get(wd)!.length})</a>`).join('')}
+      <a class="pill ${dayFilter === 'history' ? 'is-active' : ''}" href="${bp}/schedule?day=history">📜 O‘tgan darslar tarixi</a>
     </div>`;
+
+    let historyHtml = '';
+    if (dayFilter === 'history') {
+      const histRes = await query<{
+        lesson_date: Date; schedule_id: number | null; topic: string; execution_mode: string;
+        teacher_active_seconds: number; subject_name: string; group_name: string; teacher_name: string;
+        start_hhmm: string | null; my_att_status: string | null;
+      }>(
+        `SELECT l.lesson_date, l.schedule_id, l.topic, l.execution_mode, l.teacher_active_seconds,
+                sub.name AS subject_name, g.name AS group_name, u.full_name AS teacher_name,
+                to_char(sc.start_time, 'HH24:MI') AS start_hhmm,
+                (SELECT a.status FROM attendance a
+                 WHERE a.student_id = $3 AND a.attendance_date = l.lesson_date
+                   AND (a.lesson_id = l.id OR a.schedule_id = l.schedule_id OR a.subject_id = l.subject_id)
+                 LIMIT 1) AS my_att_status
+         FROM lessons l
+         JOIN subjects sub ON sub.id = l.subject_id
+         JOIN groups g ON g.id = l.group_id
+         JOIN teachers t ON t.id = l.teacher_id
+         JOIN users u ON u.id = t.user_id
+         LEFT JOIN schedules sc ON sc.id = l.schedule_id
+         WHERE l.lesson_date < CURRENT_DATE
+           AND ($1::bigint IS NULL OR l.group_id = $1)
+           AND ($2::bigint IS NULL OR l.teacher_id = $2)
+         ORDER BY l.lesson_date DESC, sc.start_time ASC NULLS LAST
+         LIMIT 180`,
+        [user.primaryRole === 'talaba' ? user.groupId ?? 0 : null, user.primaryRole === 'oqituvchi' ? user.teacherId ?? 0 : null, user.studentId ?? 0]
+      );
+      historyHtml = `<div class="card">
+        <div class="section-head">
+          <div><h3>Semestr davomidagi barcha o‘tilgan darslar tarixi (${histRes.rows.length})</h3><p class="section-sub">Platformadan avvalgi sanalar ham HEMIS jadvali va davomati asosida tiklangan</p></div>
+        </div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Sana</th><th>Vaqt</th><th>Fan</th><th>O‘qituvchi</th><th>Holati (80 daq)</th>${user.studentId ? '<th>Davomatim</th>' : ''}<th>Auditoriya</th></tr></thead>
+          <tbody>${histRes.rows.map((h) => {
+            const dStr = fmtDate(h.lesson_date);
+            return `<tr>
+              <td><b>${esc(dStr)}</b></td>
+              <td>${esc(h.start_hhmm || '—')}</td>
+              <td><b>${esc(h.subject_name)}</b>${h.topic && h.topic !== h.subject_name ? `<br><small style="color:var(--muted)">${esc(h.topic)}</small>` : ''}</td>
+              <td>${esc(h.teacher_name)}</td>
+              <td>${execStatusBadge(h.execution_mode, h.teacher_active_seconds)}</td>
+              ${user.studentId ? `<td>${h.my_att_status ? attendanceStatusBadge(h.my_att_status) : '<span class="badge badge-ok">Qatnashgan (NB yo‘q)</span>'}</td>` : ''}
+              <td>${h.schedule_id ? `<a class="btn btn-sm" href="${bp}/classroom/${h.schedule_id}?date=${esc(dStr)}">🏫 Ochish</a>` : '—'}</td>
+            </tr>`;
+          }).join('') || '<tr><td colspan="7">Tarixiy darslar topilmadi.</td></tr>'}</tbody>
+        </table></div>
+      </div>`;
+    }
 
     const renderLessonSlot = (r: (typeof rows.rows)[number], isToday: boolean) => `<div class="lesson-slot">
       <div style="display:flex;gap:10px;align-items:flex-start;min-width:0">
@@ -716,7 +766,7 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
         <a class="btn btn-sm btn-primary" href="${bp}/live">Bugungi jonli darslar →</a>
       </div>
       ${pillsHtml}
-      ${daysHtml}`;
+      ${dayFilter === 'history' ? historyHtml : daysHtml}`;
 
     reply.type('text/html; charset=utf-8');
     return renderAppShell({ user, activeKey: 'schedule', title: 'Dars jadvali', bodyHtml });
@@ -1246,18 +1296,26 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
   app.get('/attendance', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
-    const q = (req.query || {}) as { ok?: string; err?: string; qr?: string };
-    const [rows, students, schedules] = await Promise.all([
-      query<{ attendance_date: Date; status: string; total_seconds: number; late_minutes: number; method: string; student_name: string; subject_name: string }>(
-        `SELECT a.attendance_date, a.status, a.total_seconds, a.late_minutes, a.method, u.full_name AS student_name,
-                COALESCE(sub.name, 'Dars') AS subject_name
+    const q = (req.query || {}) as { ok?: string; err?: string; qr?: string; excuseId?: string };
+    const [rows, students, schedules, semLessons] = await Promise.all([
+      query<{
+        id: number; attendance_date: Date; status: string; absent_hours: number; total_seconds: number;
+        late_minutes: number; method: string; note: string; student_name: string; subject_name: string;
+        subject_id: number | null; schedule_id: number | null;
+      }>(
+        `SELECT a.id, a.attendance_date, a.status, COALESCE(a.absent_hours, 0) AS absent_hours,
+                a.total_seconds, a.late_minutes, a.method, a.note, u.full_name AS student_name,
+                COALESCE(sub2.name, sub.name, 'Dars') AS subject_name,
+                COALESCE(a.subject_id, sc.subject_id) AS subject_id,
+                a.schedule_id
          FROM attendance a
          JOIN students st ON st.id = a.student_id
          JOIN users u ON u.id = st.user_id
+         LEFT JOIN subjects sub2 ON sub2.id = a.subject_id
          LEFT JOIN schedules sc ON sc.id = a.schedule_id
          LEFT JOIN subjects sub ON sub.id = sc.subject_id
          WHERE ($1::bigint IS NULL OR a.student_id = $1)
-         ORDER BY a.attendance_date DESC LIMIT 150`,
+         ORDER BY a.attendance_date DESC, a.id DESC LIMIT 250`,
         [user.primaryRole === 'talaba' ? user.studentId ?? 0 : null]
       ),
       user.permissions.has('attendance.manage')
@@ -1269,18 +1327,21 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
         ? query<{ id: number; subject_name: string; group_name: string }>(
             `SELECT sc.id, sub.name AS subject_name, g.name AS group_name FROM schedules sc JOIN subjects sub ON sub.id = sc.subject_id JOIN groups g ON g.id = sc.group_id WHERE sc.is_active = TRUE ORDER BY sc.weekday, sc.start_time LIMIT 100`
           )
-        : Promise.resolve({ rows: [] })
+        : Promise.resolve({ rows: [] }),
+      user.studentId && user.groupId
+        ? query<{ cnt: string }>('SELECT COUNT(*)::text AS cnt FROM lessons WHERE group_id = $1 AND lesson_date <= CURRENT_DATE', [user.groupId])
+        : Promise.resolve({ rows: [{ cnt: '0' }] })
     ]);
 
     const markForm = user.permissions.has('attendance.manage') && students.rows.length
       ? `<div class="card">
-          <h3>Qo‘lda davomat belgilash</h3>
+          <div class="section-head"><h3>Qo‘lda davomat belgilash</h3></div>
           <form method="post" action="${bp}/attendance/mark-form" class="grid grid-4">
             <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
-            <div><label>Talaba</label><select name="studentId" required>${students.rows.map((s) => `<option value="${s.id}">${esc(s.full_name)} (${esc(s.student_id_number)})</option>`).join('')}</select></div>
-            <div><label>Dars</label><select name="scheduleId"><option value="">— Umumiy —</option>${schedules.rows.map((sc) => `<option value="${sc.id}">${esc(sc.group_name)} · ${esc(sc.subject_name)}</option>`).join('')}</select></div>
-            <div><label>Sana</label><input type="date" name="date" value="${new Date().toISOString().slice(0, 10)}" required></div>
-            <div><label>Holat</label><select name="status"><option value="present">Qatnashdi</option><option value="late">Kechikdi</option><option value="absent">Qatnashmadi</option><option value="excused">Sababli</option></select></div>
+            <div class="field"><label>Talaba</label><select name="studentId" required>${students.rows.map((s) => `<option value="${s.id}">${esc(s.full_name)} (${esc(s.student_id_number)})</option>`).join('')}</select></div>
+            <div class="field"><label>Dars</label><select name="scheduleId"><option value="">— Umumiy —</option>${schedules.rows.map((sc) => `<option value="${sc.id}">${esc(sc.group_name)} · ${esc(sc.subject_name)}</option>`).join('')}</select></div>
+            <div class="field"><label>Sana</label><input type="date" name="date" value="${new Date().toISOString().slice(0, 10)}" required></div>
+            <div class="field"><label>Holat</label><select name="status"><option value="present">Qatnashdi</option><option value="late">Kechikdi</option><option value="absent">Qatnashmadi</option><option value="excused">Sababli</option></select></div>
             <div><button type="submit" class="btn btn-primary">Saqlash</button></div>
           </form>
         </div>`
@@ -1288,9 +1349,66 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
 
     const presentCnt = rows.rows.filter((r) => r.status === 'present').length;
     const lateCnt = rows.rows.filter((r) => r.status === 'late').length;
-    const absentCnt = rows.rows.filter((r) => r.status === 'absent').length;
+    const absentRows = rows.rows.filter((r) => r.status === 'absent');
+    const absentCnt = absentRows.length;
     const excusedCnt = rows.rows.filter((r) => r.status === 'excused').length;
-    const attRate = rows.rows.length ? Math.round(((presentCnt + lateCnt + excusedCnt) / rows.rows.length) * 100) : 100;
+    const totalNbHours = absentRows.reduce((acc, r) => acc + (r.absent_hours || 2), 0);
+    const totalSemPairs = Number(semLessons.rows[0]?.cnt || 0);
+    const attRate = totalSemPairs > 0
+      ? Math.max(0, Math.round(((totalSemPairs - absentCnt) / totalSemPairs) * 100))
+      : rows.rows.length
+      ? Math.round(((presentCnt + lateCnt + excusedCnt) / rows.rows.length) * 100)
+      : 100;
+
+    // NB Hours per subject watchdog (Kredit-modul tizimida fan bo'yicha NB soat nazorati)
+    const nbBySubj = new Map<string, { subjectName: string; pairs: number; hours: number; excused: number }>();
+    for (const r of rows.rows) {
+      if (r.status !== 'absent' && r.status !== 'excused') continue;
+      const key = r.subject_name;
+      const cur = nbBySubj.get(key) || { subjectName: r.subject_name, pairs: 0, hours: 0, excused: 0 };
+      if (r.status === 'absent') {
+        cur.pairs++;
+        cur.hours += r.absent_hours || 2;
+      } else {
+        cur.excused++;
+      }
+      nbBySubj.set(key, cur);
+    }
+
+    const nbWatchHtml = nbBySubj.size
+      ? `<div class="card">
+          <div class="section-head">
+            <div><h3>Fanlar kesimida NB (qoldirilgan soatlar) nazorati</h3><p class="section-sub">Kredit-modul tizimida sababsiz NB soatlari me’yordan oshsa yakuniy nazoratga xavf tug‘diradi</p></div>
+          </div>
+          <div class="item-grid">
+            ${Array.from(nbBySubj.values()).sort((a, b) => b.hours - a.hours).map((s) => {
+              const accent = s.hours >= 12 ? 'accent-err' : s.hours >= 6 ? 'accent-warn' : 'accent-ok';
+              const badge = s.hours >= 12 ? 'badge-err' : s.hours >= 6 ? 'badge-warn' : 'badge-ok';
+              const stateText = s.hours >= 12 ? 'Kritik (NB ko‘p)' : s.hours >= 6 ? 'Ogohlantirish' : 'Me’yorda';
+              return `<div class="item-card ${accent}">
+                <div class="item-top"><b>${esc(s.subjectName)}</b><span class="badge ${badge}">${stateText}</span></div>
+                <div class="item-meta"><span>Sababsiz: <b>${s.pairs} para (${s.hours} soat)</b></span> · <span>Sababli: <b>${s.excused} para</b></span></div>
+              </div>`;
+            }).join('')}
+          </div>
+        </div>`
+      : '';
+
+    const excuseRow = q.excuseId ? rows.rows.find((r) => String(r.id) === String(q.excuseId)) : null;
+    const excuseBoxHtml = user.studentId && (excuseRow || absentRows.length)
+      ? `<div class="card" id="excuseBox">
+          <div class="section-head"><div><h3>Sababli hujjat biriktirish (Tibbiy ma’lumotnoma / Dekanatga ariza)</h3><p class="section-sub">Tasdiqlanganda tanlangan NB qaydi avtomatik “Sababli” holatiga o‘tadi</p></div></div>
+          <form method="post" action="${bp}/attendance/excuse-form" enctype="multipart/form-data" class="grid grid-3">
+            <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
+            <div class="field"><label>Qoldirilgan dars</label><select name="attendanceId" required>
+              ${absentRows.map((ar) => `<option value="${ar.id}" ${excuseRow?.id === ar.id ? 'selected' : ''}>${esc(fmtDate(ar.attendance_date))} · ${esc(ar.subject_name)} (${ar.absent_hours || 2} soat)</option>`).join('')}
+            </select></div>
+            <div class="field"><label>Sabab izohi</label><input type="text" name="reason" required placeholder="Masalan: Shifokor ma’lumotnomasi #124"></div>
+            <div class="field"><label>Tasdiqlovchi hujjat (PDF/JPG)</label><input type="file" name="file"></div>
+            <div><button type="submit" class="btn btn-teal">Dekanatga yuborish →</button></div>
+          </form>
+        </div>`
+      : '';
 
     const qrBoxHtml = `
       <div class="grid grid-2" style="margin-bottom:14px">
@@ -1316,30 +1434,88 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
 
     const bodyHtml = `${qrBoxHtml}${markForm}
       <div class="grid grid-4" style="margin-bottom:14px">
-        <div class="kpi ok"><div class="kpi-val">${presentCnt}</div><div class="kpi-lbl">Qatnashdi</div></div>
-        <div class="kpi warn"><div class="kpi-val">${lateCnt}</div><div class="kpi-lbl">Kechikdi</div></div>
-        <div class="kpi blue"><div class="kpi-val">${excusedCnt} / ${absentCnt}</div><div class="kpi-lbl">Sababli / Sababsiz</div></div>
-        <div class="kpi teal"><div class="kpi-val">${attRate}%</div><div class="kpi-lbl">Umumiy davomat ko‘rsatkichi</div></div>
+        <div class="kpi ok"><div class="kpi-val">${presentCnt}</div><div class="kpi-lbl">Qatnashdi (Jonli / QR)</div></div>
+        <div class="kpi warn"><div class="kpi-val">${absentCnt} para (${totalNbHours} soat)</div><div class="kpi-lbl">Qoldirilgan darslar (HEMIS NB)</div></div>
+        <div class="kpi blue"><div class="kpi-val">${excusedCnt} / ${lateCnt}</div><div class="kpi-lbl">Sababli / Kechikdi</div></div>
+        <div class="kpi teal"><div class="kpi-val">${attRate}%</div><div class="kpi-lbl">${totalSemPairs > 0 ? `Semestr davomati (${totalSemPairs} darsdan)` : 'Umumiy davomat ko‘rsatkichi'}</div></div>
       </div>
+      ${nbWatchHtml}
+      ${excuseBoxHtml}
       <div class="card">
         <div class="section-head">
-          <div><h2>Davomat jurnali (${rows.rows.length})</h2><p class="section-sub">HEMIS davomati va jonli darslardagi avtomatik qatnashuv qaydlari</p></div>
+          <div><h2>Davomat jurnali (${rows.rows.length})</h2><p class="section-sub">HEMIS davomat tarixi, jonli darslar va auditoriya PIN qaydlari</p></div>
+          <a class="btn btn-sm" href="${bp}/schedule?day=history">📜 O‘tilgan darslar tarixi →</a>
         </div>
         <div class="table-wrap"><table>
-          <thead><tr><th>Sana</th><th>Talaba</th><th>Fan</th><th>Holat</th><th>Davomiylik</th><th>Kechikish</th><th>Usul</th></tr></thead>
+          <thead><tr><th>Sana</th><th>Talaba</th><th>Fan va izoh</th><th>Holat</th><th>Soat / Daq</th><th>Usul</th><th>Amal</th></tr></thead>
           <tbody>${rows.rows.map((r) => `<tr>
             <td><b>${esc(fmtDate(r.attendance_date))}</b></td>
             <td>${esc(r.student_name)}</td>
-            <td>${esc(r.subject_name)}</td>
+            <td><b>${esc(r.subject_name)}</b>${r.note ? `<br><small style="color:var(--muted)">${esc(r.note)}</small>` : ''}</td>
             <td>${attendanceStatusBadge(r.status)}</td>
-            <td>${Math.round(r.total_seconds / 60)} daq</td>
-            <td>${r.late_minutes} daq</td>
+            <td>${r.status === 'absent' || r.status === 'excused' ? `${r.absent_hours || 2} soat` : `${Math.round(r.total_seconds / 60)} daq`}</td>
             <td><span class="badge">${esc(attendanceMethodLabel(r.method))}</span></td>
+            <td>${r.status === 'absent' && user.studentId ? `<a class="btn btn-sm" href="${bp}/attendance?excuseId=${r.id}#excuseBox">Sababli ariza</a>` : r.schedule_id ? `<a class="btn btn-sm" href="${bp}/classroom/${r.schedule_id}?date=${esc(fmtDate(r.attendance_date))}">🏫 Dars</a>` : '—'}</td>
           </tr>`).join('') || '<tr><td colspan="7">Davomat qaydlari yo‘q.</td></tr>'}</tbody>
         </table></div>
       </div>`;
     reply.type('text/html; charset=utf-8');
     return renderAppShell({ user, activeKey: 'attendance', title: 'Davomat', bodyHtml, flash: { ok: q.ok, err: q.err } });
+  });
+
+  app.post('/attendance/excuse-form', async (req, reply) => {
+    const user = await requireAuth(req, reply);
+    if (!user) return;
+    if (!user.studentId) return reply.code(403).send('Faqat talabalar uchun');
+
+    let attendanceId = 0;
+    let reason = '';
+    let fileId: string | null = null;
+    let csrfVal = '';
+
+    if (req.isMultipart()) {
+      for await (const part of req.parts()) {
+        if (part.type === 'file' && part.filename) {
+          const saved = await saveUploadedStream({
+            stream: part.file,
+            originalName: part.filename,
+            mimeType: part.mimetype,
+            category: 'submission',
+            uploaderUserId: user.id
+          });
+          fileId = saved.fileId;
+        } else if (part.type === 'file') {
+          await part.toBuffer();
+        } else if (part.fieldname === '_csrf') csrfVal = String(part.value || '');
+        else if (part.fieldname === 'attendanceId') attendanceId = Number(part.value || 0);
+        else if (part.fieldname === 'reason') reason = String(part.value || '').trim();
+      }
+      if (csrfVal !== user.csrfToken) return reply.code(403).send('CSRF xato');
+    } else {
+      if (!verifyCsrf(req, user)) return reply.code(403).send('CSRF xato');
+      const b = (req.body || {}) as { attendanceId?: string; reason?: string };
+      attendanceId = Number(b.attendanceId || 0);
+      reason = String(b.reason || '').trim();
+    }
+
+    const attRes = await query<{ attendance_date: Date; subj: string }>(
+      `SELECT a.attendance_date, COALESCE(sub.name, 'Dars') AS subj
+       FROM attendance a LEFT JOIN subjects sub ON sub.id = a.subject_id
+       WHERE a.id = $1 AND a.student_id = $2`,
+      [attendanceId, user.studentId]
+    );
+    const att = attRes.rows[0];
+    if (!att) return reply.redirect(`${bp}/attendance?err=${encodeURIComponent('Davomat qaydi topilmadi')}`);
+
+    await query(
+      `INSERT INTO student_requests (user_id, category, subject_text, body, file_id, attendance_id)
+       VALUES ($1, 'attendance_excuse', $2, $3, $4, $5)`,
+      [user.id, `Sababli ariza (${fmtDate(att.attendance_date)} · ${att.subj})`, reason.slice(0, 1500), fileId, attendanceId]
+    );
+    if (fileId) {
+      await query('UPDATE attendance SET excuse_file_id = $1 WHERE id = $2', [fileId, attendanceId]).catch(() => {});
+    }
+    return reply.redirect(`${bp}/attendance?ok=${encodeURIComponent('Sababli ariza dekanatga yuborildi ✓')}`);
   });
 
   app.post('/attendance/mark-form', async (req, reply) => {
@@ -1887,8 +2063,8 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
     const isStaff = user.primaryRole !== 'talaba';
     const [anns, reqs] = await Promise.all([
       query<{ title: string; body: string; created_at: Date }>('SELECT title, body, created_at FROM announcements ORDER BY is_pinned DESC, created_at DESC LIMIT 20'),
-      query<{ id: number; subject_text: string; body: string; status: string; resolution_note: string; author_name: string; created_at: Date }>(
-        `SELECT r.id, r.subject_text, r.body, r.status, r.resolution_note, u.full_name AS author_name, r.created_at
+      query<{ id: number; subject_text: string; body: string; status: string; resolution_note: string; author_name: string; file_id: string | null; created_at: Date }>(
+        `SELECT r.id, r.subject_text, r.body, r.status, r.resolution_note, u.full_name AS author_name, r.file_id, r.created_at
          FROM student_requests r JOIN users u ON u.id = r.user_id
          WHERE r.user_id = $1 OR $2 = TRUE
          ORDER BY r.created_at DESC LIMIT 30`,
@@ -1932,6 +2108,7 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
               </div>
               <div style="font-size:13px;color:var(--muted)">${esc(r.author_name)} · ${esc(fmtDate(r.created_at, true))}</div>
               <p style="margin:0;font-size:13px">${esc(r.body)}</p>
+              ${r.file_id ? `<div><a class="btn btn-sm" href="${bp}/api/files/${esc(r.file_id)}" target="_blank">📎 Tasdiqlovchi hujjat</a></div>` : ''}
               ${isStaff && r.status === 'pending' ? `<form method="post" action="${bp}/requests-review/${r.id}" style="display:flex;gap:6px;margin-top:4px">
                 <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
                 <button type="submit" name="status" value="approved" class="btn btn-sm btn-teal">Tasdiqlash</button>
@@ -1975,7 +2152,24 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
     if (user.primaryRole === 'talaba') return reply.code(403).send('Ruxsat yo‘q');
     const b = (req.body || {}) as { status?: string };
     const status = b.status === 'approved' ? 'approved' : 'rejected';
-    await query('UPDATE student_requests SET status = $1, reviewed_by = $2, updated_at = NOW() WHERE id = $3', [status, user.id, Number(req.params.id)]);
+    const upd = await query<{ user_id: number; attendance_id: number | null; subject_text: string }>(
+      `UPDATE student_requests SET status = $1, reviewed_by = $2, updated_at = NOW() WHERE id = $3
+       RETURNING user_id, attendance_id, subject_text`,
+      [status, user.id, Number(req.params.id)]
+    );
+    const reqRow = upd.rows[0];
+    if (reqRow) {
+      if (status === 'approved' && reqRow.attendance_id) {
+        await query(`UPDATE attendance SET status = 'excused', updated_by = $1, updated_at = NOW() WHERE id = $2`, [user.id, reqRow.attendance_id]).catch(() => {});
+      }
+      await sendPortalNotification({
+        userId: reqRow.user_id,
+        kind: 'request',
+        title: `Arizangiz ${status === 'approved' ? 'tasdiqlandi ✓' : 'rad etildi'}`,
+        body: reqRow.subject_text,
+        linkUrl: reqRow.attendance_id ? '/attendance' : '/communications'
+      });
+    }
     return reply.redirect(`${bp}/communications?ok=${encodeURIComponent('Ariza holati yangilandi')}`);
   });
 

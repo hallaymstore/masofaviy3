@@ -174,11 +174,56 @@ export async function syncAutoLessonsAndLifecycle(): Promise<{ created: number; 
   return { created, finalized };
 }
 
+/**
+ * Backfills historical 80-minute lesson records ('offline_held') from semester start / earliest
+ * attendance record up to yesterday so historical schedules & missed classes appear in history.
+ */
+export async function backfillHistoricalLessons(maxDaysBack = 120): Promise<number> {
+  const { dateStr } = localNowParts();
+  const minRes = await query<{ min_date: string | null }>(
+    `SELECT LEAST(
+       COALESCE(MIN(attendance_date)::text, '2026-09-02'),
+       '2026-09-02'
+     ) AS min_date FROM attendance`
+  ).catch(() => ({ rows: [{ min_date: '2026-09-02' }] }));
+
+  const minRaw = minRes.rows[0]?.min_date || '2026-09-02';
+  const earliestAllowed = new Date(Date.now() - maxDaysBack * 86400_000).toISOString().slice(0, 10);
+  const startDate = minRaw > earliestAllowed ? minRaw : earliestAllowed;
+  if (startDate >= dateStr) return 0;
+
+  const res = await query(
+    `INSERT INTO lessons (
+       schedule_id, subject_id, group_id, teacher_id, lesson_date, topic,
+       status, execution_mode, duration_minutes, scheduled_start_at, scheduled_end_at, ended_at
+     )
+     SELECT sc.id, sc.subject_id, sc.group_id,
+            COALESCE(ssub.substitute_teacher_id, sc.teacher_id),
+            gs::date,
+            sub.name || ' (' || g.name || ')',
+            'completed', 'offline_held', 80,
+            (gs::date + sc.start_time) AT TIME ZONE 'Asia/Tashkent',
+            ((gs::date + sc.start_time) AT TIME ZONE 'Asia/Tashkent') + INTERVAL '80 minutes',
+            ((gs::date + sc.start_time) AT TIME ZONE 'Asia/Tashkent') + INTERVAL '80 minutes'
+     FROM generate_series($1::date, ($2::date - INTERVAL '1 day')::date, INTERVAL '1 day') AS gs
+     JOIN schedules sc ON sc.is_active = TRUE
+       AND ((sc.lesson_date IS NULL AND sc.weekday = EXTRACT(ISODOW FROM gs)::int) OR sc.lesson_date = gs::date)
+     JOIN subjects sub ON sub.id = sc.subject_id
+     JOIN groups g ON g.id = sc.group_id
+     LEFT JOIN schedule_substitutions ssub ON ssub.schedule_id = sc.id AND ssub.sub_date = gs::date
+     ON CONFLICT (schedule_id, lesson_date) DO NOTHING`,
+    [startDate, dateStr]
+  );
+  return res.rowCount || 0;
+}
+
 let schedulerTimer: NodeJS.Timeout | null = null;
 
 export function startLessonLifecycleScheduler(): void {
   if (schedulerTimer) return;
-  void syncAutoLessonsAndLifecycle().catch((e) => console.error('[scheduler]', e));
+  void backfillHistoricalLessons()
+    .then(() => syncAutoLessonsAndLifecycle())
+    .catch((e) => console.error('[scheduler]', e));
   schedulerTimer = setInterval(() => {
     void syncAutoLessonsAndLifecycle().catch((e) => console.error('[scheduler]', e));
   }, 60_000);
