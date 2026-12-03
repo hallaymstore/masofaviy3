@@ -21,7 +21,9 @@ import { ensureBootstrapData } from './db/seed-roles.js';
 import { registerMediaRoutes } from './media/routes.js';
 import { sfuEngine } from './media/sfu-engine.js';
 import { resourceEngine } from './monitoring/resource-engine.js';
+import { startTelegramBotPoller, stopTelegramBotPoller } from './notifications/telegram-bot.js';
 import { registerFileRoutes } from './storage/file-store.js';
+import { registerClassroomRoutes } from './web/classroom-routes.js';
 import { registerPortalExtraRoutes } from './web/portal-extras.js';
 import { registerWebRoutes } from './web/routes.js';
 
@@ -113,6 +115,7 @@ export async function buildApp() {
   await registerMediaRoutes(app);
   await registerWebRoutes(app);
   await registerPortalExtraRoutes(app);
+  await registerClassroomRoutes(app);
 
   return app;
 }
@@ -123,6 +126,7 @@ async function main() {
   await sfuEngine.init();
   resourceEngine.start(5000);
   startLessonLifecycleScheduler();
+  startTelegramBotPoller();
 
   const app = await buildApp();
   await app.listen({ host: config.host, port: config.port });
@@ -130,6 +134,7 @@ async function main() {
 
   const shutdown = async (signal: string) => {
     console.log(`[masofaviy3] received ${signal}, shutting down gracefully...`);
+    stopTelegramBotPoller();
     stopLessonLifecycleScheduler();
     resourceEngine.stop();
     await app.close().catch(() => {});

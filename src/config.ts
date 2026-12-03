@@ -98,5 +98,8 @@ export const config = {
   utcOffsetMinutes: num(process.env.APP_UTC_OFFSET_MINUTES, 300, -720, 840),
   lateAfterMinutes: num(process.env.LATE_AFTER_MINUTES, 10, 0, 120),
   attendanceMinPercent: num(process.env.ATTENDANCE_MIN_PERCENT, 70, 1, 100),
-  attendancePingSeconds: num(process.env.ATTENDANCE_PING_SECONDS, 30, 10, 300)
+  attendancePingSeconds: num(process.env.ATTENDANCE_PING_SECONDS, 30, 10, 300),
+
+  telegramBotToken: String(process.env.TELEGRAM_BOT_TOKEN || '').trim(),
+  telegramBotUsername: String(process.env.TELEGRAM_BOT_USERNAME || 'hallaymedubot').replace(/^@/, '').trim()
 };

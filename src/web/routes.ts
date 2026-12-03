@@ -22,6 +22,7 @@ import {
 } from '../hemis/hemis-client.js';
 import { finalizeLiveRoom } from '../media/routes.js';
 import { resourceEngine } from '../monitoring/resource-engine.js';
+import { ensureUserTelegramLinkToken } from '../notifications/telegram-bot.js';
 import { writeAuditLog } from '../security/audit.js';
 import {
   decryptMfaSecret,
@@ -33,6 +34,7 @@ import {
 } from '../security/crypto.js';
 import { ALL_ROLES } from '../security/rbac.js';
 import { getStorageQuotaStatus, saveUploadedStream } from '../storage/file-store.js';
+import { sendPortalNotification } from './portal-extras.js';
 import {
   attendanceMethodLabel,
   attendanceStatusBadge,
@@ -486,12 +488,18 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
     const countdownBanner = runningLesson
       ? `<div class="alert alert-ok" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
           <span><span class="live-dot"></span><b>Hozir dars vaqti:</b> ${esc(runningLesson.subject_name)} (${esc(runningLesson.start_time)}–${esc(runningLesson.end_time)} · Xona: ${esc(runningLesson.room || 'Onlayn')})</span>
-          ${runningLesson.active_room_id ? `<a class="btn btn-sm btn-teal" href="${bp}/room/${esc(runningLesson.active_room_id)}">Jonli xonaga kirish →</a>` : `<a class="btn btn-sm" href="${bp}/schedule?day=today">Jadvalda ko‘rish</a>`}
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <a class="btn btn-sm" href="${bp}/classroom/${runningLesson.id}">🏫 Auditoriya</a>
+            ${runningLesson.active_room_id ? `<a class="btn btn-sm btn-teal" href="${bp}/room/${esc(runningLesson.active_room_id)}">Jonli xonaga kirish →</a>` : ''}
+          </div>
         </div>`
       : upcomingLesson
       ? `<div class="card" style="background:linear-gradient(90deg,var(--warn-soft),var(--surface));border-left:4px solid var(--warn);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:12px 16px">
           <span>⏱ <b>Keyingi dars ${toMins(upcomingLesson.start_time) - nowM} daqiqadan so‘ng:</b> ${esc(upcomingLesson.subject_name)} (${esc(upcomingLesson.start_time)}–${esc(upcomingLesson.end_time)} · Xona: ${esc(upcomingLesson.room || 'Onlayn')})</span>
-          ${upcomingLesson.active_room_id ? `<a class="btn btn-sm btn-teal" href="${bp}/room/${esc(upcomingLesson.active_room_id)}">Dars xonasi →</a>` : ''}
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <a class="btn btn-sm" href="${bp}/classroom/${upcomingLesson.id}">🏫 Auditoriya</a>
+            ${upcomingLesson.active_room_id ? `<a class="btn btn-sm btn-teal" href="${bp}/room/${esc(upcomingLesson.active_room_id)}">Dars xonasi →</a>` : ''}
+          </div>
         </div>`
       : '';
 
@@ -542,7 +550,10 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
                     <div class="item-meta"><span>Xona: ${esc(s.room || 'Onlayn')}</span> · <span>Guruh: ${esc(s.group_name)}</span></div>
                   </div>
                 </div>
-                ${s.active_room_id ? `<a class="btn btn-sm btn-teal" href="${bp}/room/${esc(s.active_room_id)}">Kirish</a>` : execStatusBadge(s.exec_mode)}
+                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                  <a class="btn btn-sm" href="${bp}/classroom/${s.id}">🏫 Auditoriya</a>
+                  ${s.active_room_id ? `<a class="btn btn-sm btn-teal" href="${bp}/room/${esc(s.active_room_id)}">Kirish</a>` : execStatusBadge(s.exec_mode)}
+                </div>
               </div>`).join('')
             : '<p style="color:var(--muted);margin:0">Bugun jadval bo‘yicha dars qo‘yilmagan.</p>'}
         </div>
@@ -609,11 +620,11 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
     const dayFilter = String(qObj.day || 'all').toLowerCase();
 
     const rows = await query<{
-      weekday: number; start_time: string; end_time: string; subject_name: string;
+      schedule_id: number; weekday: number; start_time: string; end_time: string; subject_name: string;
       group_name: string; teacher_name: string; sub_teacher_name: string | null; room: string; lesson_type: string; delivery_mode: string;
       active_room_id: string | null; exec_mode: string | null; teacher_secs: number;
     }>(
-      `SELECT s.weekday, to_char(s.start_time,'HH24:MI') AS start_time, to_char(s.end_time,'HH24:MI') AS end_time,
+      `SELECT s.id AS schedule_id, s.weekday, to_char(s.start_time,'HH24:MI') AS start_time, to_char(s.end_time,'HH24:MI') AS end_time,
               sub.name AS subject_name, g.name AS group_name, u.full_name AS teacher_name,
               usub.full_name AS sub_teacher_name,
               s.room, s.lesson_type, s.delivery_mode,
@@ -672,7 +683,10 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
         </div>
       </div>
       <div style="display:flex;flex-direction:column;align-items:flex-end;gap:5px;flex-shrink:0">
-        ${r.active_room_id ? `<a class="btn btn-sm btn-teal" href="${bp}/room/${esc(r.active_room_id)}">Dars xonasi</a>` : ''}
+        <div style="display:flex;gap:5px;flex-wrap:wrap">
+          <a class="btn btn-sm" href="${bp}/classroom/${r.schedule_id}" title="Offlayn auditoriya viktorina, savol devori va PIN davomat">🏫 Auditoriya</a>
+          ${r.active_room_id ? `<a class="btn btn-sm btn-teal" href="${bp}/room/${esc(r.active_room_id)}">Dars xonasi</a>` : ''}
+        </div>
         ${isToday ? execStatusBadge(r.exec_mode, r.teacher_secs) : ''}
       </div>
     </div>`;
@@ -1159,6 +1173,16 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
         [sub.subject_id, sub.student_id, subId, score, Number(sub.max_score), user.id]
       );
     });
+    const stUser = await query<{ user_id: number }>('SELECT user_id FROM students WHERE id = $1', [sub.student_id]);
+    if (stUser.rows[0]) {
+      await sendPortalNotification({
+        userId: stUser.rows[0].user_id,
+        kind: 'grade',
+        title: 'Topshiriq baholandi',
+        body: `Topshirig‘ingiz ${score} / ${sub.max_score} ballga baholandi.`,
+        linkUrl: '/courses'
+      });
+    }
     return reply.redirect(`${bp}/courses?ok=${encodeURIComponent('Topshiriq baholandi')}`);
   });
 
@@ -1490,6 +1514,16 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
       [Number(b.subjectId), Number(b.studentId), ['current', 'midterm', 'final'].includes(b.controlType) ? b.controlType : 'current', Number(b.score || 0), user.id]
     );
     await writeAuditLog({ actorUserId: user.id, action: 'GRADE_FORM_CREATE', entityType: 'grades' });
+    const stUser = await query<{ user_id: number }>('SELECT user_id FROM students WHERE id = $1', [Number(b.studentId)]);
+    if (stUser.rows[0]) {
+      await sendPortalNotification({
+        userId: stUser.rows[0].user_id,
+        kind: 'grade',
+        title: 'Yangi baho qo‘yildi',
+        body: `Elektron jurnalda ${b.score || 0} ball qayd etildi (${controlTypeLabel(b.controlType || 'current')}).`,
+        linkUrl: '/grades'
+      });
+    }
     return reply.redirect(`${bp}/grades?ok=${encodeURIComponent('Baho qo‘yildi')}`);
   });
 
@@ -2449,6 +2483,15 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
         b.dueDate || null
       ]
     );
+    if (b.assignedTo) {
+      await sendPortalNotification({
+        userId: Number(b.assignedTo),
+        kind: 'task',
+        title: 'Yangi xizmat topshirig‘i',
+        body: `${String(b.title || '').trim()} (Mas’ul sifatida biriktirildingiz)`,
+        linkUrl: '/tasks'
+      });
+    }
     return reply.redirect(`${bp}/tasks?ok=${encodeURIComponent('Topshiriq yuborildi')}`);
   });
 
@@ -2705,12 +2748,13 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
     const user = await requireAuth(req, reply);
     if (!user) return;
     const qObj = (req.query || {}) as { ok?: string; err?: string; mfaSecret?: string };
-    const [uMeta, notifs] = await Promise.all([
+    const [uMeta, notifs, tgLink] = await Promise.all([
       query<{ telegram_chat_id: string }>('SELECT telegram_chat_id FROM users WHERE id = $1', [user.id]),
       query<{ title: string; body: string; link_url: string; created_at: Date }>(
         'SELECT title, body, link_url, created_at FROM notifications WHERE user_id = $1 ORDER BY created_at DESC LIMIT 8',
         [user.id]
-      )
+      ),
+      ensureUserTelegramLinkToken(user.id).catch(() => ({ token: '', deepLink: `https://t.me/${config.telegramBotUsername}` }))
     ]);
     const tgId = uMeta.rows[0]?.telegram_chat_id || '';
     const bodyHtml = `<div class="grid grid-2">
@@ -2731,11 +2775,14 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
           </div>
         </div>
         <div class="item-card accent-blue">
-          <div class="section-head"><h3>Telegram bildirishnomalar</h3><span class="badge ${tgId ? 'badge-ok' : ''}">${tgId ? 'Ulangan' : 'Ulanmagan'}</span></div>
-          <p style="margin:0 0 8px;color:var(--muted);font-size:12.5px">Yangi baho, topshiriq yoki dars o‘zgarishlari Telegram orqali borishi uchun Chat ID kiriting:</p>
+          <div class="section-head"><h3>@${esc(config.telegramBotUsername)} bildirishnomalar</h3><span class="badge ${tgId ? 'badge-ok' : ''}">${tgId ? `Ulangan (${esc(tgId)})` : 'Ulanmagan'}</span></div>
+          <p style="margin:0 0 8px;color:var(--muted);font-size:12.5px">Yangi baholar, dars jadvali, topshiriqlar va bildirishnomalarni Telegramda olish uchun 1 klikda ulang:</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+            <a class="btn btn-sm btn-primary" href="${esc(tgLink.deepLink)}" target="_blank" rel="noopener">✈ @${esc(config.telegramBotUsername)} orqali 1-klik ulash ↗</a>
+          </div>
           <form method="post" action="${bp}/profile/telegram-form" style="display:flex;gap:8px;align-items:center">
             <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
-            <input type="text" name="telegramChatId" value="${esc(tgId)}" placeholder="Masalan: 123456789">
+            <input type="text" name="telegramChatId" value="${esc(tgId)}" placeholder="Yoki Chat ID kiriting (masalan: 123456789)">
             <button type="submit" class="btn btn-sm btn-teal">Saqlash</button>
           </form>
         </div>

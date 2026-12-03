@@ -6,6 +6,7 @@ import { computeStudentGpaSummary } from '../academic/gpa.js';
 import { requireAuth, verifyCsrf } from '../auth/session.js';
 import { config } from '../config.js';
 import { query, withTransaction } from '../db/pool.js';
+import { sendTelegramMessage } from '../notifications/telegram-bot.js';
 import { writeAuditLog } from '../security/audit.js';
 import {
   controlTypeLabel,
@@ -29,21 +30,13 @@ export async function sendPortalNotification(params: {
     [params.userId, params.kind || 'info', params.title.slice(0, 180), params.body.slice(0, 1000), params.linkUrl || '']
   ).catch(() => {});
 
-  const botToken = String(process.env.TELEGRAM_BOT_TOKEN || '').trim();
-  if (!botToken) return;
+  if (!config.telegramBotToken) return;
   const uRes = await query<{ telegram_chat_id: string }>('SELECT telegram_chat_id FROM users WHERE id = $1', [params.userId]).catch(() => ({ rows: [] }));
   const chatId = String(uRes.rows[0]?.telegram_chat_id || '').trim();
   if (!chatId) return;
 
-  await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      chat_id: chatId,
-      text: `🎓 *${params.title}*\n${params.body}${params.linkUrl ? `\n🔗 ${config.publicBaseUrl}${params.linkUrl}` : ''}`,
-      parse_mode: 'Markdown'
-    })
-  }).catch(() => {});
+  const text = `🎓 ${params.title}\n${params.body}${params.linkUrl ? `\n🔗 ${config.publicBaseUrl}${params.linkUrl}` : ''}`;
+  await sendTelegramMessage(chatId, text);
 }
 
 export async function registerPortalExtraRoutes(app: FastifyInstance): Promise<void> {
