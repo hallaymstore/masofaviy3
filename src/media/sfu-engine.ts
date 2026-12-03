@@ -414,8 +414,11 @@ class SfuEngine {
     }
     if (!targetProducer || !ownerPeer) return null;
 
-    // Never subscribe a peer to their own audio
-    if (ownerPeer.peerId === consumerPeer.peerId && targetProducer.kind === 'audio') {
+    // Never subscribe a peer to their own audio (neither same peerId nor same userId across tabs/devices)
+    if (
+      targetProducer.kind === 'audio' &&
+      (ownerPeer.peerId === consumerPeer.peerId || ownerPeer.userId === consumerPeer.userId)
+    ) {
       return null;
     }
 

@@ -39,9 +39,12 @@ class LiveRoomClient {
   private recvTransport: Transport | null = null;
   private producers = new Map<string, any>();
   private consumers = new Map<string, any>();
+  private rawStreams = new Map<string, MediaStream>();
+  private audioCtx: AudioContext | null = null;
   private peerId = '';
   private micPermitted = false;
   private cameraPermitted = false;
+  private speakerMuted = false;
   private hbTimer: number | null = null;
   private reconnectDelay = 1500;
   private iceServers: RTCIceServer[] = [];
@@ -58,18 +61,83 @@ class LiveRoomClient {
   }
 
   private appendChat(sender: string, body: string, channel = 'room_chat') {
-    const log = document.getElementById('roomChatLog');
-    if (!log) return;
-    const div = document.createElement('div');
-    div.style.marginBottom = '6px';
-    const b = document.createElement('b');
-    b.textContent = (channel === 'room_qa' ? '[Savol] ' : '') + sender + ': ';
-    const span = document.createElement('span');
-    span.textContent = body;
-    div.appendChild(b);
-    div.appendChild(span);
-    log.appendChild(div);
-    log.scrollTop = log.scrollHeight;
+    for (const targetId of ['roomChatLog', 'overlayChatLog']) {
+      const log = document.getElementById(targetId);
+      if (!log) continue;
+      const div = document.createElement('div');
+      div.style.marginBottom = '5px';
+      const b = document.createElement('b');
+      b.textContent = (channel === 'room_qa' ? '[Savol] ' : '') + sender + ': ';
+      const span = document.createElement('span');
+      span.textContent = body;
+      div.appendChild(b);
+      div.appendChild(span);
+      log.appendChild(div);
+      log.scrollTop = log.scrollHeight;
+    }
+  }
+
+  private syncStageLayout() {
+    const stage = document.getElementById('stageVideos');
+    if (!stage) return;
+    const hasScreen = Boolean(stage.querySelector('video[data-media-tag="screen"]'));
+    stage.classList.toggle('has-screen', hasScreen);
+  }
+
+  /**
+   * Filters mic audio via Web Audio DSP to suppress room hum & high-frequency acoustic squeal/feedback
+   * when devices are close to each other.
+   */
+  private async processMicAudio(rawStream: MediaStream): Promise<{ track: MediaStreamTrack; cleanup: () => void }> {
+    const rawTrack = rawStream.getAudioTracks()[0];
+    try {
+      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!Ctx) return { track: rawTrack, cleanup: () => rawTrack.stop() };
+      const ctx = new Ctx({ sampleRate: 48000 });
+      this.audioCtx = ctx;
+      const src = ctx.createMediaStreamSource(rawStream);
+
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 115;
+
+      // Gentle notch damping on common acoustic feedback squeal band (~3.8 kHz)
+      const antiSqueal = ctx.createBiquadFilter();
+      antiSqueal.type = 'peaking';
+      antiSqueal.frequency.value = 3800;
+      antiSqueal.Q.value = 2.5;
+      antiSqueal.gain.value = -7;
+
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 7600;
+
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -22;
+      comp.knee.value = 18;
+      comp.ratio.value = 4;
+      comp.attack.value = 0.005;
+      comp.release.value = 0.15;
+
+      const dest = ctx.createMediaStreamDestination();
+      src.connect(hp);
+      hp.connect(antiSqueal);
+      antiSqueal.connect(lp);
+      lp.connect(comp);
+      comp.connect(dest);
+
+      const outTrack = dest.stream.getAudioTracks()[0];
+      return {
+        track: outTrack,
+        cleanup: () => {
+          rawTrack.stop();
+          outTrack.stop();
+          void ctx.close().catch(() => {});
+        }
+      };
+    } catch {
+      return { track: rawTrack, cleanup: () => rawTrack.stop() };
+    }
   }
 
   private rpc(action: string, payload: Record<string, unknown> = {}): Promise<any> {
@@ -119,7 +187,7 @@ class LiveRoomClient {
         if (this.hbTimer) clearInterval(this.hbTimer);
         this.hbTimer = window.setInterval(() => {
           this.rpc('heartbeat', { activityAck: document.visibilityState === 'visible' }).catch(() => {});
-        }, 30000);
+        }, 25000);
       } catch (err) {
         this.setStatus('Xato: ' + (err instanceof Error ? err.message : 'ulanish'));
       }
@@ -142,9 +210,9 @@ class LiveRoomClient {
 
       if (msg.type === 'newProducer') {
         await this.consume(msg.producerId);
-      } else if (msg.type === 'consumerClosed') {
+      } else if (msg.type === 'consumerClosed' || msg.type === 'producerClosed') {
         this.removeMediaElement(msg.producerId);
-        this.consumers.delete(msg.consumerId);
+        if (msg.consumerId) this.consumers.delete(msg.consumerId);
       } else if (msg.type === 'peerJoined' || msg.type === 'peerLeft' || msg.type === 'participantsUpdated') {
         this.renderParticipants(msg.participants || []);
       } else if (msg.type === 'chatMessage') {
@@ -222,6 +290,7 @@ class LiveRoomClient {
     if (consumer.kind === 'audio') {
       const audio = document.createElement('audio');
       audio.autoplay = true;
+      audio.muted = this.speakerMuted;
       audio.dataset.producerId = producerId;
       audio.srcObject = stream;
       stage.appendChild(audio);
@@ -230,21 +299,24 @@ class LiveRoomClient {
       video.autoplay = true;
       video.playsInline = true;
       video.dataset.producerId = producerId;
+      video.dataset.mediaTag = String(data.mediaTag || 'camera');
       video.srcObject = stream;
       stage.appendChild(video);
+      this.syncStageLayout();
     }
   }
 
   private removeMediaElement(producerId: string) {
     document.querySelectorAll(`[data-producer-id="${producerId}"]`).forEach((el) => el.remove());
+    this.syncStageLayout();
   }
 
   public async toggleMic() {
     const existing = this.producers.get('mic');
     if (existing) {
-      await this.rpc('closeProducer', { producerId: existing.id });
-      existing.track.stop();
-      existing.close();
+      await this.rpc('closeProducer', { producerId: existing.prod.id }).catch(() => {});
+      existing.cleanup();
+      existing.prod.close();
       this.producers.delete('mic');
       this.syncMediaButtons();
       return;
@@ -254,21 +326,30 @@ class LiveRoomClient {
       return;
     }
     await this.setupSendTransport();
-    const stream = await navigator.mediaDevices.getUserMedia({
+    const rawStream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: { exact: true },
+        noiseSuppression: { exact: true },
+        autoGainControl: { exact: true },
+        channelCount: 1,
+        sampleRate: 48000
+      }
+    }).catch(() => navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
-    });
-    const track = stream.getAudioTracks()[0];
+    }));
+
+    const { track, cleanup } = await this.processMicAudio(rawStream);
     const prod = await this.sendTransport!.produce({ track, appData: { mediaTag: 'mic' } });
-    this.producers.set('mic', prod);
+    this.producers.set('mic', { prod, cleanup });
     this.syncMediaButtons();
   }
 
   public async toggleCamera() {
     const existing = this.producers.get('camera');
     if (existing) {
-      await this.rpc('closeProducer', { producerId: existing.id });
-      existing.track.stop();
-      existing.close();
+      await this.rpc('closeProducer', { producerId: existing.prod.id }).catch(() => {});
+      existing.cleanup();
+      existing.prod.close();
       this.producers.delete('camera');
       this.removeMediaElement('local-cam');
       this.syncMediaButtons();
@@ -291,7 +372,8 @@ class LiveRoomClient {
       ],
       appData: { mediaTag: 'camera' }
     });
-    this.producers.set('camera', prod);
+    this.producers.set('camera', { prod, cleanup: () => track.stop() });
+
     const stage = document.getElementById('stageVideos');
     if (stage) {
       const v = document.createElement('video');
@@ -299,8 +381,10 @@ class LiveRoomClient {
       v.muted = true;
       v.playsInline = true;
       v.dataset.producerId = 'local-cam';
+      v.dataset.mediaTag = 'camera';
       v.srcObject = stream;
       stage.appendChild(v);
+      this.syncStageLayout();
     }
     this.syncMediaButtons();
   }
@@ -309,27 +393,69 @@ class LiveRoomClient {
     if (!this.cfg.isHost) return;
     const existing = this.producers.get('screen');
     if (existing) {
-      await this.rpc('closeProducer', { producerId: existing.id });
-      existing.track.stop();
-      existing.close();
+      await this.rpc('closeProducer', { producerId: existing.prod.id }).catch(() => {});
+      existing.cleanup();
+      existing.prod.close();
       this.producers.delete('screen');
+      this.removeMediaElement('local-screen');
       this.syncMediaButtons();
       return;
     }
     await this.setupSendTransport();
-    const stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 15 }, audio: true });
+    // Request display media without mic-echo loop (screen audio disabled by default unless needed)
+    const stream = await navigator.mediaDevices.getDisplayMedia({
+      video: { frameRate: { ideal: 15, max: 24 } },
+      audio: false
+    });
     const vTrack = stream.getVideoTracks()[0];
     const prod = await this.sendTransport!.produce({ track: vTrack, appData: { mediaTag: 'screen' } });
-    this.producers.set('screen', prod);
+    this.producers.set('screen', { prod, cleanup: () => vTrack.stop() });
+
+    const stage = document.getElementById('stageVideos');
+    if (stage) {
+      const v = document.createElement('video');
+      v.autoplay = true;
+      v.muted = true;
+      v.playsInline = true;
+      v.dataset.producerId = 'local-screen';
+      v.dataset.mediaTag = 'screen';
+      v.srcObject = stream;
+      stage.appendChild(v);
+      this.syncStageLayout();
+    }
+
     vTrack.onended = () => {
       if (this.producers.has('screen')) void this.toggleScreen();
     };
     this.syncMediaButtons();
   }
 
+  public toggleSpeakerMute() {
+    this.speakerMuted = !this.speakerMuted;
+    document.querySelectorAll<HTMLAudioElement>('#stageVideos audio').forEach((a) => {
+      a.muted = this.speakerMuted;
+    });
+    const btn = document.getElementById('btnMuteSpeaker');
+    if (btn) {
+      btn.classList.toggle('is-danger', this.speakerMuted);
+      btn.textContent = this.speakerMuted ? '🔇 Ovoz o‘chiq' : '🔊 Ovoz';
+    }
+  }
+
+  public toggleFullscreen() {
+    const stageBox = document.getElementById('stageBox');
+    if (!stageBox) return;
+    if (document.fullscreenElement) {
+      void document.exitFullscreen();
+    } else {
+      void stageBox.requestFullscreen?.();
+    }
+  }
+
   public async sendSnapshotFallback() {
     if (!this.cfg.isHost) return;
-    const vid = document.querySelector('#stageVideos video') as HTMLVideoElement | null;
+    const vid = (document.querySelector('#stageVideos video[data-media-tag="screen"]') ||
+      document.querySelector('#stageVideos video')) as HTMLVideoElement | null;
     if (!vid || vid.videoWidth === 0) return;
     const canvas = document.createElement('canvas');
     canvas.width = 640;
@@ -374,16 +500,29 @@ class LiveRoomClient {
     const mBtn = document.getElementById('btnMic');
     const cBtn = document.getElementById('btnCam');
     const sBtn = document.getElementById('btnScreen');
-    if (mBtn) mBtn.textContent = this.producers.has('mic') ? 'Mikrofonni o‘chirish' : 'Mikrofon';
-    if (cBtn) cBtn.textContent = this.producers.has('camera') ? 'Kamerani o‘chirish' : 'Kamera';
-    if (sBtn) sBtn.textContent = this.producers.has('screen') ? 'Ekranni to‘xtatish' : 'Ekran ulashish';
+    if (mBtn) {
+      const on = this.producers.has('mic');
+      mBtn.classList.toggle('is-on', on);
+      mBtn.textContent = on ? '🎤 O‘chirish' : '🎤 Mic';
+    }
+    if (cBtn) {
+      const on = this.producers.has('camera');
+      cBtn.classList.toggle('is-on', on);
+      cBtn.textContent = on ? '📷 O‘chirish' : '📷 Kamera';
+    }
+    if (sBtn) {
+      const on = this.producers.has('screen');
+      sBtn.classList.toggle('is-on', on);
+      sBtn.textContent = on ? '🖥 To‘xtatish' : '🖥 Ekran';
+    }
   }
 
   private cleanup() {
     if (this.hbTimer) clearInterval(this.hbTimer);
-    for (const pr of this.producers.values()) {
-      try { pr.track?.stop(); pr.close(); } catch {}
+    for (const entry of this.producers.values()) {
+      try { entry.cleanup(); entry.prod.close(); } catch {}
     }
+    this.rawStreams.clear();
     this.sendTransport?.close();
     this.recvTransport?.close();
   }
@@ -392,13 +531,23 @@ class LiveRoomClient {
     document.getElementById('btnMic')?.addEventListener('click', () => void this.toggleMic());
     document.getElementById('btnCam')?.addEventListener('click', () => void this.toggleCamera());
     document.getElementById('btnScreen')?.addEventListener('click', () => void this.toggleScreen());
+    document.getElementById('btnMuteSpeaker')?.addEventListener('click', () => this.toggleSpeakerMute());
+    document.getElementById('btnFullscreen')?.addEventListener('click', () => this.toggleFullscreen());
+
+    document.getElementById('btnToggleOverlayChat')?.addEventListener('click', () => {
+      const ov = document.getElementById('stageChatOverlay');
+      if (ov) ov.classList.toggle('hidden');
+    });
 
     let raised = false;
     document.getElementById('btnHand')?.addEventListener('click', () => {
       raised = !raised;
       void this.rpc('raiseHand', { raised });
       const b = document.getElementById('btnHand');
-      if (b) b.textContent = raised ? 'Qo‘lni tushirish' : 'Qo‘l ko‘tarish';
+      if (b) {
+        b.classList.toggle('is-on', raised);
+        b.textContent = raised ? '✋ Tushirish' : '✋ Qo‘l';
+      }
     });
 
     document.getElementById('btnMuteAll')?.addEventListener('click', () => void this.rpc('muteAll'));
@@ -414,7 +563,7 @@ class LiveRoomClient {
         method: 'POST',
         headers: { 'X-CSRF-Token': this.cfg.csrfToken }
       });
-      alert('Yozib olish to‘xtatildi');
+      alert('Yozib olish to‘xtatildi va saqlandi');
     });
 
     document.getElementById('mediaProfileSelect')?.addEventListener('change', (e) => {
@@ -422,14 +571,18 @@ class LiveRoomClient {
       void this.rpc('setProfile', { profile: val });
     });
 
-    document.getElementById('roomChatForm')?.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const inp = document.getElementById('roomChatInput') as HTMLInputElement | null;
-      const ch = document.getElementById('roomChatChannel') as HTMLSelectElement | null;
-      if (!inp || !inp.value.trim()) return;
-      void this.rpc('chat', { body: inp.value.trim(), channel: ch?.value || 'room_chat' });
-      inp.value = '';
-    });
+    const wireChatForm = (formId: string, inputId: string, channelId?: string) => {
+      document.getElementById(formId)?.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const inp = document.getElementById(inputId) as HTMLInputElement | null;
+        const ch = channelId ? (document.getElementById(channelId) as HTMLSelectElement | null) : null;
+        if (!inp || !inp.value.trim()) return;
+        void this.rpc('chat', { body: inp.value.trim(), channel: ch?.value || 'room_chat' });
+        inp.value = '';
+      });
+    };
+    wireChatForm('roomChatForm', 'roomChatInput', 'roomChatChannel');
+    wireChatForm('overlayChatForm', 'overlayChatInput');
 
     if (this.cfg.isHost) {
       window.setInterval(() => void this.sendSnapshotFallback(), 8000);

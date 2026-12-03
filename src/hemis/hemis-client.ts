@@ -479,25 +479,32 @@ export async function syncHemisStudentEducationData(
   userId: number,
   studentId: number,
   groupId: number | null
-): Promise<{ subjectsSynced: number; schedulesSynced: number; attendanceSynced: number }> {
-  const [schedRes, subjRes, attRes] = await Promise.all([
+): Promise<{ subjectsSynced: number; schedulesSynced: number; attendanceSynced: number; gradesSynced: number; tasksSynced: number }> {
+  const [schedRes, subjRes, attRes, perfRes, taskRes] = await Promise.all([
     fetchHemisJson<unknown[]>('/education/schedule', { token }).catch(() => null),
     fetchHemisJson<unknown[]>('/education/subject-list', { token }).catch(() => null),
-    fetchHemisJson<unknown[]>('/education/attendance', { token }).catch(() => null)
+    fetchHemisJson<unknown[]>('/education/attendance', { token }).catch(() => null),
+    fetchHemisJson<unknown[]>('/education/performance', { token }).catch(() => null),
+    fetchHemisJson<unknown[]>('/education/task-list', { token }).catch(() => null)
   ]);
 
   const schedList = Array.isArray(schedRes?.data) ? (schedRes.data as Array<Record<string, unknown>>) : [];
   const subjList = Array.isArray(subjRes?.data) ? (subjRes.data as Array<Record<string, unknown>>) : [];
   const attList = Array.isArray(attRes?.data) ? (attRes.data as Array<Record<string, unknown>>) : [];
+  const perfList = Array.isArray(perfRes?.data) ? (perfRes.data as Array<Record<string, unknown>>) : [];
+  const taskList = Array.isArray(taskRes?.data) ? (taskRes.data as Array<Record<string, unknown>>) : [];
 
   let subjectsSynced = 0;
   let schedulesSynced = 0;
   let attendanceSynced = 0;
+  let gradesSynced = 0;
+  let tasksSynced = 0;
 
   await withTransaction(async (client) => {
     const subjectByName = new Map<string, number>();
+    const teacherBySubjectId = new Map<number, number>();
 
-    async function ensureTeacher(rawName: unknown): Promise<number> {
+    async function ensureTeacher(rawName: unknown): Promise<{ teacherId: number; teacherUserId: number }> {
       const fullName = String(rawName || 'HEMIS O‘qituvchi').trim();
       const slug = 'hemis.' + fullName.toLowerCase().replace(/[^a-z0-9]+/g, '.').replace(/^\.+|\.+$/g, '').slice(0, 32);
       const uRes = await client.query<{ id: number }>(
@@ -515,7 +522,7 @@ export async function syncHemisStudentEducationData(
          RETURNING id`,
         [tUserId]
       );
-      return tRes.rows[0].id;
+      return { teacherId: tRes.rows[0].id, teacherUserId: tUserId };
     }
 
     for (const s of subjList) {
@@ -535,9 +542,10 @@ export async function syncHemisStudentEducationData(
       subjectByName.set(title.toLowerCase(), subjectId);
       subjectsSynced++;
 
+      const emp = (s.employee || {}) as { name?: string };
+      const { teacherId, teacherUserId } = await ensureTeacher(emp.name);
+      teacherBySubjectId.set(subjectId, teacherUserId);
       if (groupId) {
-        const emp = (s.employee || {}) as { name?: string };
-        const teacherId = await ensureTeacher(emp.name);
         await client.query(
           `INSERT INTO enrollments (subject_id, group_id, teacher_id, student_id, source)
            VALUES ($1, $2, $3, $4, 'hemis')
@@ -569,7 +577,8 @@ export async function syncHemisStudentEducationData(
         }
 
         const emp = (item.employee || {}) as { name?: string };
-        const teacherId = await ensureTeacher(emp.name);
+        const { teacherId, teacherUserId } = await ensureTeacher(emp.name);
+        if (!teacherBySubjectId.has(subjectId)) teacherBySubjectId.set(subjectId, teacherUserId);
         const pair = (item.lessonPair || {}) as { start_time?: string; end_time?: string };
         const startTime = String(pair.start_time || item.start_time || '08:30').slice(0, 5);
         const endTime = String(pair.end_time || item.end_time || '09:50').slice(0, 5);
@@ -626,7 +635,83 @@ export async function syncHemisStudentEducationData(
       );
       attendanceSynced++;
     }
+
+    // Sync HEMIS /education/performance into grades
+    for (const p of perfList.slice(0, 300)) {
+      const subj = (p.subject || {}) as { id?: string | number; name?: string };
+      const subjName = String(subj.name || p.subject_name || '').trim();
+      if (!subjName) continue;
+      let subjectId = subjectByName.get(subjName.toLowerCase());
+      if (!subjectId) {
+        const hSubjId = `hemis-subj-${subj.id || subjName.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32)}`;
+        const sRes = await client.query<{ id: number }>(
+          `INSERT INTO subjects (code, hemis_subject_id, name, language)
+           VALUES ($1, $2, $3, 'uz')
+           ON CONFLICT (hemis_subject_id) DO UPDATE SET name = EXCLUDED.name RETURNING id`,
+          [`H-${subjName.toUpperCase().replace(/[^A-Z0-9]+/g, '').slice(0, 8)}`, hSubjId, subjName]
+        );
+        subjectId = sRes.rows[0].id;
+        subjectByName.set(subjName.toLowerCase(), subjectId);
+      }
+
+      const overall = (p.overallScore || p.grade || {}) as { grade?: number; max_ball?: number; percent?: number };
+      const rawScore = Number(p.grade ?? overall.grade ?? p.score ?? p.ball ?? 0);
+      const maxScore = Math.max(1, Number(p.max_ball ?? overall.max_ball ?? 100));
+      if (!Number.isFinite(rawScore)) continue;
+
+      const exTypeRaw = String((p.examType as { name?: string })?.name || p.exam_type || '').toLowerCase();
+      const controlType = exTypeRaw.includes('yakun') ? 'final' : exTypeRaw.includes('oraliq') ? 'midterm' : exTypeRaw.includes('umum') ? 'total' : 'current';
+      const extGradeId = `hemis-perf-${studentId}-${subjectId}-${controlType}-${p.id || ''}`;
+
+      await client.query(
+        `INSERT INTO grades (subject_id, student_id, control_type, source_type, external_id, score, max_score, comment)
+         VALUES ($1, $2, $3, 'hemis_sync', $4, $5, $6, 'HEMIS baho sinxronizatsiyasi')
+         ON CONFLICT (external_id) DO UPDATE SET score = EXCLUDED.score, max_score = EXCLUDED.max_score, updated_at = NOW()`,
+        [subjectId, studentId, controlType, extGradeId, rawScore, maxScore]
+      );
+      gradesSynced++;
+    }
+
+    // Sync HEMIS /education/task-list into assignments
+    for (const t of taskList.slice(0, 150)) {
+      const subj = (t.subject || {}) as { id?: string | number; name?: string };
+      const subjName = String(subj.name || t.subject_name || '').trim();
+      const title = String(t.name || t.title || '').trim();
+      if (!title) continue;
+      let subjectId = subjName ? subjectByName.get(subjName.toLowerCase()) : undefined;
+      if (!subjectId) {
+        const fallbackName = subjName || 'HEMIS Fani';
+        const hSubjId = `hemis-subj-${subj.id || fallbackName.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32)}`;
+        const sRes = await client.query<{ id: number }>(
+          `INSERT INTO subjects (code, hemis_subject_id, name, language)
+           VALUES ($1, $2, $3, 'uz')
+           ON CONFLICT (hemis_subject_id) DO UPDATE SET name = EXCLUDED.name RETURNING id`,
+          [`H-${fallbackName.toUpperCase().replace(/[^A-Z0-9]+/g, '').slice(0, 8)}`, hSubjId, fallbackName]
+        );
+        subjectId = sRes.rows[0].id;
+        subjectByName.set(fallbackName.toLowerCase(), subjectId);
+      }
+
+      const teacherUserId = teacherBySubjectId.get(subjectId) ?? userId;
+      const extTaskId = `hemis-task-${t.id || title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32)}`;
+      const deadline = t.deadline ? new Date(Number(t.deadline) * 1000) : null;
+      const dueAt = deadline && !Number.isNaN(deadline.getTime()) ? deadline.toISOString() : null;
+      const maxBall = Math.max(1, Number(t.max_ball || 100));
+
+      await client.query(
+        `INSERT INTO assignments (subject_id, group_id, teacher_user_id, title, description, max_score, due_at, external_id, source, is_published)
+         VALUES ($1, $2, $3, $4, $5, $6, $7::timestamptz, $8, 'hemis', TRUE)
+         ON CONFLICT (external_id) DO UPDATE SET
+           title = EXCLUDED.title,
+           description = EXCLUDED.description,
+           max_score = EXCLUDED.max_score,
+           due_at = COALESCE(EXCLUDED.due_at, assignments.due_at),
+           updated_at = NOW()`,
+        [subjectId, groupId, teacherUserId, title.slice(0, 200), String(t.comment || t.description || '').slice(0, 3000), maxBall, dueAt, extTaskId]
+      );
+      tasksSynced++;
+    }
   });
 
-  return { subjectsSynced, schedulesSynced, attendanceSynced };
+  return { subjectsSynced, schedulesSynced, attendanceSynced, gradesSynced, tasksSynced };
 }

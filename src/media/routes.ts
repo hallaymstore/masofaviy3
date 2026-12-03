@@ -16,6 +16,48 @@ export function getActiveWsCount(): number {
   return activeWsCount;
 }
 
+async function markTeacherLiveActivity(roomId: string, isInitialJoin = false): Promise<void> {
+  if (isInitialJoin) {
+    await query(
+      `UPDATE live_rooms
+       SET status = 'active',
+           started_at = COALESCE(started_at, NOW()),
+           teacher_last_heartbeat_at = NOW()
+       WHERE id = $1`,
+      [roomId]
+    ).catch(() => {});
+    await query(
+      `UPDATE lessons
+       SET status = 'live',
+           started_at = COALESCE(started_at, NOW()),
+           execution_mode = CASE WHEN execution_mode = 'online_held' THEN 'online_held' ELSE 'live_active' END
+       WHERE live_room_id = $1`,
+      [roomId]
+    ).catch(() => {});
+    return;
+  }
+
+  const upd = await query<{ teacher_active_seconds: number }>(
+    `UPDATE live_rooms
+     SET teacher_active_seconds = teacher_active_seconds + LEAST(45, GREATEST(5, EXTRACT(EPOCH FROM (NOW() - COALESCE(teacher_last_heartbeat_at, NOW())))::int)),
+         teacher_last_heartbeat_at = NOW()
+     WHERE id = $1 AND status = 'active'
+     RETURNING teacher_active_seconds`,
+    [roomId]
+  ).catch(() => ({ rows: [] as Array<{ teacher_active_seconds: number }> }));
+
+  const secs = upd.rows[0]?.teacher_active_seconds ?? 0;
+  if (secs > 0) {
+    await query(
+      `UPDATE lessons
+       SET teacher_active_seconds = GREATEST(teacher_active_seconds, $2),
+           execution_mode = CASE WHEN GREATEST(teacher_active_seconds, $2) >= 300 THEN 'online_held' ELSE execution_mode END
+       WHERE live_room_id = $1`,
+      [roomId, secs]
+    ).catch(() => {});
+  }
+}
+
 async function recordLiveAttendanceJoin(roomId: string, userId: number, studentId: number | null, transportMode: 'webrtc' | 'legacy_poll'): Promise<void> {
   await query(
     `INSERT INTO live_room_sessions (room_id, user_id, role, transport_mode)
@@ -164,6 +206,16 @@ export async function registerMediaRoutes(app: FastifyInstance): Promise<void> {
     await sfuEngine.closeRoom(req.params.id, 'ended_by_host');
     await query(`UPDATE live_rooms SET status = 'ended', ended_at = NOW() WHERE id = $1`, [req.params.id]);
     await query(`UPDATE live_room_sessions SET left_at = NOW() WHERE room_id = $1 AND left_at IS NULL`, [req.params.id]);
+    await query(
+      `UPDATE lessons l
+       SET teacher_active_seconds = GREATEST(l.teacher_active_seconds, lr.teacher_active_seconds),
+           execution_mode = CASE WHEN GREATEST(l.teacher_active_seconds, lr.teacher_active_seconds) >= 300 THEN 'online_held' ELSE 'test_short' END,
+           status = 'completed',
+           ended_at = NOW()
+       FROM live_rooms lr
+       WHERE l.live_room_id = lr.id AND lr.id = $1`,
+      [req.params.id]
+    ).catch(() => {});
     return { ok: true };
   });
 
@@ -380,6 +432,9 @@ export async function registerMediaRoutes(app: FastifyInstance): Promise<void> {
             consumers: new Map()
           };
           room.peers.set(peerId, joinedPeer);
+          if (isHost) {
+            await markTeacherLiveActivity(roomId, true);
+          }
           await recordLiveAttendanceJoin(roomId, authUser.id, authUser.studentId ?? null, 'webrtc');
 
           const iceServers = generateTurnCredentials(authUser.id);
@@ -586,6 +641,9 @@ export async function registerMediaRoutes(app: FastifyInstance): Promise<void> {
         }
 
         if (action === 'heartbeat') {
+          if (joinedPeer.isHost) {
+            await markTeacherLiveActivity(joinedPeer.roomId, false);
+          }
           await recordLiveAttendanceHeartbeat(joinedPeer.roomId, joinedPeer.userId, authUser.studentId ?? null, 30, Boolean(msg.activityAck));
           return replyOk({ pressure: resourceEngine.getSnapshot().pressure });
         }

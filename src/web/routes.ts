@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { getAdminAnalytics } from '../academic/admin-analytics.js';
+import { computeStudentGpaSummary } from '../academic/gpa.js';
+import { syncAutoLessonsAndLifecycle } from '../academic/lesson-scheduler.js';
 import {
   createUserSession,
   detectDeviceProfile,
@@ -340,7 +342,7 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
     }
 
     // 5. O'QITUVCHI / TYUTOR & TALABA CABINETS
-    const [todayRooms, nextSchedules, announcements, hp] = await Promise.all([
+    const [todayRooms, nextSchedules, announcements, hp, gpa] = await Promise.all([
       query<{ id: string; title: string; room_code: string; status: string; host_name: string }>(
         `SELECT lr.id, lr.title, lr.room_code, lr.status, u.full_name AS host_name
          FROM live_rooms lr JOIN users u ON u.id = lr.host_user_id
@@ -364,15 +366,19 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
             'SELECT student_id_number, faculty_name, specialty_name, group_name, course_label, education_form, academic_status FROM hemis_profiles WHERE user_id = $1 LIMIT 1',
             [user.id]
           )
-        : Promise.resolve({ rows: [] })
+        : Promise.resolve({ rows: [] }),
+      role === 'talaba' && user.studentId
+        ? computeStudentGpaSummary(user.studentId).catch(() => null)
+        : Promise.resolve(null)
     ]);
 
     const p = hp.rows[0];
     const bodyHtml = `
-      <div class="grid grid-3">
+      <div class="grid grid-4">
         <div class="kpi"><div class="kpi-val">${todayRooms.rows.length}</div><div class="kpi-lbl">Hozirgi faol jonli darslar</div></div>
         <div class="kpi teal"><div class="kpi-val">${nextSchedules.rows.length}</div><div class="kpi-lbl">${role === 'oqituvchi' ? 'Siz o‘tadigan darslar' : 'Sizga biriktirilgan darslar'}</div></div>
         <div class="kpi"><div class="kpi-val">${esc(p?.group_name || role)}</div><div class="kpi-lbl">${p ? 'HEMIS guruh' : 'Rol'}</div></div>
+        ${gpa ? `<div class="kpi warn"><div class="kpi-val">${gpa.gpa5.toFixed(2)} / 5.0</div><div class="kpi-lbl">Joriy GPA (${gpa.avgPercent}% · Bugungi baho: ${gpa.byControl.todayCount})</div></div>` : ''}
       </div>
 
       ${role === 'oqituvchi' ? `<div class="card" style="display:flex;gap:8px;flex-wrap:wrap">
@@ -434,30 +440,35 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
   app.get('/schedule', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
+    await syncAutoLessonsAndLifecycle().catch(() => {});
     const rows = await query<{
       weekday: number; start_time: string; end_time: string; subject_name: string;
-      group_name: string; teacher_name: string; room: string; lesson_type: string; delivery_mode: string; active_room_id: string | null;
+      group_name: string; teacher_name: string; room: string; lesson_type: string; delivery_mode: string;
+      active_room_id: string | null; exec_mode: string | null;
     }>(
       `SELECT s.weekday, to_char(s.start_time,'HH24:MI') AS start_time, to_char(s.end_time,'HH24:MI') AS end_time,
               sub.name AS subject_name, g.name AS group_name, u.full_name AS teacher_name,
-              s.room, s.lesson_type, s.delivery_mode, lr.id AS active_room_id
+              s.room, s.lesson_type, s.delivery_mode,
+              COALESCE(lr_act.id, l_today.live_room_id) AS active_room_id,
+              l_today.execution_mode AS exec_mode
        FROM schedules s
        JOIN subjects sub ON sub.id = s.subject_id
        JOIN groups g ON g.id = s.group_id
        JOIN teachers t ON t.id = s.teacher_id
        JOIN users u ON u.id = t.user_id
-       LEFT JOIN live_rooms lr ON lr.schedule_id = s.id AND lr.status = 'active'
+       LEFT JOIN live_rooms lr_act ON lr_act.schedule_id = s.id AND lr_act.status = 'active'
+       LEFT JOIN lessons l_today ON l_today.schedule_id = s.id AND l_today.lesson_date = CURRENT_DATE
        WHERE s.is_active = TRUE
          AND ($1::bigint IS NULL OR s.group_id = $1)
          AND ($2::bigint IS NULL OR s.teacher_id = $2)
        ORDER BY s.weekday, s.start_time LIMIT 200`,
-      [user.primaryRole === 'talaba' ? user.groupId ?? null : null, user.primaryRole === 'oqituvchi' ? user.teacherId ?? null : null]
+      [user.primaryRole === 'talaba' ? user.groupId ?? 0 : null, user.primaryRole === 'oqituvchi' ? user.teacherId ?? 0 : null]
     );
 
     const bodyHtml = `<div class="card">
-      <h2>Haftalik dars jadvali</h2>
+      <h2>Haftalik dars jadvali (Avtomatik 80 daqiqalik jonli xonalar bilan)</h2>
       <div class="table-wrap"><table>
-        <thead><tr><th>Kun</th><th>Vaqt</th><th>Fan</th><th>Guruh</th><th>O‘qituvchi</th><th>Turi / Rejim</th><th>Jonli</th></tr></thead>
+        <thead><tr><th>Kun</th><th>Vaqt</th><th>Fan</th><th>Guruh</th><th>O‘qituvchi</th><th>Turi / Rejim</th><th>Jonli dars (80 daq)</th></tr></thead>
         <tbody>
           ${rows.rows.length
             ? rows.rows.map((r) => `<tr>
@@ -467,7 +478,7 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
                 <td>${esc(r.group_name)}</td>
                 <td>${esc(r.teacher_name)}</td>
                 <td>${esc(r.lesson_type)} · ${esc(r.delivery_mode)}</td>
-                <td>${r.active_room_id ? `<a class="btn btn-sm btn-teal" href="${bp}/room/${esc(r.active_room_id)}">Kirish</a>` : esc(r.room || '—')}</td>
+                <td>${r.active_room_id ? `<a class="btn btn-sm btn-teal" href="${bp}/room/${esc(r.active_room_id)}">Dars xonasi</a> ${r.exec_mode ? `<small>(${esc(r.exec_mode)})</small>` : ''}` : esc(r.room || '—')}</td>
               </tr>`).join('')
             : '<tr><td colspan="7">Dars jadvali bo‘sh.</td></tr>'}
         </tbody>
@@ -482,21 +493,42 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
   app.get('/live', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
+    await syncAutoLessonsAndLifecycle().catch(() => {});
 
     const [rooms, subjects, groups] = await Promise.all([
-      query<{ id: string; title: string; room_code: string; mode: string; status: string; host_name: string; active_cnt: string }>(
+      query<{
+        id: string; title: string; room_code: string; mode: string; status: string;
+        host_name: string; active_cnt: string; exec_mode: string | null; teacher_secs: number; start_hhmm: string | null;
+      }>(
         `SELECT lr.id, lr.title, lr.room_code, lr.mode, lr.status, u.full_name AS host_name,
-                (SELECT COUNT(*)::text FROM live_room_sessions lrs WHERE lrs.room_id = lr.id AND lrs.left_at IS NULL) AS active_cnt
-         FROM live_rooms lr JOIN users u ON u.id = lr.host_user_id
-         WHERE lr.status IN ('active','waiting') ORDER BY lr.started_at DESC LIMIT 40`
+                (SELECT COUNT(*)::text FROM live_room_sessions lrs WHERE lrs.room_id = lr.id AND lrs.left_at IS NULL) AS active_cnt,
+                l.execution_mode AS exec_mode,
+                COALESCE(lr.teacher_active_seconds, 0) AS teacher_secs,
+                to_char(sc.start_time, 'HH24:MI') AS start_hhmm
+         FROM live_rooms lr
+         JOIN users u ON u.id = lr.host_user_id
+         LEFT JOIN lessons l ON l.live_room_id = lr.id
+         LEFT JOIN schedules sc ON sc.id = lr.schedule_id
+         WHERE lr.status IN ('active', 'waiting')
+            OR (l.lesson_date = CURRENT_DATE AND lr.created_at >= CURRENT_DATE)
+         ORDER BY (lr.status = 'active') DESC, sc.start_time ASC NULLS LAST, lr.created_at DESC
+         LIMIT 60`
       ),
       user.permissions.has('live.host') ? query<{ id: number; name: string }>('SELECT id, name FROM subjects WHERE is_active = TRUE ORDER BY name') : Promise.resolve({ rows: [] }),
       user.permissions.has('live.host') ? query<{ id: number; name: string }>('SELECT id, name FROM groups WHERE is_active = TRUE ORDER BY name') : Promise.resolve({ rows: [] })
     ]);
 
+    const modeBadge = (r: { status: string; exec_mode: string | null; teacher_secs: number }) => {
+      if (r.exec_mode === 'online_held') return '<span class="badge badge-ok">Onlayn o‘tildi (≥5 daq)</span>';
+      if (r.exec_mode === 'offline_held') return '<span class="badge">Offline o‘tilgan</span>';
+      if (r.exec_mode === 'test_short') return '<span class="badge badge-warn">Qisqa test (&lt;5 daq)</span>';
+      if (r.status === 'active') return `<span class="badge badge-ok">Jonli (${Math.floor(r.teacher_secs / 60)} daq)</span>`;
+      return '<span class="badge badge-teal">Rejalashtirilgan (80 daq)</span>';
+    };
+
     const createForm = user.permissions.has('live.host')
       ? `<div class="card">
-          <h3>Yangi jonli dars xonasini ochish</h3>
+          <h3>Qo‘shimcha jonli dars xonasini ochish</h3>
           <form method="post" action="${bp}/live/create-form" class="grid grid-4">
             <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
             <div><label>Dars mavzusi</label><input type="text" name="title" required placeholder="Masalan: 1-ma’ruza · Algoritmlar"></div>
@@ -508,20 +540,21 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
       : '';
 
     const bodyHtml = `${createForm}<div class="card">
-      <h2>Faol jonli dars xonalari</h2>
+      <h2>Bugungi Rejalashtirilgan va Faol Jonli Darslar (80 daq)</h2>
+      <p style="margin:0 0 10px;color:var(--muted);font-size:13px">Kunduzgi va masofaviy barcha darslar avtomatik 80 daqiqalik oyna sifatida ochiladi. O‘qituvchi 5+ daqiqa dars o‘tsa “Onlayn o‘tildi”, aks holda vaqt tugagach “Offline o‘tilgan” deb qayd etiladi.</p>
       <div class="table-wrap"><table>
-        <thead><tr><th>Mavzu</th><th>Kod</th><th>O‘qituvchi</th><th>Rejim</th><th>Qatnashchilar</th><th>Amal</th></tr></thead>
+        <thead><tr><th>Mavzu</th><th>Vaqt / Kod</th><th>O‘qituvchi</th><th>Holati</th><th>Qatnashchilar</th><th>Amal</th></tr></thead>
         <tbody>
           ${rooms.rows.length
             ? rooms.rows.map((r) => `<tr>
                 <td><b>${esc(r.title)}</b></td>
-                <td><code>${esc(r.room_code)}</code></td>
+                <td>${r.start_hhmm ? `<b>${esc(r.start_hhmm)}</b> · ` : ''}<code>${esc(r.room_code)}</code></td>
                 <td>${esc(r.host_name)}</td>
-                <td>${esc(r.mode)}</td>
+                <td>${modeBadge(r)}</td>
                 <td>${esc(r.active_cnt)}</td>
                 <td><a class="btn btn-sm btn-teal" href="${bp}/room/${esc(r.id)}">Darsga kirish</a></td>
               </tr>`).join('')
-            : '<tr><td colspan="6">Hozirda faol jonli xona yo‘q.</td></tr>'}
+            : '<tr><td colspan="6">Bugun rejalashtirilgan jonli xonalar yo‘q.</td></tr>'}
         </tbody>
       </table></div>
     </div>`;
@@ -625,14 +658,28 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
         </div>
 
         <div class="room-layout">
-          <div class="stage-box">
+          <div id="stageBox" class="stage-box">
             <div id="stageVideos" class="stage-videos"></div>
+            <div id="stageChatOverlay" class="stage-chat-overlay hidden">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+                <b style="font-size:12.5px">Jonli Chat</b>
+                <small style="color:#94a3b8">Fullscreen bilan ishlaydi</small>
+              </div>
+              <div id="overlayChatLog" class="chat-log"></div>
+              <form id="overlayChatForm" style="display:flex;gap:4px">
+                <input id="overlayChatInput" type="text" placeholder="Xabar..." style="padding:6px;font-size:12.5px;background:#0f172a;color:#fff;border-color:#334155">
+                <button type="submit" class="btn btn-sm btn-teal">→</button>
+              </form>
+            </div>
             <div class="stage-controls">
-              <button type="button" id="btnMic" class="btn btn-sm">${isHost ? 'Mikrofon' : 'Mikrofon (ruxsat bilan)'}</button>
-              <button type="button" id="btnCam" class="btn btn-sm">${isHost ? 'Kamera' : 'Kamera (ruxsat bilan)'}</button>
-              ${isHost ? '<button type="button" id="btnScreen" class="btn btn-sm btn-teal">Ekran ulashish</button>' : ''}
-              ${isHost ? '<button type="button" id="btnMuteAll" class="btn btn-sm">Hammani o‘chirish</button>' : '<button type="button" id="btnHand" class="btn btn-sm">Qo‘l ko‘tarish</button>'}
-              ${isHost ? '<button type="button" id="btnRecStart" class="btn btn-sm">Yozib olish</button><button type="button" id="btnRecStop" class="btn btn-sm">Yozuvni to‘xtatish</button>' : ''}
+              <button type="button" id="btnMic" class="ico-btn" title="Mikrofon (DSP shovqin filtrli)">🎤 Mic</button>
+              <button type="button" id="btnCam" class="ico-btn" title="Kamera">📷 Kamera</button>
+              ${isHost ? '<button type="button" id="btnScreen" class="ico-btn" title="Ekran ulashish (PiP bilan)">🖥 Ekran</button>' : ''}
+              ${isHost ? '<button type="button" id="btnMuteAll" class="ico-btn" title="Talabalar mikrofonini o‘chirish">🔇 Hammani o‘chir</button>' : '<button type="button" id="btnHand" class="ico-btn" title="Qo‘l ko‘tarish">✋ Qo‘l</button>'}
+              <button type="button" id="btnMuteSpeaker" class="ico-btn" title="Yaqin qurilma rejimi: chiyillashni oldini olish uchun dinamikni o‘chirish">🔊 Ovoz</button>
+              <button type="button" id="btnToggleOverlayChat" class="ico-btn" title="Chat oynasini ochish/yopish">💬 Chat</button>
+              ${isHost ? '<button type="button" id="btnRecStart" class="ico-btn" title="Darsni yozib olish">⏺ Yozish</button><button type="button" id="btnRecStop" class="ico-btn" title="Yozuvni to‘xtatish">⏹ To‘xtat</button>' : ''}
+              <button type="button" id="btnFullscreen" class="ico-btn" title="To‘liq ekran (Fullscreen)">⛶ To‘liq</button>
             </div>
           </div>
 
@@ -692,14 +739,16 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
     if (!user) return;
 
     const [assignments, subjects, groups] = await Promise.all([
-      query<{ id: number; title: string; description: string; max_score: string; subject_name: string; my_score: string | null; my_status: string | null }>(
-        `SELECT a.id, a.title, a.description, a.max_score::text, sub.name AS subject_name,
-                s.score::text AS my_score, s.status AS my_status
+      query<{ id: number; title: string; description: string; max_score: string; due_at: Date | null; source: string; subject_name: string; my_score: string | null; my_status: string | null; my_file_id: string | null }>(
+        `SELECT a.id, a.title, a.description, a.max_score::text, a.due_at, a.source, sub.name AS subject_name,
+                s.score::text AS my_score, s.status AS my_status, s.file_id AS my_file_id
          FROM assignments a
          JOIN subjects sub ON sub.id = a.subject_id
          LEFT JOIN submissions s ON s.assignment_id = a.id AND s.student_id = $1
-         ORDER BY a.created_at DESC LIMIT 60`,
-        [user.studentId ?? 0]
+         WHERE a.is_published = TRUE
+           AND ($2::bigint IS NULL OR a.group_id IS NULL OR a.group_id = $2)
+         ORDER BY a.created_at DESC LIMIT 80`,
+        [user.studentId ?? 0, user.primaryRole === 'talaba' ? user.groupId ?? null : null]
       ),
       user.permissions.has('grades.manage') ? query<{ id: number; name: string }>('SELECT id, name FROM subjects ORDER BY name') : Promise.resolve({ rows: [] }),
       user.permissions.has('grades.manage') ? query<{ id: number; name: string }>('SELECT id, name FROM groups ORDER BY name') : Promise.resolve({ rows: [] })
@@ -717,15 +766,20 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
       </form>
     </div>` : ''}
     <div class="card">
-      <h2>Topshiriqlar</h2>
+      <h2>Topshiriqlar (HEMIS va Platforma)</h2>
       ${assignments.rows.map((a) => `<div style="padding:10px 0;border-bottom:1px solid var(--border)">
-        <b>${esc(a.subject_name)}</b> — ${esc(a.title)} <span class="badge">Maks: ${esc(a.max_score)}</span>
+        <b>${esc(a.subject_name)}</b> — ${esc(a.title)}
+        <span class="badge">Maks: ${esc(a.max_score)}</span>
+        ${a.source === 'hemis' ? '<span class="badge badge-teal">HEMIS</span>' : ''}
+        ${a.due_at ? `<span class="badge">Muddat: ${esc(a.due_at.toISOString().slice(0, 10))}</span>` : ''}
         ${a.my_status ? `<span class="badge badge-ok">${esc(a.my_status)} ${a.my_score ? `(${esc(a.my_score)})` : ''}</span>` : ''}
+        ${a.my_file_id ? `<a class="btn btn-sm" href="${bp}/api/files/${esc(a.my_file_id)}">Yuklangan faylim</a>` : ''}
         <p style="margin:4px 0">${esc(a.description)}</p>
-        ${user.studentId ? `<form method="post" action="${bp}/courses/submit-form/${a.id}" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+        ${user.studentId ? `<form method="post" action="${bp}/courses/submit-form/${a.id}" enctype="multipart/form-data" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center">
           <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
-          <input type="text" name="contentText" placeholder="Javob matni yoki izoh..." required style="flex:1;min-width:200px">
-          <button type="submit" class="btn btn-sm btn-teal">Topshirish</button>
+          <input type="text" name="contentText" placeholder="Javob matni yoki izoh..." style="flex:1;min-width:180px">
+          <input type="file" name="file" style="width:auto;max-width:220px">
+          <button type="submit" class="btn btn-sm btn-teal">Topshirish / Yuklash</button>
         </form>` : ''}
       </div>`).join('') || '<p>Topshiriqlar yo‘q.</p>'}
     </div>`;
@@ -750,15 +804,43 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
   app.post<{ Params: { id: string } }>('/courses/submit-form/:id', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
-    if (!verifyCsrf(req, user)) return reply.code(403).send('CSRF xato');
     if (!user.studentId) return reply.code(403).send('Faqat talaba');
-    const b = (req.body || {}) as { contentText?: string };
-    await query(
-      `INSERT INTO submissions (assignment_id, student_id, content_text, status)
-       VALUES ($1, $2, $3, 'submitted')
-       ON CONFLICT (assignment_id, student_id) DO UPDATE SET content_text = EXCLUDED.content_text, submitted_at = NOW()`,
-      [Number(req.params.id), user.studentId, String(b.contentText || '').slice(0, 8000)]
-    );
+    let contentText = '';
+    let fileId: string | null = null;
+    let csrfVal = '';
+    if (req.isMultipart()) {
+      for await (const part of req.parts()) {
+        if (part.type === 'file' && part.filename) {
+          const saved = await saveUploadedStream({
+            stream: part.file,
+            originalName: part.filename,
+            mimeType: part.mimetype,
+            category: 'submission',
+            uploaderUserId: user.id
+          });
+          fileId = saved.fileId;
+        } else if (part.type === 'file') {
+          await part.toBuffer();
+        } else if (part.fieldname === '_csrf') csrfVal = String(part.value || '');
+        else if (part.fieldname === 'contentText') contentText = String(part.value || '').slice(0, 8000);
+      }
+      if (csrfVal !== user.csrfToken) return reply.code(403).send('CSRF xato');
+    } else {
+      if (!verifyCsrf(req, user)) return reply.code(403).send('CSRF xato');
+      const b = (req.body || {}) as { contentText?: string };
+      contentText = String(b.contentText || '').slice(0, 8000);
+    }
+    if (contentText || fileId) {
+      await query(
+        `INSERT INTO submissions (assignment_id, student_id, content_text, file_id, status)
+         VALUES ($1, $2, $3, $4, 'submitted')
+         ON CONFLICT (assignment_id, student_id) DO UPDATE SET
+           content_text = CASE WHEN EXCLUDED.content_text <> '' THEN EXCLUDED.content_text ELSE submissions.content_text END,
+           file_id = COALESCE(EXCLUDED.file_id, submissions.file_id),
+           submitted_at = NOW()`,
+        [Number(req.params.id), user.studentId, contentText, fileId]
+      );
+    }
     return reply.redirect(`${bp}/courses`);
   });
 
@@ -845,7 +927,7 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
     const user = await requireAuth(req, reply);
     if (!user) return;
     const q = (req.query || {}) as { ok?: string; err?: string };
-    const [rows, subjects, students] = await Promise.all([
+    const [rows, subjects, students, gpa] = await Promise.all([
       query<{ subject_name: string; student_name: string; control_type: string; source_type: string; score: string; max_score: string; created_at: Date }>(
         `SELECT sub.name AS subject_name, u.full_name AS student_name, gr.control_type, gr.source_type,
                 gr.score::text, gr.max_score::text, gr.created_at
@@ -858,8 +940,22 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
         [user.primaryRole === 'talaba' ? user.studentId ?? 0 : null]
       ),
       user.permissions.has('grades.manage') ? query<{ id: number; name: string }>('SELECT id, name FROM subjects ORDER BY name') : Promise.resolve({ rows: [] }),
-      user.permissions.has('grades.manage') ? query<{ id: number; full_name: string; student_id_number: string }>('SELECT st.id, u.full_name, st.student_id_number FROM students st JOIN users u ON u.id = st.user_id ORDER BY u.full_name LIMIT 200') : Promise.resolve({ rows: [] })
+      user.permissions.has('grades.manage') ? query<{ id: number; full_name: string; student_id_number: string }>('SELECT st.id, u.full_name, st.student_id_number FROM students st JOIN users u ON u.id = st.user_id ORDER BY u.full_name LIMIT 200') : Promise.resolve({ rows: [] }),
+      user.primaryRole === 'talaba' && user.studentId ? computeStudentGpaSummary(user.studentId).catch(() => null) : Promise.resolve(null)
     ]);
+
+    const gpaHtml = gpa
+      ? `<div class="grid grid-4">
+           <div class="kpi"><div class="kpi-val">${gpa.gpa5.toFixed(2)} / 5.0</div><div class="kpi-lbl">Umumiy GPA (5 ballik · 4.0 shkala: ${gpa.gpa4.toFixed(2)})</div></div>
+           <div class="kpi teal"><div class="kpi-val">${gpa.avgPercent}%</div><div class="kpi-lbl">O‘rtacha o‘zlashtirish (${gpa.totalGrades} ta baho)</div></div>
+           <div class="kpi"><div class="kpi-val">${gpa.byControl.todayCount} (${gpa.byControl.todayAvg}%)</div><div class="kpi-lbl">Bugungi kunlik baholar</div></div>
+           <div class="kpi warn"><div class="kpi-val">${gpa.byControl.currentAvg}% · ${gpa.byControl.midtermAvg}% · ${gpa.byControl.finalAvg}%</div><div class="kpi-lbl">Joriy · Oraliq · Yakuniy o‘rtacha</div></div>
+         </div>
+         ${gpa.bySubject.length ? `<div class="card"><h3>Fanlar kesimida GPA</h3><div class="table-wrap"><table>
+           <thead><tr><th>Fan</th><th>Kredit</th><th>O‘rtacha %</th><th>Baho (5.0)</th><th>Qaydlar</th></tr></thead>
+           <tbody>${gpa.bySubject.map((s) => `<tr><td><b>${esc(s.subjectName)}</b></td><td>${s.credits}</td><td>${s.avgPercent}%</td><td><b>${s.gradePoint5.toFixed(1)}</b></td><td>${s.entries}</td></tr>`).join('')}</tbody>
+         </table></div></div>` : ''}`
+      : '';
 
     const gradeForm = user.permissions.has('grades.manage') && subjects.rows.length && students.rows.length
       ? `<div class="card">
@@ -882,7 +978,7 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
          </div>`
       : '';
 
-    const bodyHtml = `${gradeForm}<div class="card">
+    const bodyHtml = `${gpaHtml}${gradeForm}<div class="card">
       <h2>Elektron jurnal va baholar</h2>
       ${exportsBar}
       <div class="table-wrap"><table>
@@ -1053,19 +1149,44 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
   app.get('/recordings', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
-    const rows = await query<{ id: string; title: string; duration_seconds: number; status: string; file_id: string | null; created_at: Date }>(
-      'SELECT id, title, duration_seconds, status, file_id, created_at FROM recordings ORDER BY created_at DESC LIMIT 50'
+    const isStudent = user.primaryRole === 'talaba';
+    const isTeacher = user.primaryRole === 'oqituvchi';
+    const rows = await query<{
+      id: string; title: string; duration_seconds: number; status: string; file_id: string | null;
+      created_at: Date; group_name: string | null; subject_name: string | null; teacher_name: string | null;
+    }>(
+      `SELECT r.id, r.title, r.duration_seconds, r.status, r.file_id, r.created_at,
+              g.name AS group_name, sub.name AS subject_name, u.full_name AS teacher_name
+       FROM recordings r
+       LEFT JOIN groups g ON g.id = r.group_id
+       LEFT JOIN subjects sub ON sub.id = r.subject_id
+       LEFT JOIN users u ON u.id = r.teacher_user_id
+       WHERE ($1 = FALSE OR r.group_id IS NULL OR r.group_id = $2)
+         AND ($3 = FALSE OR r.teacher_user_id = $4 OR EXISTS(
+           SELECT 1 FROM schedules sc JOIN teachers t ON t.id = sc.teacher_id
+           WHERE t.user_id = $4 AND sc.subject_id = r.subject_id
+         ))
+       ORDER BY r.created_at DESC LIMIT 60`,
+      [isStudent, user.groupId ?? 0, isTeacher, user.id]
     );
     const bodyHtml = `<div class="card">
-      <h2>Dars videoyozuvlari</h2>
-      <div class="table-wrap"><table>
-        <thead><tr><th>Mavzu</th><th>Davomiylik</th><th>Holat</th><th>Sana</th><th>Ko‘rish</th></tr></thead>
-        <tbody>${rows.rows.map((r) => `<tr>
-          <td><b>${esc(r.title)}</b></td><td>${Math.round(r.duration_seconds / 60)} daq</td>
-          <td>${esc(r.status)}</td><td>${esc(r.created_at.toISOString().slice(0, 10))}</td>
-          <td>${r.file_id && r.status === 'ready' ? `<a class="btn btn-sm btn-teal" href="${bp}/api/files/${esc(r.file_id)}">Ochish</a>` : '—'}</td>
-        </tr>`).join('') || '<tr><td colspan="5">Hozircha yozuvlar yo‘q.</td></tr>'}</tbody>
-      </table></div>
+      <h2>Dars videoyozuvlari (Guruh va fan kesimida)</h2>
+      <p style="margin:0 0 12px;color:var(--muted);font-size:13px">Sizning guruhingiz yoki faningiz doirasida yozib olingan darslar arxividan istalgan vaqtda qayta ko‘rishingiz mumkin.</p>
+      ${rows.rows.length
+        ? rows.rows.map((r) => `<div style="padding:12px 0;border-bottom:1px solid var(--border)">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+              <div>
+                <b>${esc(r.title)}</b>
+                ${r.group_name ? `<span class="badge badge-teal">${esc(r.group_name)}</span>` : ''}
+                ${r.subject_name ? `<span class="badge">${esc(r.subject_name)}</span>` : ''}
+                <span class="badge">${Math.round(r.duration_seconds / 60)} daq · ${esc(r.status)}</span>
+                <br><small style="color:var(--muted)">O‘qituvchi: ${esc(r.teacher_name || '—')} · Sana: ${esc(r.created_at.toISOString().slice(0, 10))}</small>
+              </div>
+              ${r.file_id && r.status === 'ready' ? `<a class="btn btn-sm" href="${bp}/api/files/${esc(r.file_id)}" target="_blank">Yuklab olish</a>` : ''}
+            </div>
+            ${r.file_id && r.status === 'ready' && user.deviceProfile !== 'lite' ? `<video controls preload="metadata" style="width:100%;max-width:680px;max-height:360px;margin-top:8px;border-radius:6px;background:#000" src="${bp}/api/files/${esc(r.file_id)}"></video>` : ''}
+          </div>`).join('')
+        : '<p style="color:var(--muted)">Sizning guruhingiz yoki faningiz uchun hali videoyozuvlar mavjud emas.</p>'}
     </div>`;
     reply.type('text/html; charset=utf-8');
     return renderAppShell({ user, activeKey: 'recordings', title: 'Videoyozuvlar', bodyHtml });
@@ -1429,37 +1550,40 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
     const user = await requireAuth(req, reply);
     if (!user) return;
     if (!user.permissions.has('rector.audit')) return reply.code(403).send('Ruxsat yo‘q');
+    await syncAutoLessonsAndLifecycle().catch(() => {});
     const facScope = (user.primaryRole === 'dekan' || user.primaryRole === 'dekan_orinbosari') ? user.facultyId ?? null : null;
 
-    const [schedules, teacherActivity, conflicts] = await Promise.all([
+    const [lessonsHistory, teacherActivity, conflicts, execBreakdown] = await Promise.all([
       query<{
-        id: number; weekday: number; start_time: string; end_time: string;
-        subject_name: string; group_name: string; teacher_name: string;
-        sessions_7d: string; active_now: boolean;
+        id: number; lesson_date: Date; topic: string; execution_mode: string;
+        teacher_active_seconds: number; duration_minutes: number;
+        subject_name: string; group_name: string; teacher_name: string; delivery_mode: string;
       }>(
-        `SELECT s.id, s.weekday, to_char(s.start_time,'HH24:MI') AS start_time, to_char(s.end_time,'HH24:MI') AS end_time,
+        `SELECT l.id, l.lesson_date, l.topic, l.execution_mode, l.teacher_active_seconds, l.duration_minutes,
                 sub.name AS subject_name, g.name AS group_name, u.full_name AS teacher_name,
-                (SELECT COUNT(*)::text FROM live_rooms lr WHERE lr.schedule_id = s.id AND lr.created_at >= NOW() - INTERVAL '7 days') AS sessions_7d,
-                EXISTS(SELECT 1 FROM live_rooms lr WHERE lr.schedule_id = s.id AND lr.status = 'active') AS active_now
-         FROM schedules s
-         JOIN subjects sub ON sub.id = s.subject_id
-         JOIN groups g ON g.id = s.group_id
-         JOIN teachers t ON t.id = s.teacher_id
+                COALESCE(sc.delivery_mode, 'online') AS delivery_mode
+         FROM lessons l
+         JOIN subjects sub ON sub.id = l.subject_id
+         JOIN groups g ON g.id = l.group_id
+         JOIN teachers t ON t.id = l.teacher_id
          JOIN users u ON u.id = t.user_id
-         WHERE s.is_active = TRUE AND ($1::bigint IS NULL OR g.faculty_id = $1)
-         ORDER BY s.weekday, s.start_time LIMIT 150`,
+         LEFT JOIN schedules sc ON sc.id = l.schedule_id
+         WHERE ($1::bigint IS NULL OR g.faculty_id = $1)
+         ORDER BY l.lesson_date DESC, l.scheduled_start_at DESC NULLS LAST, l.id DESC
+         LIMIT 150`,
         [facScope]
       ),
-      query<{ full_name: string; scheduled_cnt: string; live_hosted_7d: string; last_login_at: Date | null }>(
+      query<{ full_name: string; scheduled_cnt: string; online_held_cnt: string; offline_held_cnt: string; last_login_at: Date | null }>(
         `SELECT u.full_name,
                 COUNT(DISTINCT s.id)::text AS scheduled_cnt,
-                (SELECT COUNT(*)::text FROM live_rooms lr WHERE lr.host_user_id = u.id AND lr.created_at >= NOW() - INTERVAL '7 days') AS live_hosted_7d,
+                (SELECT COUNT(*)::text FROM lessons l2 WHERE l2.teacher_id = t.id AND l2.execution_mode = 'online_held') AS online_held_cnt,
+                (SELECT COUNT(*)::text FROM lessons l2 WHERE l2.teacher_id = t.id AND l2.execution_mode = 'offline_held') AS offline_held_cnt,
                 u.last_login_at
          FROM teachers t
          JOIN users u ON u.id = t.user_id
          LEFT JOIN schedules s ON s.teacher_id = t.id AND s.is_active = TRUE
          WHERE ($1::bigint IS NULL OR t.faculty_id = $1)
-         GROUP BY u.id, u.full_name, u.last_login_at
+         GROUP BY t.id, u.id, u.full_name, u.last_login_at
          ORDER BY COUNT(DISTINCT s.id) DESC LIMIT 100`,
         [facScope]
       ),
@@ -1472,14 +1596,51 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
          JOIN teachers t ON t.id = s1.teacher_id
          JOIN users u ON u.id = t.user_id
          WHERE s1.is_active = TRUE AND s2.is_active = TRUE LIMIT 30`
+      ),
+      query<{ execution_mode: string; cnt: string }>(
+        `SELECT l.execution_mode, COUNT(*)::text AS cnt
+         FROM lessons l JOIN groups g ON g.id = l.group_id
+         WHERE ($1::bigint IS NULL OR g.faculty_id = $1)
+         GROUP BY l.execution_mode`,
+        [facScope]
       )
     ]);
 
+    const countByMode = new Map(execBreakdown.rows.map((r) => [r.execution_mode, Number(r.cnt)]));
+    const onlineCnt = countByMode.get('online_held') || 0;
+    const offlineCnt = countByMode.get('offline_held') || 0;
+    const liveCnt = countByMode.get('live_active') || 0;
+    const plannedCnt = countByMode.get('planned') || 0;
+    const shortTestCnt = countByMode.get('test_short') || 0;
+
+    const modeBadge = (m: string, secs: number) => {
+      if (m === 'online_held') return `<span class="badge badge-ok">Onlayn o‘tildi (${Math.round(secs / 60)} daq)</span>`;
+      if (m === 'offline_held') return `<span class="badge">Offline o‘tilgan</span>`;
+      if (m === 'live_active') return `<span class="badge badge-teal">Hozir jonli (${Math.round(secs / 60)} daq)</span>`;
+      if (m === 'test_short') return `<span class="badge badge-warn">Qisqa test (${secs} s)</span>`;
+      return '<span class="badge">Rejada (80 daq)</span>';
+    };
+
     const bodyHtml = `
-      <div class="grid grid-3">
-        <div class="kpi"><div class="kpi-val">${schedules.rows.length}</div><div class="kpi-lbl">Nazoratdagi rejadagi darslar</div></div>
-        <div class="kpi teal"><div class="kpi-val">${schedules.rows.filter((s) => Number(s.sessions_7d) > 0 || s.active_now).length}</div><div class="kpi-lbl">So‘nggi 7 kunda o‘tilgan darslar</div></div>
-        <div class="kpi warn"><div class="kpi-val">${conflicts.rows.length}</div><div class="kpi-lbl">Aniqlangan jadval to‘qnashuvlari</div></div>
+      <div class="grid grid-4">
+        <div class="kpi"><div class="kpi-val">${onlineCnt}</div><div class="kpi-lbl">Onlayn o‘tilgan (≥5 daq)</div></div>
+        <div class="kpi teal"><div class="kpi-val">${offlineCnt}</div><div class="kpi-lbl">Offline o‘tilgan deb belgilangan</div></div>
+        <div class="kpi"><div class="kpi-val">${liveCnt} / ${plannedCnt}</div><div class="kpi-lbl">Hozir jonli / Rejada</div></div>
+        <div class="kpi warn"><div class="kpi-val">${shortTestCnt} · ${conflicts.rows.length}</div><div class="kpi-lbl">Qisqa test (&lt;5 daq) · To‘qnashuvlar</div></div>
+      </div>
+
+      <div class="grid grid-2">
+        ${renderSvgBarChart('80 daqiqalik darslar holati (shaffof statistika)', [
+          { label: 'Onlayn o‘tildi (≥5 daq)', value: onlineCnt },
+          { label: 'Offline o‘tilgan', value: offlineCnt },
+          { label: 'Hozir jonli', value: liveCnt },
+          { label: 'Rejalashtirilgan', value: plannedCnt },
+          { label: 'Qisqa test (<5 daq)', value: shortTestCnt }
+        ])}
+        ${renderSvgBarChart('O‘qituvchilar faolligi (Top 8 jadval yuklamasi)', teacherActivity.rows.slice(0, 8).map((t) => ({
+          label: t.full_name,
+          value: Number(t.scheduled_cnt)
+        })))}
       </div>
 
       ${conflicts.rows.length ? `<div class="card"><h3>Jadval to‘qnashuvlari</h3>
@@ -1487,25 +1648,26 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
       </div>` : ''}
 
       <div class="card">
-        <h3>O‘qituvchilar faolligi va ishtiroki</h3>
+        <h3>O‘qituvchilar ishtiroki va faolligi</h3>
         <div class="table-wrap"><table>
-          <thead><tr><th>O‘qituvchi</th><th>Rejadagi darslar</th><th>7 kunda o‘tgan jonli darslar</th><th>Oxirgi kirish</th></tr></thead>
+          <thead><tr><th>O‘qituvchi</th><th>Rejadagi darslar</th><th>Onlayn o‘tilgan</th><th>Offline belgilangan</th><th>Oxirgi kirish</th></tr></thead>
           <tbody>${teacherActivity.rows.map((t) => `<tr>
-            <td><b>${esc(t.full_name)}</b></td><td>${esc(t.scheduled_cnt)}</td><td>${esc(t.live_hosted_7d)}</td>
+            <td><b>${esc(t.full_name)}</b></td><td>${esc(t.scheduled_cnt)}</td><td>${esc(t.online_held_cnt)}</td><td>${esc(t.offline_held_cnt)}</td>
             <td>${t.last_login_at ? esc(t.last_login_at.toISOString().slice(0, 16).replace('T', ' ')) : 'Kirmagan'}</td>
-          </tr>`).join('') || '<tr><td colspan="4">O‘qituvchilar topilmadi.</td></tr>'}</tbody>
+          </tr>`).join('') || '<tr><td colspan="5">O‘qituvchilar topilmadi.</td></tr>'}</tbody>
         </table></div>
       </div>
 
       <div class="card">
-        <h3>Dars jadvallari ijrosi (O‘tilgan / O‘tilmagan)</h3>
+        <h3>80 daqiqalik kunlik darslar tarixi (${lessonsHistory.rows.length})</h3>
         <div class="table-wrap"><table>
-          <thead><tr><th>Kun</th><th>Vaqt</th><th>Fan</th><th>Guruh</th><th>O‘qituvchi</th><th>Holat (7 kun)</th></tr></thead>
-          <tbody>${schedules.rows.map((s) => `<tr>
-            <td>${esc(WEEKDAYS[s.weekday] || s.weekday)}</td><td>${esc(s.start_time)}–${esc(s.end_time)}</td>
-            <td><b>${esc(s.subject_name)}</b></td><td>${esc(s.group_name)}</td><td>${esc(s.teacher_name)}</td>
-            <td>${s.active_now ? '<span class="badge badge-ok">Hozir jonli</span>' : Number(s.sessions_7d) > 0 ? `<span class="badge badge-ok">O‘tilgan (${s.sessions_7d})</span>` : '<span class="badge badge-warn">Jonli qayd yo‘q</span>'}</td>
-          </tr>`).join('') || '<tr><td colspan="6">Jadval bo‘sh.</td></tr>'}</tbody>
+          <thead><tr><th>Sana</th><th>Fan</th><th>Guruh</th><th>O‘qituvchi</th><th>Shakl</th><th>Holat</th></tr></thead>
+          <tbody>${lessonsHistory.rows.map((l) => `<tr>
+            <td>${esc(l.lesson_date.toISOString().slice(0, 10))}</td>
+            <td><b>${esc(l.subject_name)}</b></td><td>${esc(l.group_name)}</td><td>${esc(l.teacher_name)}</td>
+            <td>${esc(l.delivery_mode)} (${l.duration_minutes} daq)</td>
+            <td>${modeBadge(l.execution_mode, l.teacher_active_seconds)}</td>
+          </tr>`).join('') || '<tr><td colspan="6">Hali kunlik dars tarixi shakllanmagan.</td></tr>'}</tbody>
         </table></div>
       </div>`;
     reply.type('text/html; charset=utf-8');

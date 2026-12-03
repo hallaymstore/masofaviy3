@@ -12,6 +12,7 @@ import {
   verifyPassword,
   verifyTotpCode
 } from '../security/crypto.js';
+import { percentToGpa4, percentToGpa5 } from '../academic/gpa.js';
 import { sanitizeAuditDetails } from '../security/audit.js';
 import { renderLoginPage } from '../web/ui-renderer.js';
 
@@ -84,4 +85,21 @@ test('Legacy Compatibility Engine detects weak/old devices and Lite login page s
 test('TURN ephemeral credential generator returns valid structure', () => {
   const creds = generateTurnCredentials(42);
   assert.ok(Array.isArray(creds.urls));
+});
+
+test('GPA scale conversion functions map Uzbek 5.0 and 4.0 thresholds accurately', () => {
+  assert.equal(percentToGpa5(95), 5.0);
+  assert.equal(percentToGpa5(86), 5.0);
+  assert.equal(percentToGpa5(75), 4.0);
+  assert.equal(percentToGpa5(60), 3.0);
+  assert.equal(percentToGpa5(40), 2.0);
+  assert.equal(percentToGpa5(0), 0);
+
+  assert.equal(percentToGpa4(92), 4.0);
+  assert.equal(percentToGpa4(85), 3.5);
+  assert.equal(percentToGpa4(72), 3.0);
+  assert.equal(percentToGpa4(64), 2.5);
+  assert.equal(percentToGpa4(56), 2.0);
+  assert.equal(percentToGpa4(30), 1.0);
+  assert.equal(percentToGpa4(0), 0);
 });

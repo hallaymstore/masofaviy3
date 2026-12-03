@@ -11,6 +11,7 @@ import fastifyStatic from '@fastify/static';
 import Fastify from 'fastify';
 import { registerAdminAnalyticsRoutes } from './academic/admin-analytics.js';
 import { registerLearningRoutes } from './academic/learning-routes.js';
+import { startLessonLifecycleScheduler, stopLessonLifecycleScheduler } from './academic/lesson-scheduler.js';
 import { registerStructureRoutes } from './academic/structure-routes.js';
 import { registerAuthRoutes } from './auth/routes.js';
 import { config } from './config.js';
@@ -110,6 +111,7 @@ async function main() {
   await ensureBootstrapData();
   await sfuEngine.init();
   resourceEngine.start(5000);
+  startLessonLifecycleScheduler();
 
   const app = await buildApp();
   await app.listen({ host: config.host, port: config.port });
@@ -117,6 +119,7 @@ async function main() {
 
   const shutdown = async (signal: string) => {
     console.log(`[masofaviy3] received ${signal}, shutting down gracefully...`);
+    stopLessonLifecycleScheduler();
     resourceEngine.stop();
     await app.close().catch(() => {});
     await sfuEngine.shutdown().catch(() => {});
