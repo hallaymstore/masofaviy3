@@ -69,8 +69,9 @@
   // Lazy-load modern WebRTC bundle ONLY when on a live room page
   const roomRoot = document.getElementById('webrtcRoomRoot');
   if (roomRoot) {
+    const ver = document.documentElement.getAttribute('data-asset-ver') || '';
     const script = document.createElement('script');
-    script.src = `${basePath}/public/js/webrtc-room.bundle.js`;
+    script.src = `${basePath}/public/js/webrtc-room.bundle.js${ver ? '?v=' + encodeURIComponent(ver) : ''}`;
     script.defer = true;
     document.body.appendChild(script);
   }

@@ -72,7 +72,16 @@ export async function buildApp() {
   await app.register(fastifyStatic, {
     root: path.join(rootDir, 'public'),
     prefix: '/public/',
-    maxAge: config.isProd ? '7d' : 0
+    maxAge: config.isProd ? '1h' : 0
+  });
+
+  app.addHook('onSend', async (_req, reply, payload) => {
+    const ct = String(reply.getHeader('content-type') || '');
+    if (ct.includes('text/html')) {
+      reply.header('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+      reply.header('Pragma', 'no-cache');
+    }
+    return payload;
   });
 
   app.get('/health', async () => ({

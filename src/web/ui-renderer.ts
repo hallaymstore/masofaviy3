@@ -2,6 +2,8 @@ import { config } from '../config.js';
 import type { AuthUser } from '../auth/session.js';
 import { ALL_ROLES } from '../security/rbac.js';
 
+export const ASSET_VER = Date.now().toString(36);
+
 export function esc(s: unknown): string {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({
     '&': '&amp;',
@@ -75,13 +77,13 @@ button{background:#0b4fd8;color:#fff;border-color:#0b4fd8;font-weight:700;margin
   }
 
   return `<!doctype html>
-<html lang="uz" data-theme="light" data-base-path="${esc(bp)}">
+<html lang="uz" data-theme="light" data-base-path="${esc(bp)}" data-asset-ver="${ASSET_VER}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Kirish | ${esc(config.institutionName)} · MASOFAVIY 3</title>
 <link rel="icon" href="${bp}/public/img/qdtu-logo.png">
-<link rel="stylesheet" href="${bp}/public/css/app.css">
+<link rel="stylesheet" href="${bp}/public/css/app.css?v=${ASSET_VER}">
 </head>
 <body class="login-page">
   <main class="login-card">
@@ -151,7 +153,7 @@ button{background:#0b4fd8;color:#fff;border-color:#0b4fd8;font-weight:700;margin
   <footer class="login-foot">
     <b>Masofaviy 3.0</b> · QDTU · Ultra Lite &amp; WebRTC SFU · ${new Date().toISOString().slice(0, 10)}
   </footer>
-  <script src="${bp}/public/js/app.js" defer></script>
+  <script src="${bp}/public/js/app.js?v=${ASSET_VER}" defer></script>
 </body>
 </html>`;
 }
@@ -251,10 +253,14 @@ export function renderAppShell(opts: {
   const groups = buildNavGroups(opts.user);
   const flashHtml = `${opts.flash?.err ? `<div class="alert alert-err">${esc(opts.flash.err)}</div>` : ''}${opts.flash?.ok ? `<div class="alert alert-ok">${esc(opts.flash.ok)}</div>` : ''}`;
 
+  const flatLinks = groups.flatMap((g) => g.items);
+  const activeItem = flatLinks.find((i) => i.key === opts.activeKey);
+  const activeHref = activeItem ? activeItem.href : '/';
+  const roleTitleMap = new Map<string, string>(ALL_ROLES.map((r) => [r.code, r.label]));
+  const roleDisplay = roleTitleMap.get(opts.user.primaryRole) || opts.user.primaryRole;
+
   if (opts.user.deviceProfile === 'lite') {
-    const flatLinks = groups.flatMap((g) => g.items);
-    const activeItem = flatLinks.find((i) => i.key === opts.activeKey);
-    const standardHref = `${bp}${activeItem ? activeItem.href : '/'}?mode=standard`;
+    const standardHref = `${bp}${activeHref}?mode=standard`;
     return `<!doctype html>
 <html lang="uz">
 <head>
@@ -262,33 +268,42 @@ export function renderAppShell(opts: {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(opts.title)} · Masofaviy 3 Lite</title>
 <style>
+*,*:before,*:after{box-sizing:border-box}
 body{margin:0;font:14px/1.45 Arial,sans-serif;background:#f4f7fb;color:#0f172a}
-header{background:#0b4fd8;color:#fff;padding:10px 12px}
-header a{color:#fff;text-decoration:none;margin-right:10px;font-size:13px}
-nav{background:#fff;border-bottom:1px solid #cbd5e1;padding:6px 12px;overflow-x:auto;white-space:nowrap}
-nav a{display:inline-block;padding:4px 8px;margin-right:4px;border-radius:4px;color:#0f172a;text-decoration:none;font-size:13px;border:1px solid #e2e8f0}
+header{background:#0b4fd8;color:#fff;padding:10px 14px}
+header a{color:#fff;text-decoration:none;background:#0d9488;padding:5px 10px;border-radius:5px;font-weight:700;font-size:12px}
+nav{background:#fff;border-bottom:1px solid #cbd5e1;padding:8px 12px;display:flex;flex-wrap:wrap;gap:5px}
+nav a{display:inline-block;padding:5px 9px;border-radius:5px;color:#0f172a;text-decoration:none;font-size:12.5px;border:1px solid #cbd5e1;background:#f8fafc}
 nav a.act{background:#0d9488;color:#fff;border-color:#0d9488;font-weight:700}
-main{max-width:920px;margin:12px auto;padding:0 10px}
-.card{background:#fff;border:1px solid #cbd5e1;border-radius:6px;padding:12px;margin-bottom:10px}
-.alert-err{background:#fef2f2;border:1px solid #fca5a5;color:#991b1b;padding:8px;border-radius:4px;margin-bottom:8px}
-.alert-ok{background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;padding:8px;border-radius:4px;margin-bottom:8px}
-table{width:100%;border-collapse:collapse;font-size:13px}
-th,td{border:1px solid #cbd5e1;padding:6px;text-align:left}
-input,select,textarea,button{font:inherit;padding:6px 8px;border:1px solid #94a3b8;border-radius:4px;max-width:100%}
-button,.btn{background:#0b4fd8;color:#fff;border-color:#0b4fd8;cursor:pointer;text-decoration:none;display:inline-block}
-.btn-sm{padding:4px 8px;font-size:12px}
-.btn-teal{background:#0d9488;border-color:#0d9488}
-.grid{display:block}.kpi{background:#fff;border:1px solid #cbd5e1;padding:8px 10px;margin-bottom:8px;border-left:3px solid #0b4fd8}
-.kpi-val{font-size:18px;font-weight:700}
+main{max-width:1040px;margin:14px auto;padding:0 12px}
+.card,.hero-banner,.item-card,.day-card,.subject-grade-card,.kpi{background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:12px 14px;margin-bottom:12px}
+.hero-banner{background:#eff6ff;border-left:4px solid #0d9488}
+.kpi{border-left:4px solid #0b4fd8}.kpi.teal{border-left-color:#0d9488}.kpi.ok{border-left-color:#059669}.kpi.warn{border-left-color:#d97706}.kpi.violet{border-left-color:#6d28d9}
+.kpi-val{font-size:20px;font-weight:700}.kpi-lbl{font-size:12px;color:#475569;margin-top:2px}
+.grid,.item-grid,.day-grid{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
+.filter-pills{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.pill,.badge{display:inline-block;padding:3px 8px;border-radius:4px;font-size:12px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;text-decoration:none}
+.pill.is-active{background:#0b4fd8;color:#fff;border-color:#0b4fd8}
+.badge-ok{background:#ecfdf5;color:#065f46;border-color:#a7f3d0}.badge-warn{background:#fffbeb;color:#92400e;border-color:#fde68a}.badge-err{background:#fef2f2;color:#991b1b;border-color:#fecaca}.badge-teal,.badge-blue{background:#e6f7f5;color:#0f766e}
+.section-head{border-bottom:1px solid #e2e8f0;padding-bottom:6px;margin-bottom:10px}.section-head h2,.section-head h3{margin:0;font-size:16px}
+.lesson-slot{border-bottom:1px solid #e2e8f0;padding:8px 0}.lesson-time{font-weight:700;color:#0b4fd8;margin-bottom:3px}
+.grade-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.grade-chip{border:1px solid #cbd5e1;padding:6px 8px;border-radius:5px;background:#f8fafc}
+.alert-err{background:#fef2f2;border:1px solid #fca5a5;color:#991b1b;padding:8px 10px;border-radius:5px;margin-bottom:10px}
+.alert-ok{background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;padding:8px 10px;border-radius:5px;margin-bottom:10px}
+.table-wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:13px}th,td{border:1px solid #cbd5e1;padding:7px;text-align:left}th{background:#f8fafc}
+label{display:block;font-weight:700;font-size:12.5px;margin:0 0 4px}
+input[type=text],input[type=password],input[type=number],input[type=time],input[type=date],select,textarea{width:100%;font:inherit;padding:7px 9px;border:1px solid #94a3b8;border-radius:5px;margin-bottom:8px;background:#fff}
+button,.btn{display:inline-block;font:inherit;font-weight:700;padding:7px 12px;border-radius:5px;border:1px solid #0b4fd8;background:#0b4fd8;color:#fff;cursor:pointer;text-decoration:none}
+.btn-sm{padding:4px 8px;font-size:12px}.btn-teal{background:#0d9488;border-color:#0d9488}.btn-danger{background:#dc2626;border-color:#dc2626}
 </style>
 </head>
 <body>
 <header>
-  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">
+  <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
     <b>QDTU · MASOFAVIY 3 (Lite)</b>
-    <div>
-      <span>${esc(opts.user.fullName)} (${esc(opts.user.primaryRole)})</span>
-      <a href="${standardHref}" style="margin-left:8px;text-decoration:underline">Standard rejim</a>
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+      <span>${esc(opts.user.fullName)} (${esc(roleDisplay)})</span>
+      <a href="${standardHref}">Standart ko‘rinish →</a>
     </div>
   </div>
 </header>
@@ -299,19 +314,19 @@ button,.btn{background:#0b4fd8;color:#fff;border-color:#0b4fd8;cursor:pointer;te
   ${flashHtml}
   ${opts.bodyHtml}
 </main>
-<script src="${bp}/public/js/legacy-es5.js"></script>
+<script src="${bp}/public/js/legacy-es5.js?v=${ASSET_VER}"></script>
 </body>
 </html>`;
   }
 
   return `<!doctype html>
-<html lang="uz" data-theme="light" data-base-path="${esc(bp)}">
+<html lang="uz" data-theme="light" data-base-path="${esc(bp)}" data-asset-ver="${ASSET_VER}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(opts.title)} · ${esc(config.institutionShort)} Masofaviy 3</title>
 <link rel="icon" href="${bp}/public/img/qdtu-logo.png">
-<link rel="stylesheet" href="${bp}/public/css/app.css">
+<link rel="stylesheet" href="${bp}/public/css/app.css?v=${ASSET_VER}">
 </head>
 <body>
 <div class="app-shell">
@@ -359,9 +374,9 @@ button,.btn{background:#0b4fd8;color:#fff;border-color:#0b4fd8;cursor:pointer;te
           </select>
           <button type="submit" class="btn btn-sm">O‘tish</button>
         </form>` : ''}
-        <span class="badge badge-teal">${esc(opts.user.primaryRole)}</span>
+        <span class="badge badge-teal">${esc(roleDisplay)}</span>
         <span style="font-weight:600;font-size:13px">${esc(opts.user.fullName)}</span>
-        <a class="btn btn-sm" href="${bp}/?mode=lite" title="Kuchsiz qurilmalar rejimi">Lite</a>
+        <a class="btn btn-sm" href="${bp}${activeHref}?mode=lite" title="Kuchsiz qurilmalar rejimi">Lite</a>
         <button type="button" class="btn btn-sm" data-toggle-theme title="Tungi rejim">◐</button>
         <form method="post" action="${bp}/auth/logout-form" style="margin:0">
           <input type="hidden" name="_csrf" value="${esc(opts.user.csrfToken)}">
@@ -383,7 +398,7 @@ button,.btn{background:#0b4fd8;color:#fff;border-color:#0b4fd8;cursor:pointer;te
     </main>
   </div>
 </div>
-<script src="${bp}/public/js/app.js" defer></script>
+<script src="${bp}/public/js/app.js?v=${ASSET_VER}" defer></script>
 </body>
 </html>`;
 }

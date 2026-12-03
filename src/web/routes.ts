@@ -151,6 +151,7 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
           String(req.headers['user-agent'] || '')
         );
         await createUserSession(reply, req, { userId, mfaVerified: true, deviceProfile: mode });
+        reply.setCookie(PROFILE_COOKIE, mode, { path: '/', httpOnly: false, secure: config.isProd && config.publicBaseUrl.startsWith('https://'), sameSite: 'lax', maxAge: 30 * 86400 });
         await syncHemisStudentEducationData(token, userId, studentId, groupId).catch(() => {});
         return reply.redirect(`${bp}/`);
       } catch (err) {
@@ -184,6 +185,7 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
 
     await query('UPDATE users SET failed_login_count = 0, locked_until = NULL, last_login_at = NOW() WHERE id = $1', [u.id]);
     await createUserSession(reply, req, { userId: u.id, mfaVerified: true, deviceProfile: mode });
+    reply.setCookie(PROFILE_COOKIE, mode, { path: '/', httpOnly: false, secure: config.isProd && config.publicBaseUrl.startsWith('https://'), sameSite: 'lax', maxAge: 30 * 86400 });
     await writeAuditLog({ actorUserId: u.id, action: 'FORM_LOGIN_SUCCESS', entityType: 'users', entityId: u.id, ipAddress: req.ip });
     return reply.redirect(`${bp}/`);
   });
@@ -242,36 +244,92 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
         )
       ]);
       const ec = empCnt.rows[0];
+      const auditActionLabel = (act: string) => {
+        if (act.includes('LOGIN')) return 'Tizimga kirish';
+        if (act.includes('ROLE_VIEW')) return 'Panel ko‘rish';
+        if (act.includes('GRADE')) return 'Baholash';
+        if (act.includes('ROOM') || act.includes('LIVE')) return 'Jonli dars';
+        if (act.includes('FAILED') || act.includes('ERROR')) return 'Xatolik / Ogohlantirish';
+        return act;
+      };
       const bodyHtml = `
-        <div class="grid grid-4">
-          <div class="kpi"><div class="kpi-val">${a.students.totalRegistered}</div><div class="kpi-lbl">Platformadagi talabalar (HEMIS public jami: ${hemis?.totals?.students ?? '—'})</div></div>
+        <div class="hero-banner">
+          <div>
+            <h2 style="margin:0;font-size:18px">Superadmin / Admin Boshqaruv Markazi</h2>
+            <p class="section-sub">QarDTU Masofaviy 3 platformasi holati, rollar boshqaruvi, HEMIS integratsiyasi va server nazorati</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <a class="btn btn-sm btn-primary" href="${bp}/manage">⚙ Tuzilma &amp; Excel</a>
+            <a class="btn btn-sm btn-teal" href="${bp}/rector">⚖ Rektorat nazorati</a>
+            <a class="btn btn-sm" href="${bp}/monitoring">⚡ Server &amp; Buglar</a>
+          </div>
+        </div>
+
+        <div class="grid grid-4" style="margin-bottom:14px">
+          <div class="kpi blue"><div class="kpi-val">${a.students.totalRegistered}</div><div class="kpi-lbl">Platforma talabalari (HEMIS jami: ${hemis?.totals?.students ?? '—'})</div></div>
           <div class="kpi teal"><div class="kpi-val">${ec.teachers} / ${ec.staff}</div><div class="kpi-lbl">O‘qituvchilar / Boshqa xodimlar</div></div>
-          <div class="kpi"><div class="kpi-val">${a.activity.onlineNow} / ${a.activity.activeLiveRooms}</div><div class="kpi-lbl">Hozir online / Faol jonli xonalar</div></div>
+          <div class="kpi ok"><div class="kpi-val">${a.activity.onlineNow} / ${a.activity.activeLiveRooms}</div><div class="kpi-lbl">Hozir online / Faol jonli xonalar</div></div>
           <div class="kpi warn"><div class="kpi-val">${sys.cpuPercent}% · ${sys.ramPercent}%</div><div class="kpi-lbl">CPU · RAM (${sys.diskFreeGb} GB bo‘sh · Kvota ${quota.usedPercent}%)</div></div>
         </div>
 
         <div class="card">
-          <h3>Barcha universitet panellariga tezkor kirish</h3>
-          <p style="margin:0 0 10px;color:var(--muted)">Superadmin/Admin sifatida istalgan rol panelini tekshirishingiz yoki boshqaruv bo‘limlariga o‘tishingiz mumkin:</p>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
-            <a class="btn btn-sm btn-primary" href="${bp}/admin">Admin statistika</a>
-            <a class="btn btn-sm btn-teal" href="${bp}/rector">Rektorat dars nazorati</a>
-            <a class="btn btn-sm" href="${bp}/directory">Xodimlar va o‘qituvchilar</a>
-            <a class="btn btn-sm" href="${bp}/manage">Tuzilma, Excel import &amp; Jadval</a>
-            <a class="btn btn-sm" href="${bp}/tasks">Topshiriqlar (${esc(ec.tasks_open)} ochiq)</a>
-            <a class="btn btn-sm" href="${bp}/monitoring">Texnik nazorat va xatolar</a>
+          <div class="section-head">
+            <div><h3>Asosiy boshqaruv bo‘limlari</h3><p class="section-sub">Barcha universitet modullariga tezkor o‘tish</p></div>
           </div>
-          <form method="post" action="${bp}/auth/switch-view-role" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <div class="item-grid">
+            <a class="item-card accent-blue" href="${bp}/admin" style="text-decoration:none;color:inherit">
+              <div class="item-top"><span class="badge badge-blue">Statistika</span><span class="badge">HEMIS + LMS</span></div>
+              <div class="item-title">Admin statistika va hisobotlar</div>
+              <div class="item-meta">Fakultetlar, guruhlar, davomat va o‘rtacha ballar diagrammalari</div>
+            </a>
+            <a class="item-card accent-teal" href="${bp}/rector" style="text-decoration:none;color:inherit">
+              <div class="item-top"><span class="badge badge-teal">80 daqiqalik audit</span><span class="badge badge-ok">Faol</span></div>
+              <div class="item-title">Rektorat va dars nazorati</div>
+              <div class="item-meta">Onlayn (≥5 daq) vs Offline darslar, jadval to‘qnashuvlari</div>
+            </a>
+            <a class="item-card accent-violet" href="${bp}/directory" style="text-decoration:none;color:inherit">
+              <div class="item-top"><span class="badge badge-violet">Kadrlar</span><span class="badge">${ec.teachers} + ${ec.staff}</span></div>
+              <div class="item-title">Xodimlar va o‘qituvchilar</div>
+              <div class="item-meta">Barcha xodimlar ro‘yxati, online holati va dars yuklamasi</div>
+            </a>
+            <a class="item-card accent-ok" href="${bp}/manage" style="text-decoration:none;color:inherit">
+              <div class="item-top"><span class="badge badge-ok">Import</span><span class="badge">.xlsx / HEMIS</span></div>
+              <div class="item-title">Tuzilma, Excel import &amp; Jadval</div>
+              <div class="item-meta">Fakultet, guruh, foydalanuvchi yaratish va jadval qo‘shish</div>
+            </a>
+            <a class="item-card accent-warn" href="${bp}/tasks" style="text-decoration:none;color:inherit">
+              <div class="item-top"><span class="badge badge-warn">${esc(ec.tasks_open)} ochiq</span><span class="badge">Ijro</span></div>
+              <div class="item-title">Xizmat topshiriqlari</div>
+              <div class="item-meta">Rektorat va dekanat xodimlari uchun topshiriqlar nazorati</div>
+            </a>
+            <a class="item-card accent-err" href="${bp}/monitoring" style="text-decoration:none;color:inherit">
+              <div class="item-top"><span class="badge badge-err">SFU &amp; Server</span><span class="badge">${sys.dbOk ? `${sys.dbLatencyMs}ms` : 'Xato'}</span></div>
+              <div class="item-title">Texnik nazorat va xatolar</div>
+              <div class="item-meta">CPU, RAM, Mediasoup SFU, Disk kvota va audit xatolari</div>
+            </a>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="section-head">
+            <div><h3>Istalgan rol paneliga kirib tekshirish</h3><p class="section-sub">Superadmin/Admin sifatida talaba, o‘qituvchi, dekan, rektor yoki kutubxonachi interfeysini darhol ko‘ring</p></div>
+          </div>
+          <form method="post" action="${bp}/auth/switch-view-role" class="filter-pills" style="margin:0">
             <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
-            ${ALL_ROLES.filter((r) => r.code !== user.actualRole).map((r) => `<button type="submit" name="viewRole" value="${esc(r.code)}" class="btn btn-sm">${esc(r.label)} paneli</button>`).join('')}
+            ${ALL_ROLES.filter((r) => r.code !== user.actualRole).map((r) => `<button type="submit" name="viewRole" value="${esc(r.code)}" class="pill" style="cursor:pointer">${esc(r.label)} paneli →</button>`).join('')}
           </form>
         </div>
 
         <div class="grid grid-2">
           ${renderSvgBarChart('Fakultetlar bo‘yicha talabalar', a.byFaculty.map((f) => ({ label: f.name, value: f.students })))}
           <div class="card">
-            <h3>So‘nggi tizim harakatlari (Audit)</h3>
-            ${errRows.rows.map((e) => `<div style="padding:6px 0;border-bottom:1px solid var(--border);font-size:13px"><b>${esc(e.action)}</b> · ${esc(e.entity_type || 'system')} <small style="color:var(--muted)">(${esc(e.created_at.toISOString().slice(11, 19))})</small></div>`).join('') || '<p>Hali qaydlar yo‘q.</p>'}
+            <div class="section-head"><h3>So‘nggi tizim harakatlari (Audit)</h3><a class="btn btn-sm" href="${bp}/monitoring">To‘liq jurnal →</a></div>
+            ${errRows.rows.length
+              ? `<div class="table-wrap"><table>
+                  <thead><tr><th>Hodisa</th><th>Bo‘lim</th><th>Vaqt</th></tr></thead>
+                  <tbody>${errRows.rows.map((e) => `<tr><td><span class="badge ${e.action.includes('FAILED') || e.action.includes('ERROR') ? 'badge-err' : 'badge-blue'}">${esc(auditActionLabel(e.action))}</span></td><td>${esc(e.entity_type || 'tizim')}</td><td>${esc(fmtDate(e.created_at, true))}</td></tr>`).join('')}</tbody>
+                </table></div>`
+              : '<p style="color:var(--muted);margin:0">Hali qaydlar yo‘q.</p>'}
           </div>
         </div>
       `;
@@ -1906,21 +1964,40 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
     ]);
 
     const bodyHtml = `
-      <div class="alert alert-ok">${esc(a.students.note)}</div>
-      <div class="grid grid-4">
-        <div class="kpi"><div class="kpi-val">${a.students.totalRegistered}</div><div class="kpi-lbl">Ro‘yxatdagi talabalar (HEMIS: ${a.students.hemisSignedIn} · Excel: ${a.students.excelImported})</div></div>
+      <div class="hero-banner">
+        <div>
+          <h2 style="margin:0;font-size:17px">Admin statistika va akademik analitika</h2>
+          <p class="section-sub">${esc(a.students.note)}</p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <a class="btn btn-sm btn-teal" href="${bp}/api/reports/grades.xlsx">⬇ Baholar (.xlsx)</a>
+          <a class="btn btn-sm" href="${bp}/api/reports/summary.pdf">⬇ PDF hisobot</a>
+        </div>
+      </div>
+      <div class="grid grid-4" style="margin-bottom:14px">
+        <div class="kpi blue"><div class="kpi-val">${a.students.totalRegistered}</div><div class="kpi-lbl">Ro‘yxatdagi talabalar (HEMIS: ${a.students.hemisSignedIn} · Excel: ${a.students.excelImported})</div></div>
         <div class="kpi teal"><div class="kpi-val">${a.activity.onlineNow} / ${a.activity.loggedInToday}</div><div class="kpi-lbl">Hozir online / Bugun kirganlar</div></div>
-        <div class="kpi"><div class="kpi-val">${a.activity.activeLiveRooms} (${a.activity.liveParticipantsNow} kishi)</div><div class="kpi-lbl">Faol jonli dars xonalari</div></div>
+        <div class="kpi ok"><div class="kpi-val">${a.activity.activeLiveRooms} (${a.activity.liveParticipantsNow} kishi)</div><div class="kpi-lbl">Faol jonli dars xonalari</div></div>
         <div class="kpi warn"><div class="kpi-val">${a.academics.attendanceRatePercent}% · ${a.academics.avgGradePercent}%</div><div class="kpi-lbl">Davomat · O‘rtacha o‘zlashtirish</div></div>
       </div>
       <div class="grid grid-2">
         ${renderSvgBarChart('Fakultetlar bo‘yicha talabalar', a.byFaculty.map((f) => ({ label: f.name, value: f.students })))}
         ${renderSvgBarChart('Guruhlar kesimi (Top 10)', a.byGroup.slice(0, 10).map((g) => ({ label: g.name, value: g.students })))}
       </div>
-      <div class="card">
-        <h3>Server va tizim holati</h3>
-        <p>CPU: <b>${sys.cpuPercent}%</b> (${sys.cpuCores} vCPU) · RAM: <b>${sys.ramUsedMb}/${sys.ramTotalMb} MB (${sys.ramPercent}%)</b> · Disk: <b>${sys.diskFreeGb} GB bo‘sh</b> · Storage kvota: <b>${quota.usedPercent}%</b> · DB: <b>${sys.dbOk ? `OK (${sys.dbLatencyMs} ms)` : 'XATO'}</b></p>
-        <p>SFU workers: <b>${sys.sfu.workers}</b> · Routers: <b>${sys.sfu.routers}</b> · Transports: <b>${sys.sfu.transports}</b> · Rejim: <b>${esc(sys.pressure)}</b></p>
+      <div class="item-grid">
+        <div class="item-card accent-blue">
+          <div class="item-top"><b>Server resurslari</b><span class="badge badge-blue">${esc(sys.pressure)}</span></div>
+          <div class="item-meta">CPU: <b>${sys.cpuPercent}%</b> (${sys.cpuCores} vCPU)</div>
+          <div class="item-meta">RAM: <b>${sys.ramUsedMb}/${sys.ramTotalMb} MB (${sys.ramPercent}%)</b></div>
+        </div>
+        <div class="item-card accent-teal">
+          <div class="item-top"><b>Mediasoup SFU</b><span class="badge badge-teal">Jonli dars</span></div>
+          <div class="item-meta">Workers: <b>${sys.sfu.workers}</b> · Routers: <b>${sys.sfu.routers}</b> · Transports: <b>${sys.sfu.transports}</b></div>
+        </div>
+        <div class="item-card accent-ok">
+          <div class="item-top"><b>Disk va PostgreSQL</b><span class="badge ${sys.dbOk ? 'badge-ok' : 'badge-err'}">${sys.dbOk ? `OK (${sys.dbLatencyMs} ms)` : 'XATO'}</span></div>
+          <div class="item-meta">Bo‘sh disk: <b>${sys.diskFreeGb} GB</b> · Storage kvota: <b>${quota.usedPercent}%</b></div>
+        </div>
       </div>`;
     reply.type('text/html; charset=utf-8');
     return renderAppShell({ user, activeKey: 'admin', title: 'Admin statistika', bodyHtml });
@@ -1939,31 +2016,48 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
          WHERE action LIKE '%FAILED%' OR action LIKE '%ERROR%' ORDER BY created_at DESC LIMIT 30`
       )
     ]);
-    const bodyHtml = `<div class="card">
-      <h2>Texnik Nazorat, Server &amp; SFU Monitoring</h2>
-      <div class="grid grid-4">
-        <div class="kpi"><div class="kpi-val">${sys.cpuPercent}%</div><div class="kpi-lbl">CPU (${sys.cpuCores} yadro · Load: ${sys.loadAvg.join(', ')})</div></div>
+    const bodyHtml = `
+      <div class="hero-banner">
+        <div>
+          <h2 style="margin:0;font-size:17px">Texnik Nazorat, Server &amp; SFU Monitoring</h2>
+          <p class="section-sub">Real vaqtdagi server yuklamasi, Mediasoup WebRTC SFU va xavfsizlik hodisalari</p>
+        </div>
+        <span class="badge ${sys.dbOk ? 'badge-ok' : 'badge-err'}">${sys.dbOk ? 'Barcha tizimlar barqaror' : 'DB uzilishi'}</span>
+      </div>
+      <div class="grid grid-4" style="margin-bottom:14px">
+        <div class="kpi blue"><div class="kpi-val">${sys.cpuPercent}%</div><div class="kpi-lbl">CPU (${sys.cpuCores} yadro · Load: ${sys.loadAvg.join(', ')})</div></div>
         <div class="kpi teal"><div class="kpi-val">${sys.ramPercent}%</div><div class="kpi-lbl">RAM ${sys.ramUsedMb}/${sys.ramTotalMb} MB · Swap ${sys.swapUsedMb} MB</div></div>
-        <div class="kpi"><div class="kpi-val">${sys.eventLoopLagMs} ms</div><div class="kpi-lbl">Event Loop Lag · WS: ${sys.activeWsConnections}</div></div>
+        <div class="kpi ok"><div class="kpi-val">${sys.eventLoopLagMs} ms</div><div class="kpi-lbl">Event Loop Lag · WS ulanishlar: ${sys.activeWsConnections}</div></div>
         <div class="kpi warn"><div class="kpi-val">${esc(sys.pressure)}</div><div class="kpi-lbl">Tavsiya profil: ${esc(sys.recommendedVideoProfile)}</div></div>
       </div>
-      <p><b>SFU:</b> Workers=${sys.sfu.workers}, Routers=${sys.sfu.routers}, Transports=${sys.sfu.transports}, Producers=${sys.sfu.producers}, Consumers=${sys.sfu.consumers}</p>
-      <p><b>Disk:</b> Jami ${sys.diskTotalGb} GB, Bo‘sh ${sys.diskFreeGb} GB (${sys.diskPercent}% band) · Kvota sarfi: ${quota.usedPercent}%</p>
-      <p><b>PostgreSQL:</b> ${sys.dbOk ? `Faol (${sys.dbLatencyMs} ms)` : 'Ulanmagan'} · <b>HEMIS API:</b> ${hemis?.ok ? 'Ulangan (student.kstu.uz)' : 'Aloqa yo‘q'}</p>
-    </div>
-    <div class="card">
-      <h3>Xatolik va shubhali urinishlar jurnali (${errLogs.rows.length})</h3>
-      <div class="table-wrap"><table>
-        <thead><tr><th>Vaqt</th><th>Hodisa</th><th>Ob’ekt</th><th>IP</th><th>Tafsilot</th></tr></thead>
-        <tbody>${errLogs.rows.map((e) => `<tr>
-          <td>${esc(e.created_at.toISOString().slice(0, 19).replace('T', ' '))}</td>
-          <td><span class="badge badge-err">${esc(e.action)}</span></td>
-          <td>${esc(e.entity_type || '—')}</td>
-          <td><code>${esc(e.ip_address || '—')}</code></td>
-          <td><small>${esc(JSON.stringify(e.details || {}))}</small></td>
-        </tr>`).join('') || '<tr><td colspan="5">Xatoliklar qayd etilmagan.</td></tr>'}</tbody>
-      </table></div>
-    </div>`;
+      <div class="item-grid" style="margin-bottom:14px">
+        <div class="item-card accent-teal">
+          <div class="item-top"><b>Mediasoup SFU holati</b><span class="badge badge-teal">${sys.sfu.workers} worker</span></div>
+          <div class="item-meta">Routers: <b>${sys.sfu.routers}</b> · Transports: <b>${sys.sfu.transports}</b></div>
+          <div class="item-meta">Producers: <b>${sys.sfu.producers}</b> · Consumers: <b>${sys.sfu.consumers}</b></div>
+        </div>
+        <div class="item-card accent-blue">
+          <div class="item-top"><b>Disk va Fayl xotirasi</b><span class="badge badge-blue">${quota.usedPercent}% kvota</span></div>
+          <div class="item-meta">Jami: <b>${sys.diskTotalGb} GB</b> · Bo‘sh: <b>${sys.diskFreeGb} GB</b> (${sys.diskPercent}% band)</div>
+        </div>
+        <div class="item-card accent-ok">
+          <div class="item-top"><b>PostgreSQL &amp; HEMIS API</b><span class="badge ${hemis?.ok ? 'badge-ok' : 'badge-warn'}">${hemis?.ok ? 'Ulangan' : 'Tekshirilmoqda'}</span></div>
+          <div class="item-meta">DB javob vaqti: <b>${sys.dbOk ? `${sys.dbLatencyMs} ms` : 'Ulanmagan'}</b> · HEMIS: <b>student.kstu.uz</b></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="section-head"><h3>Xatolik va shubhali urinishlar jurnali (${errLogs.rows.length})</h3></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Vaqt</th><th>Hodisa</th><th>Ob’ekt</th><th>IP</th><th>Tafsilot</th></tr></thead>
+          <tbody>${errLogs.rows.map((e) => `<tr>
+            <td>${esc(fmtDate(e.created_at, true))}</td>
+            <td><span class="badge badge-err">${esc(e.action)}</span></td>
+            <td>${esc(e.entity_type || '—')}</td>
+            <td><code>${esc(e.ip_address || '—')}</code></td>
+            <td><small>${esc(JSON.stringify(e.details || {}))}</small></td>
+          </tr>`).join('') || '<tr><td colspan="5">Xatoliklar qayd etilmagan.</td></tr>'}</tbody>
+        </table></div>
+      </div>`;
     reply.type('text/html; charset=utf-8');
     return renderAppShell({ user, activeKey: 'monitoring', title: 'Texnik nazorat va xatolar', bodyHtml });
   });
@@ -2169,7 +2263,8 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
     const user = await requireAuth(req, reply);
     if (!user) return;
     if (!user.permissions.has('tasks.view') && !user.permissions.has('tasks.assign')) return reply.code(403).send('Ruxsat yo‘q');
-    const qObj = (req.query || {}) as { ok?: string; err?: string };
+    const qObj = (req.query || {}) as { ok?: string; err?: string; filter?: string };
+    const filter = String(qObj.filter || 'all').toLowerCase();
 
     const [tasks, staffList] = await Promise.all([
       query<{ id: number; title: string; description: string; target_role: string; priority: string; status: string; due_date: Date | null; completion_note: string; assigner_name: string; assignee_name: string | null }>(
@@ -2187,17 +2282,27 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
         : Promise.resolve({ rows: [] })
     ]);
 
+    const activeTasksCnt = tasks.rows.filter((t) => t.status !== 'done').length;
+    const doneTasksCnt = tasks.rows.filter((t) => t.status === 'done').length;
+    const urgentTasksCnt = tasks.rows.filter((t) => t.priority === 'urgent' || t.priority === 'high').length;
+    const filteredTasks = tasks.rows.filter((t) => {
+      if (filter === 'active') return t.status !== 'done';
+      if (filter === 'done') return t.status === 'done';
+      if (filter === 'urgent') return t.priority === 'urgent' || t.priority === 'high';
+      return true;
+    });
+
     const assignForm = user.permissions.has('tasks.assign')
       ? `<div class="card">
-          <h3>Yangi xizmat topshirig‘i berish</h3>
+          <div class="section-head"><div><h3>Yangi xizmat topshirig‘i berish</h3><p class="section-sub">Xodim yoki bo‘lim roliga topshiriq va ijro muddatini biriktiring</p></div></div>
           <form method="post" action="${bp}/tasks/create-form" class="grid grid-3">
             <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
-            <div><label>Sarlavha</label><input type="text" name="title" required></div>
-            <div><label>Kimga (xodim)</label><select name="assignedTo"><option value="">— Rol bo‘yicha —</option>${staffList.rows.map((u) => `<option value="${u.id}">${esc(u.full_name)} (${esc(u.primary_role)})</option>`).join('')}</select></div>
-            <div><label>Yoki Rol</label><select name="targetRole"><option value="">— Tanlang —</option>${ALL_ROLES.filter((r) => r.code !== 'talaba').map((r) => `<option value="${esc(r.code)}">${esc(r.label)}</option>`).join('')}</select></div>
-            <div><label>Muhimlik</label><select name="priority"><option value="normal">Oddiy</option><option value="high">Yuqori</option><option value="urgent">Shoshilinch</option></select></div>
-            <div><label>Muddat</label><input type="date" name="dueDate"></div>
-            <div style="grid-column:1/-1"><label>Tavsif</label><textarea name="description" rows="2"></textarea></div>
+            <div class="field"><label>Sarlavha</label><input type="text" name="title" required placeholder="Masalan: Jadvalni tasdiqlash"></div>
+            <div class="field"><label>Kimga (xodim)</label><select name="assignedTo"><option value="">— Rol bo‘yicha —</option>${staffList.rows.map((u) => `<option value="${u.id}">${esc(u.full_name)} (${esc(roleLabel(u.primary_role))})</option>`).join('')}</select></div>
+            <div class="field"><label>Yoki Rol</label><select name="targetRole"><option value="">— Tanlang —</option>${ALL_ROLES.filter((r) => r.code !== 'talaba').map((r) => `<option value="${esc(r.code)}">${esc(r.label)}</option>`).join('')}</select></div>
+            <div class="field"><label>Muhimlik</label><select name="priority"><option value="normal">Oddiy</option><option value="high">Yuqori</option><option value="urgent">Shoshilinch</option></select></div>
+            <div class="field"><label>Muddat</label><input type="date" name="dueDate"></div>
+            <div class="field" style="grid-column:1/-1"><label>Tavsif</label><textarea name="description" rows="2" placeholder="Topshiriq mazmuni..."></textarea></div>
             <div><button type="submit" class="btn btn-primary">Topshiriq berish</button></div>
           </form>
         </div>`
@@ -2205,11 +2310,23 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
 
     const priLabel = (p: string) => p === 'urgent' ? 'Shoshilinch' : p === 'high' ? 'Yuqori' : p === 'low' ? 'Past' : 'Oddiy';
     const taskStatusLabel = (s: string) => s === 'done' ? 'Bajarildi' : s === 'in_progress' ? 'Jarayonda' : 'Yangi';
-    const bodyHtml = `${assignForm}
+    const bodyHtml = `
+      <div class="grid grid-3" style="margin-bottom:14px">
+        <div class="kpi blue"><div class="kpi-val">${tasks.rows.length}</div><div class="kpi-lbl">Jami xizmat topshiriqlari</div></div>
+        <div class="kpi warn"><div class="kpi-val">${activeTasksCnt} (${urgentTasksCnt} muhim)</div><div class="kpi-lbl">Jarayondagi / Kutilayotgan</div></div>
+        <div class="kpi ok"><div class="kpi-val">${doneTasksCnt}</div><div class="kpi-lbl">Bajarilgan topshiriqlar</div></div>
+      </div>
+      ${assignForm}
+      <div class="filter-pills">
+        <a class="pill ${filter === 'all' ? 'is-active' : ''}" href="${bp}/tasks?filter=all">Barchasi (${tasks.rows.length})</a>
+        <a class="pill ${filter === 'active' ? 'is-active' : ''}" href="${bp}/tasks?filter=active">Faol (${activeTasksCnt})</a>
+        <a class="pill ${filter === 'done' ? 'is-active' : ''}" href="${bp}/tasks?filter=done">Bajarilgan (${doneTasksCnt})</a>
+        <a class="pill ${filter === 'urgent' ? 'is-active' : ''}" href="${bp}/tasks?filter=urgent">Muhim / Shoshilinch (${urgentTasksCnt})</a>
+      </div>
       <div class="card">
-        <div class="section-head"><div><h2>Xizmat topshiriqlari (${tasks.rows.length})</h2><p class="section-sub">Rektorat, dekanat va bo‘limlar o‘rtasidagi ijro nazorati</p></div></div>
-        ${tasks.rows.length
-          ? `<div class="item-grid">${tasks.rows.map((t) => `<div class="item-card ${t.status === 'done' ? 'accent-ok' : t.priority === 'urgent' ? 'accent-err' : t.priority === 'high' ? 'accent-warn' : 'accent-blue'}">
+        <div class="section-head"><div><h2>Xizmat topshiriqlari (${filteredTasks.length})</h2><p class="section-sub">Rektorat, dekanat va bo‘limlar o‘rtasidagi ijro nazorati</p></div></div>
+        ${filteredTasks.length
+          ? `<div class="item-grid">${filteredTasks.map((t) => `<div class="item-card ${t.status === 'done' ? 'accent-ok' : t.priority === 'urgent' ? 'accent-err' : t.priority === 'high' ? 'accent-warn' : 'accent-blue'}">
               <div class="item-top">
                 <span class="badge ${t.priority === 'urgent' ? 'badge-err' : t.priority === 'high' ? 'badge-warn' : 'badge-blue'}">${esc(priLabel(t.priority))}</span>
                 <span class="badge ${t.status === 'done' ? 'badge-ok' : 'badge-warn'}">${esc(taskStatusLabel(t.status))}</span>
@@ -2226,7 +2343,7 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
                 </div>
               </form>` : (t.completion_note ? `<div class="item-foot"><small>Ijro izohi: ${esc(t.completion_note)}</small></div>` : '')}
             </div>`).join('')}</div>`
-          : '<p style="color:var(--muted);margin:0">Hozircha topshiriqlar yo‘q.</p>'}
+          : '<p style="color:var(--muted);margin:0">Ushbu bo‘limda hozircha topshiriqlar yo‘q.</p>'}
       </div>`;
     reply.type('text/html; charset=utf-8');
     return renderAppShell({ user, activeKey: 'tasks', title: 'Xizmat topshiriqlari', bodyHtml, flash: { ok: qObj.ok, err: qObj.err } });
@@ -2282,102 +2399,112 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
       query<{ id: number; login: string; full_name: string; primary_role: string; auth_source: string }>('SELECT id, login, full_name, primary_role, auth_source FROM users ORDER BY id DESC LIMIT 50')
     ]);
 
-    const bodyHtml = `<div class="grid grid-2">
-      <div class="card">
-        <h3>HEMIS ommaviy tuzilmani sinxronlash</h3>
-        <p>student.kstu.uz public API orqali fakultetlar va yo‘nalishlarni PostgreSQL bazasiga tortish (parol/token shart emas).</p>
-        <form method="post" action="${bp}/manage/sync-hemis-form">
-          <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
-          <button type="submit" class="btn btn-teal">HEMIS fakultetlarini sinxronlash</button>
-        </form>
-      </div>
-      <div class="card">
-        <h3>Excel orqali talabalar importi (.xlsx)</h3>
-        <p>Ustunlar: 1-Talaba ID, 2-F.I.Sh., 3-Fakultet, 4-Guruh, 5-Kurs, 6-Ta’lim shakli.</p>
-        <form method="post" action="${bp}/api/students/import-excel" enctype="multipart/form-data">
-          <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
-          <input type="file" name="file" accept=".xlsx" required style="margin-bottom:8px">
-          <button type="submit" class="btn btn-primary">Import qilish</button>
-        </form>
-      </div>
-    </div>
-
-    <div class="grid grid-3">
-      <div class="card">
-        <h3>Fakultet qo‘shish</h3>
-        <form method="post" action="${bp}/manage/faculty-form">
-          <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
-          <div class="field"><label>Nomi</label><input type="text" name="name" required></div>
-          <button type="submit" class="btn btn-primary btn-sm">Qo‘shish</button>
-        </form>
-      </div>
-      <div class="card">
-        <h3>Guruh qo‘shish</h3>
-        <form method="post" action="${bp}/manage/group-form">
-          <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
-          <div class="field"><label>Guruh nomi</label><input type="text" name="name" required placeholder="SI-101-26"></div>
-          <div class="field"><label>Fakultet</label><select name="facultyId"><option value="">—</option>${faculties.rows.map((f) => `<option value="${f.id}">${esc(f.name)}</option>`).join('')}</select></div>
-          <div class="field"><label>Ta’lim shakli</label><select name="educationForm"><option value="kunduzgi">Kunduzgi</option><option value="masofaviy">Masofaviy</option><option value="sirtqi">Sirtqi</option><option value="kechki">Kechki</option></select></div>
-          <button type="submit" class="btn btn-primary btn-sm">Qo‘shish</button>
-        </form>
-      </div>
-      <div class="card">
-        <h3>Fan qo‘shish</h3>
-        <form method="post" action="${bp}/manage/subject-form">
-          <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
-          <div class="field"><label>Fan nomi</label><input type="text" name="name" required></div>
-          <div class="field"><label>Kod</label><input type="text" name="code" placeholder="CS-101"></div>
-          <button type="submit" class="btn btn-primary btn-sm">Qo‘shish</button>
-        </form>
-      </div>
-    </div>
-
-    <div class="grid grid-2">
-      <div class="card">
-        <h3>Foydalanuvchi / Xodim / O‘qituvchi yaratish</h3>
-        <form method="post" action="${bp}/manage/user-form" class="grid grid-2">
-          <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
-          <div><label>Login</label><input type="text" name="login" required></div>
-          <div><label>Parol (kamida 8 belgi)</label><input type="password" name="password" required minlength="8"></div>
-          <div><label>F.I.Sh.</label><input type="text" name="fullName" required></div>
-          <div><label>Rol</label><select name="role">
-            <option value="oqituvchi">O‘qituvchi</option>
-            <option value="talaba">Talaba</option>
-            <option value="dekan">Dekan</option>
-            <option value="kafedra_mudiri">Kafedra mudiri</option>
-            <option value="tyutor">Tyutor</option>
-            <option value="texnik_xodim">Texnik xodim</option>
-            <option value="prorektor">Prorektor</option>
-            <option value="rektor">Rektor</option>
-            <option value="admin">Admin</option>
-          </select></div>
-          <div><label>Guruh (talaba bo‘lsa)</label><select name="groupId"><option value="">—</option>${groups.rows.map((g) => `<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select></div>
-          <div style="display:flex;align-items:flex-end"><button type="submit" class="btn btn-teal btn-block">Yaratish</button></div>
-        </form>
+    const bodyHtml = `
+      <div class="grid grid-4" style="margin-bottom:14px">
+        <div class="kpi blue"><div class="kpi-val">${faculties.rows.length}</div><div class="kpi-lbl">Faol fakultetlar</div></div>
+        <div class="kpi teal"><div class="kpi-val">${groups.rows.length}</div><div class="kpi-lbl">Akademik guruhlar</div></div>
+        <div class="kpi ok"><div class="kpi-val">${subjects.rows.length}</div><div class="kpi-lbl">O‘quv fanlari</div></div>
+        <div class="kpi violet"><div class="kpi-val">${teachers.rows.length} · ${usersList.rows.length}</div><div class="kpi-lbl">O‘qituvchilar · Oxirgi foydalanuvchilar</div></div>
       </div>
 
-      <div class="card">
-        <h3>Dars jadvaliga dars qo‘shish (to‘qnashuv nazorati bilan)</h3>
-        <form method="post" action="${bp}/manage/schedule-form" class="grid grid-2">
-          <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
-          <div><label>Fan</label><select name="subjectId" required>${subjects.rows.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select></div>
-          <div><label>Guruh</label><select name="groupId" required>${groups.rows.map((g) => `<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select></div>
-          <div><label>O‘qituvchi</label><select name="teacherId" required>${teachers.rows.map((t) => `<option value="${t.id}">${esc(t.full_name)}</option>`).join('')}</select></div>
-          <div><label>Hafta kuni</label><select name="weekday"><option value="1">Dushanba</option><option value="2">Seshanba</option><option value="3">Chorshanba</option><option value="4">Payshanba</option><option value="5">Juma</option><option value="6">Shanba</option></select></div>
-          <div><label>Boshlanish</label><input type="time" name="startTime" value="08:30" required></div>
-          <div><label>Tugash</label><input type="time" name="endTime" value="09:50" required></div>
-          <div style="grid-column:1/-1"><button type="submit" class="btn btn-primary">Jadvalga qo‘shish</button></div>
-        </form>
+      <div class="grid grid-2">
+        <div class="item-card accent-teal">
+          <div class="section-head"><h3>HEMIS ommaviy tuzilmani sinxronlash</h3><span class="badge badge-teal">student.kstu.uz</span></div>
+          <p style="margin:0 0 10px;color:var(--muted);font-size:13px">Public API orqali fakultetlar va yo‘nalishlarni PostgreSQL bazasiga tortish (parol/token shart emas).</p>
+          <form method="post" action="${bp}/manage/sync-hemis-form">
+            <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
+            <button type="submit" class="btn btn-teal">HEMIS fakultetlarini sinxronlash</button>
+          </form>
+        </div>
+        <div class="item-card accent-blue">
+          <div class="section-head"><h3>Excel orqali talabalar importi (.xlsx)</h3><span class="badge badge-blue">Bulk import</span></div>
+          <p style="margin:0 0 10px;color:var(--muted);font-size:13px">Ustunlar: 1-Talaba ID, 2-F.I.Sh., 3-Fakultet, 4-Guruh, 5-Kurs, 6-Ta’lim shakli.</p>
+          <form method="post" action="${bp}/api/students/import-excel" enctype="multipart/form-data">
+            <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
+            <div class="field"><input type="file" name="file" accept=".xlsx" required></div>
+            <button type="submit" class="btn btn-primary">Import qilish</button>
+          </form>
+        </div>
       </div>
-    </div>
 
-    <div class="card">
-      <h3>Oxirgi foydalanuvchilar (${usersList.rows.length})</h3>
-      <div class="table-wrap"><table>
-        <thead><tr><th>Login</th><th>F.I.Sh.</th><th>Rol</th><th>Manba</th></tr></thead>
-        <tbody>${usersList.rows.map((u) => `<tr><td><code>${esc(u.login)}</code></td><td>${esc(u.full_name)}</td><td><span class="badge">${esc(u.primary_role)}</span></td><td>${esc(u.auth_source)}</td></tr>`).join('')}</tbody>
-      </table></div>
-    </div>`;
+      <div class="grid grid-3" style="margin-top:14px">
+        <div class="card">
+          <div class="section-head"><h3>Fakultet qo‘shish</h3></div>
+          <form method="post" action="${bp}/manage/faculty-form">
+            <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
+            <div class="field"><label>Nomi</label><input type="text" name="name" required></div>
+            <button type="submit" class="btn btn-primary btn-sm">Qo‘shish</button>
+          </form>
+        </div>
+        <div class="card">
+          <div class="section-head"><h3>Guruh qo‘shish</h3></div>
+          <form method="post" action="${bp}/manage/group-form">
+            <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
+            <div class="field"><label>Guruh nomi</label><input type="text" name="name" required placeholder="SI-101-26"></div>
+            <div class="field"><label>Fakultet</label><select name="facultyId"><option value="">—</option>${faculties.rows.map((f) => `<option value="${f.id}">${esc(f.name)}</option>`).join('')}</select></div>
+            <div class="field"><label>Ta’lim shakli</label><select name="educationForm"><option value="kunduzgi">Kunduzgi</option><option value="masofaviy">Masofaviy</option><option value="sirtqi">Sirtqi</option><option value="kechki">Kechki</option></select></div>
+            <button type="submit" class="btn btn-primary btn-sm">Qo‘shish</button>
+          </form>
+        </div>
+        <div class="card">
+          <div class="section-head"><h3>Fan qo‘shish</h3></div>
+          <form method="post" action="${bp}/manage/subject-form">
+            <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
+            <div class="field"><label>Fan nomi</label><input type="text" name="name" required></div>
+            <div class="field"><label>Kod</label><input type="text" name="code" placeholder="CS-101"></div>
+            <button type="submit" class="btn btn-primary btn-sm">Qo‘shish</button>
+          </form>
+        </div>
+      </div>
+
+      <div class="grid grid-2">
+        <div class="card">
+          <div class="section-head"><h3>Foydalanuvchi / Xodim / O‘qituvchi yaratish</h3></div>
+          <form method="post" action="${bp}/manage/user-form" class="grid grid-2">
+            <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
+            <div class="field"><label>Login</label><input type="text" name="login" required></div>
+            <div class="field"><label>Parol (kamida 8 belgi)</label><input type="password" name="password" required minlength="8"></div>
+            <div class="field"><label>F.I.Sh.</label><input type="text" name="fullName" required></div>
+            <div class="field"><label>Rol</label><select name="role">
+              <option value="oqituvchi">O‘qituvchi</option>
+              <option value="talaba">Talaba</option>
+              <option value="dekan">Dekan</option>
+              <option value="dekan_orinbosari">Dekan o‘rinbosari</option>
+              <option value="kafedra_mudiri">Kafedra mudiri</option>
+              <option value="kutubxonachi">Kutubxonachi</option>
+              <option value="tyutor">Tyutor</option>
+              <option value="texnik_xodim">Texnik xodim</option>
+              <option value="prorektor">Prorektor</option>
+              <option value="rektor">Rektor</option>
+              <option value="admin">Admin</option>
+            </select></div>
+            <div class="field"><label>Guruh (talaba bo‘lsa)</label><select name="groupId"><option value="">—</option>${groups.rows.map((g) => `<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select></div>
+            <div style="display:flex;align-items:flex-end;padding-bottom:12px"><button type="submit" class="btn btn-teal btn-block">Yaratish</button></div>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="section-head"><h3>Dars jadvaliga dars qo‘shish (to‘qnashuv nazorati bilan)</h3></div>
+          <form method="post" action="${bp}/manage/schedule-form" class="grid grid-2">
+            <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
+            <div class="field"><label>Fan</label><select name="subjectId" required>${subjects.rows.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select></div>
+            <div class="field"><label>Guruh</label><select name="groupId" required>${groups.rows.map((g) => `<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select></div>
+            <div class="field"><label>O‘qituvchi</label><select name="teacherId" required>${teachers.rows.map((t) => `<option value="${t.id}">${esc(t.full_name)}</option>`).join('')}</select></div>
+            <div class="field"><label>Hafta kuni</label><select name="weekday"><option value="1">Dushanba</option><option value="2">Seshanba</option><option value="3">Chorshanba</option><option value="4">Payshanba</option><option value="5">Juma</option><option value="6">Shanba</option></select></div>
+            <div class="field"><label>Boshlanish</label><input type="time" name="startTime" value="08:30" required></div>
+            <div class="field"><label>Tugash</label><input type="time" name="endTime" value="09:50" required></div>
+            <div style="grid-column:1/-1"><button type="submit" class="btn btn-primary">Jadvalga qo‘shish</button></div>
+          </form>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="section-head"><h3>Oxirgi foydalanuvchilar (${usersList.rows.length})</h3></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Login</th><th>F.I.Sh.</th><th>Rol</th><th>Manba</th></tr></thead>
+          <tbody>${usersList.rows.map((u) => `<tr><td><code>${esc(u.login)}</code></td><td><b>${esc(u.full_name)}</b></td><td><span class="badge badge-teal">${esc(roleLabel(u.primary_role))}</span></td><td><span class="badge">${u.auth_source === 'hemis' ? 'HEMIS' : 'Mahalliy'}</span></td></tr>`).join('')}</tbody>
+        </table></div>
+      </div>`;
     reply.type('text/html; charset=utf-8');
     return renderAppShell({ user, activeKey: 'manage', title: 'Tuzilma va import', bodyHtml, flash: { ok: qObj.ok, err: qObj.err } });
   });

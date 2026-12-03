@@ -41,6 +41,9 @@ export function detectDeviceProfile(req: FastifyRequest): 'lite' | 'standard' {
   const qMode = String((req.query as Record<string, unknown>)?.mode || '').toLowerCase();
   if (qMode === 'lite' || qMode === 'standard') return qMode;
 
+  const bMode = String((req.body as Record<string, unknown> | undefined)?.mode || '').toLowerCase();
+  if (bMode === 'lite' || bMode === 'standard') return bMode;
+
   const cookieProfile = req.cookies?.[PROFILE_COOKIE];
   if (cookieProfile === 'lite' || cookieProfile === 'standard') return cookieProfile;
 
@@ -171,6 +174,19 @@ export async function loadAuthUser(req: FastifyRequest): Promise<AuthUser | null
   const effectiveRole = canSwitch ? requestedViewRole : row.primary_role;
   const permissions = canSwitch ? await getRolePermissions(effectiveRole) : realPermissions;
 
+  const qMode = String((req.query as Record<string, unknown>)?.mode || '').toLowerCase();
+  const cookieProfile = req.cookies?.[PROFILE_COOKIE];
+  const requestedProfile: 'lite' | 'standard' | null =
+    qMode === 'lite' || qMode === 'standard'
+      ? qMode
+      : cookieProfile === 'lite' || cookieProfile === 'standard'
+      ? cookieProfile
+      : null;
+  const effectiveDeviceProfile: 'lite' | 'standard' = requestedProfile ?? row.device_profile;
+  if (requestedProfile && requestedProfile !== row.device_profile) {
+    query(`UPDATE user_sessions SET device_profile = $1 WHERE id = $2`, [requestedProfile, row.session_id]).catch(() => {});
+  }
+
   return {
     id: row.user_id,
     login: row.login,
@@ -184,7 +200,7 @@ export async function loadAuthUser(req: FastifyRequest): Promise<AuthUser | null
     sessionId: row.session_id,
     csrfSecret: row.csrf_secret,
     csrfToken,
-    deviceProfile: row.device_profile,
+    deviceProfile: effectiveDeviceProfile,
     studentId: row.student_id,
     teacherId: row.teacher_id,
     groupId: row.group_id,
