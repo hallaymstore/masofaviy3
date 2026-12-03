@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { detectDeviceProfile } from '../auth/session.js';
-import { mapHemisEduForm, mapHemisProfile } from '../hemis/hemis-client.js';
+import { extractHemisList, mapHemisEduForm, mapHemisProfile, parseHemisTimestamp } from '../hemis/hemis-client.js';
 import {
   decryptMfaSecret,
   encryptMfaSecret,
@@ -102,4 +102,16 @@ test('GPA scale conversion functions map Uzbek 5.0 and 4.0 thresholds accurately
   assert.equal(percentToGpa4(56), 2.0);
   assert.equal(percentToGpa4(30), 1.0);
   assert.equal(percentToGpa4(0), 0);
+});
+
+test('HEMIS list extractor and timestamp parser handle wrapped items and unix seconds', () => {
+  assert.equal(extractHemisList({ data: [{ id: 1 }] }).length, 1);
+  assert.equal(extractHemisList({ data: { items: [{ id: 2 }, { id: 3 }] } }).length, 2);
+  assert.equal(extractHemisList(null).length, 0);
+
+  const dtSec = parseHemisTimestamp(1733220000);
+  assert.ok(dtSec instanceof Date && dtSec.getUTCFullYear() === 2024);
+  const dtIso = parseHemisTimestamp('2026-11-20T09:00:00Z');
+  assert.ok(dtIso instanceof Date && dtIso.toISOString().startsWith('2026-11-20'));
+  assert.equal(parseHemisTimestamp(''), null);
 });

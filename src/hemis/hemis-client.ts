@@ -474,25 +474,56 @@ export async function upsertHemisStudent(
   return result;
 }
 
+export function extractHemisList(payload: unknown): Array<Record<string, unknown>> {
+  if (!payload) return [];
+  if (Array.isArray(payload)) return payload as Array<Record<string, unknown>>;
+  if (typeof payload === 'object') {
+    const obj = payload as Record<string, unknown>;
+    if ('data' in obj && obj.data && obj.data !== payload) {
+      const inner = extractHemisList(obj.data);
+      if (inner.length) return inner;
+    }
+    for (const k of ['items', 'list', 'rows', 'results']) {
+      if (Array.isArray(obj[k])) return obj[k] as Array<Record<string, unknown>>;
+    }
+  }
+  return [];
+}
+
+export function parseHemisTimestamp(raw: unknown): Date | null {
+  if (raw === null || raw === undefined || raw === '') return null;
+  if (typeof raw === 'number' || (typeof raw === 'string' && /^\d+(\.\d+)?$/.test(raw.trim()))) {
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n <= 0) return null;
+    const ms = n > 1e12 ? n : n * 1000;
+    const d = new Date(ms);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  const d = new Date(String(raw));
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
 export async function syncHemisStudentEducationData(
   token: string,
   userId: number,
   studentId: number,
   groupId: number | null
 ): Promise<{ subjectsSynced: number; schedulesSynced: number; attendanceSynced: number; gradesSynced: number; tasksSynced: number }> {
-  const [schedRes, subjRes, attRes, perfRes, taskRes] = await Promise.all([
-    fetchHemisJson<unknown[]>('/education/schedule', { token }).catch(() => null),
-    fetchHemisJson<unknown[]>('/education/subject-list', { token }).catch(() => null),
-    fetchHemisJson<unknown[]>('/education/attendance', { token }).catch(() => null),
-    fetchHemisJson<unknown[]>('/education/performance', { token }).catch(() => null),
-    fetchHemisJson<unknown[]>('/education/task-list', { token }).catch(() => null)
+  const [schedRes, subjRes, attRes, perfRes, taskRes, taskAltRes] = await Promise.all([
+    fetchHemisJson<unknown>('/education/schedule', { token }).catch(() => null),
+    fetchHemisJson<unknown>('/education/subject-list', { token }).catch(() => null),
+    fetchHemisJson<unknown>('/education/attendance', { token }).catch(() => null),
+    fetchHemisJson<unknown>('/education/performance', { token }).catch(() => null),
+    fetchHemisJson<unknown>('/education/task-list', { token }).catch(() => null),
+    fetchHemisJson<unknown>('/education/tasks', { token }).catch(() => null)
   ]);
 
-  const schedList = Array.isArray(schedRes?.data) ? (schedRes.data as Array<Record<string, unknown>>) : [];
-  const subjList = Array.isArray(subjRes?.data) ? (subjRes.data as Array<Record<string, unknown>>) : [];
-  const attList = Array.isArray(attRes?.data) ? (attRes.data as Array<Record<string, unknown>>) : [];
-  const perfList = Array.isArray(perfRes?.data) ? (perfRes.data as Array<Record<string, unknown>>) : [];
-  const taskList = Array.isArray(taskRes?.data) ? (taskRes.data as Array<Record<string, unknown>>) : [];
+  const schedList = extractHemisList(schedRes);
+  const subjList = extractHemisList(subjRes);
+  const attList = extractHemisList(attRes);
+  const perfList = extractHemisList(perfRes);
+  const taskPrimary = extractHemisList(taskRes);
+  const taskList = taskPrimary.length ? taskPrimary : extractHemisList(taskAltRes);
 
   let subjectsSynced = 0;
   let schedulesSynced = 0;
@@ -636,6 +667,13 @@ export async function syncHemisStudentEducationData(
       attendanceSynced++;
     }
 
+    // Detect whether HEMIS /education/performance grades without max_ball use 5-point scale
+    const parsedPerfScores = perfList.map((p) => {
+      const ov = (p.overallScore && typeof p.overallScore === 'object' ? p.overallScore : {}) as { grade?: number };
+      return Number(typeof p.grade === 'object' ? (p.grade as { grade?: number })?.grade : (p.grade ?? ov.grade ?? p.score ?? p.ball ?? 0));
+    }).filter((n) => Number.isFinite(n) && n > 0);
+    const likelyFiveScale = parsedPerfScores.length > 0 && parsedPerfScores.every((s) => s <= 5);
+
     // Sync HEMIS /education/performance into grades
     for (const p of perfList.slice(0, 300)) {
       const subj = (p.subject || {}) as { id?: string | number; name?: string };
@@ -654,20 +692,53 @@ export async function syncHemisStudentEducationData(
         subjectByName.set(subjName.toLowerCase(), subjectId);
       }
 
-      const overall = (p.overallScore || p.grade || {}) as { grade?: number; max_ball?: number; percent?: number };
-      const rawScore = Number(p.grade ?? overall.grade ?? p.score ?? p.ball ?? 0);
-      const maxScore = Math.max(1, Number(p.max_ball ?? overall.max_ball ?? 100));
+      const overall = (p.overallScore && typeof p.overallScore === 'object' ? p.overallScore : {}) as { grade?: number; max_ball?: number; percent?: number };
+      const gradeObj = (p.grade && typeof p.grade === 'object' ? p.grade : {}) as { grade?: number; max_ball?: number; name?: string };
+      const rawScore = Number(
+        typeof p.grade === 'number' || typeof p.grade === 'string'
+          ? p.grade
+          : (gradeObj.grade ?? overall.grade ?? p.score ?? p.ball ?? 0)
+      );
       if (!Number.isFinite(rawScore)) continue;
 
-      const exTypeRaw = String((p.examType as { name?: string })?.name || p.exam_type || '').toLowerCase();
+      const explicitMax = Number(p.max_ball ?? overall.max_ball ?? gradeObj.max_ball ?? 0);
+      const maxScore = explicitMax > 0
+        ? explicitMax
+        : (likelyFiveScale || (rawScore > 0 && rawScore <= 5) ? 5 : 100);
+
+      const exTypeRaw = String((p.examType as { name?: string })?.name || (p.trainingType as { name?: string })?.name || p.exam_type || '').toLowerCase();
       const controlType = exTypeRaw.includes('yakun') ? 'final' : exTypeRaw.includes('oraliq') ? 'midterm' : exTypeRaw.includes('umum') ? 'total' : 'current';
+      const gradedAt =
+        parseHemisTimestamp(p.lesson_date) ||
+        parseHemisTimestamp(p.exam_date) ||
+        parseHemisTimestamp(p.examDate) ||
+        parseHemisTimestamp(p.grade_date) ||
+        parseHemisTimestamp(p.date) ||
+        parseHemisTimestamp(p.updated_at) ||
+        parseHemisTimestamp(p.created_at) ||
+        parseHemisTimestamp((p.lesson as { lesson_date?: unknown })?.lesson_date);
+      const semObj = (p.semester || {}) as { name?: string; code?: string };
+      const semesterName = String(semObj.name || semObj.code || p.semester_name || '').trim().slice(0, 60);
+      const empObj = (p.employee || {}) as { name?: string };
+      const teacherName = String(empObj.name || p.teacher_name || '').trim().slice(0, 120);
+      const lessonTopic = String((p.trainingType as { name?: string })?.name || p.topic || p.theme || p.comment || '').trim().slice(0, 200);
       const extGradeId = `hemis-perf-${studentId}-${subjectId}-${controlType}-${p.id || ''}`;
 
       await client.query(
-        `INSERT INTO grades (subject_id, student_id, control_type, source_type, external_id, score, max_score, comment)
-         VALUES ($1, $2, $3, 'hemis_sync', $4, $5, $6, 'HEMIS baho sinxronizatsiyasi')
-         ON CONFLICT (external_id) DO UPDATE SET score = EXCLUDED.score, max_score = EXCLUDED.max_score, updated_at = NOW()`,
-        [subjectId, studentId, controlType, extGradeId, rawScore, maxScore]
+        `INSERT INTO grades (
+           subject_id, student_id, control_type, source_type, external_id,
+           score, max_score, comment, graded_at, semester_name, teacher_name, lesson_topic
+         )
+         VALUES ($1, $2, $3, 'hemis_sync', $4, $5, $6, 'HEMIS baho sinxronizatsiyasi', $7, $8, $9, $10)
+         ON CONFLICT (external_id) DO UPDATE SET
+           score = EXCLUDED.score,
+           max_score = EXCLUDED.max_score,
+           graded_at = COALESCE(EXCLUDED.graded_at, grades.graded_at),
+           semester_name = CASE WHEN EXCLUDED.semester_name <> '' THEN EXCLUDED.semester_name ELSE grades.semester_name END,
+           teacher_name = CASE WHEN EXCLUDED.teacher_name <> '' THEN EXCLUDED.teacher_name ELSE grades.teacher_name END,
+           lesson_topic = CASE WHEN EXCLUDED.lesson_topic <> '' THEN EXCLUDED.lesson_topic ELSE grades.lesson_topic END,
+           updated_at = NOW()`,
+        [subjectId, studentId, controlType, extGradeId, rawScore, maxScore, gradedAt, semesterName, teacherName, lessonTopic]
       );
       gradesSynced++;
     }
@@ -694,8 +765,8 @@ export async function syncHemisStudentEducationData(
 
       const teacherUserId = teacherBySubjectId.get(subjectId) ?? userId;
       const extTaskId = `hemis-task-${t.id || title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32)}`;
-      const deadline = t.deadline ? new Date(Number(t.deadline) * 1000) : null;
-      const dueAt = deadline && !Number.isNaN(deadline.getTime()) ? deadline.toISOString() : null;
+      const deadline = parseHemisTimestamp(t.deadline || t.due_date);
+      const dueAt = deadline ? deadline.toISOString() : null;
       const maxBall = Math.max(1, Number(t.max_ball || 100));
 
       await client.query(

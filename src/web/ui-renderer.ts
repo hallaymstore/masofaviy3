@@ -388,23 +388,30 @@ button,.btn{background:#0b4fd8;color:#fff;border-color:#0b4fd8;cursor:pointer;te
 </html>`;
 }
 
-export function renderSvgBarChart(title: string, rows: Array<{ label: string; value: number; suffix?: string }>): string {
+const CHART_COLORS = ['#0d9488', '#0b4fd8', '#059669', '#d97706', '#6d28d9', '#e11d48'];
+
+export function renderSvgBarChart(
+  title: string,
+  rows: Array<{ label: string; value: number; suffix?: string; color?: string }>
+): string {
   if (!rows.length) {
     return `<div class="card"><h3>${esc(title)}</h3><p style="color:var(--muted)">Hozircha ma’lumot yo‘q.</p></div>`;
   }
   const maxVal = Math.max(1, ...rows.map((r) => r.value));
-  const rowH = 28;
-  const h = rows.length * rowH + 16;
+  const rowH = 30;
+  const h = rows.length * rowH + 18;
   const bars = rows
     .map((r, i) => {
-      const y = i * rowH + 8;
-      const w = Math.max(4, Math.round((r.value / maxVal) * 260));
+      const y = i * rowH + 10;
+      const w = Math.max(6, Math.round((r.value / maxVal) * 255));
+      const fill = r.color || CHART_COLORS[i % CHART_COLORS.length];
       return `<g transform="translate(0,${y})">
         <text x="0" y="15" font-size="12" fill="currentColor">${esc(r.label.slice(0, 26))}</text>
-        <rect x="190" y="3" width="${w}" height="16" rx="3" fill="#0d9488"/>
+        <rect x="190" y="3" width="255" height="16" rx="4" fill="currentColor" opacity="0.06"/>
+        <rect x="190" y="3" width="${w}" height="16" rx="4" fill="${fill}"/>
         <text x="${196 + w}" y="15" font-size="12" font-weight="700" fill="currentColor">${esc(r.value)}${esc(r.suffix || '')}</text>
       </g>`;
     })
     .join('');
-  return `<div class="card"><h3>${esc(title)}</h3><svg viewBox="0 0 520 ${h}" width="100%" height="${h}" role="img" aria-label="${esc(title)}">${bars}</svg></div>`;
+  return `<div class="card"><div class="section-head"><h3>${esc(title)}</h3></div><svg viewBox="0 0 530 ${h}" width="100%" height="${h}" role="img" aria-label="${esc(title)}">${bars}</svg></div>`;
 }

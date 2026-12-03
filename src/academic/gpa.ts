@@ -72,8 +72,8 @@ export async function computeStudentGpaSummary(studentId: number): Promise<Stude
          COALESCE(ROUND(AVG(100.0 * score / NULLIF(max_score, 0)) FILTER (WHERE control_type='current'), 1), 0)::text AS cur_avg,
          COALESCE(ROUND(AVG(100.0 * score / NULLIF(max_score, 0)) FILTER (WHERE control_type='midterm'), 1), 0)::text AS mid_avg,
          COALESCE(ROUND(AVG(100.0 * score / NULLIF(max_score, 0)) FILTER (WHERE control_type='final'), 1), 0)::text AS fin_avg,
-         COUNT(*) FILTER (WHERE created_at >= CURRENT_DATE)::text AS today_cnt,
-         COALESCE(ROUND(AVG(100.0 * score / NULLIF(max_score, 0)) FILTER (WHERE created_at >= CURRENT_DATE), 1), 0)::text AS today_avg
+         COUNT(*) FILTER (WHERE COALESCE(graded_at, CASE WHEN source_type <> 'hemis_sync' THEN created_at END) >= CURRENT_DATE)::text AS today_cnt,
+         COALESCE(ROUND(AVG(100.0 * score / NULLIF(max_score, 0)) FILTER (WHERE COALESCE(graded_at, CASE WHEN source_type <> 'hemis_sync' THEN created_at END) >= CURRENT_DATE), 1), 0)::text AS today_avg
        FROM grades WHERE student_id = $1`,
       [studentId]
     )
