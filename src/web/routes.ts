@@ -7,7 +7,8 @@ import {
   PROFILE_COOKIE,
   requireAuth,
   revokeCurrentSession,
-  verifyCsrf
+  verifyCsrf,
+  VIEW_ROLE_COOKIE
 } from '../auth/session.js';
 import { config } from '../config.js';
 import { query, withTransaction } from '../db/pool.js';
@@ -27,6 +28,7 @@ import {
   verifyPassword,
   verifyTotpCode
 } from '../security/crypto.js';
+import { ALL_ROLES } from '../security/rbac.js';
 import { getStorageQuotaStatus, saveUploadedStream } from '../storage/file-store.js';
 import { esc, renderAppShell, renderLoginPage, renderSvgBarChart } from './ui-renderer.js';
 
@@ -124,47 +126,262 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
     const user = await requireAuth(req, reply);
     if (!user) return;
     if (!verifyCsrf(req, user)) return reply.code(403).send('CSRF xato');
+    reply.clearCookie(VIEW_ROLE_COOKIE, { path: '/' });
     await revokeCurrentSession(req, reply);
     return reply.redirect(`${bp}/login`);
   });
 
-  // ---- Dashboard ----
+  app.post('/auth/switch-view-role', async (req, reply) => {
+    const user = await requireAuth(req, reply);
+    if (!user) return;
+    if (!verifyCsrf(req, user)) return reply.code(403).send('CSRF xato');
+    if (user.actualRole !== 'superadmin' && user.actualRole !== 'admin') {
+      return reply.code(403).send('Rol ko‘rinishini almashtirish ruxsati yo‘q');
+    }
+    const b = (req.body || {}) as { viewRole?: string };
+    const target = String(b.viewRole || '').trim();
+    const valid = ALL_ROLES.some((r) => r.code === target);
+    if (!valid || target === user.actualRole) {
+      reply.clearCookie(VIEW_ROLE_COOKIE, { path: '/' });
+    } else {
+      const secure = config.isProd && config.publicBaseUrl.startsWith('https://');
+      reply.setCookie(VIEW_ROLE_COOKIE, target, { path: '/', httpOnly: true, secure, sameSite: 'lax', maxAge: 14400 });
+    }
+    await writeAuditLog({ actorUserId: user.id, action: 'ROLE_VIEW_SWITCH', details: { toRole: target } });
+    return reply.redirect(`${bp}/`);
+  });
+
+  // ---- Role-Specific Dashboards ----
   app.get('/', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
 
+    const role = user.primaryRole;
+
+    // 1. SUPERADMIN / ADMIN DASHBOARD
+    if (role === 'superadmin' || role === 'admin') {
+      const [a, sys, quota, hemis, empCnt, errRows] = await Promise.all([
+        getAdminAnalytics(false),
+        Promise.resolve(resourceEngine.getSnapshot()),
+        getStorageQuotaStatus(),
+        getHemisPublicStats(false).catch(() => null),
+        query<{ teachers: string; staff: string; tasks_open: string }>(
+          `SELECT
+             (SELECT COUNT(*) FROM users WHERE primary_role = 'oqituvchi' AND is_active = TRUE)::text AS teachers,
+             (SELECT COUNT(*) FROM users WHERE primary_role NOT IN ('talaba','oqituvchi') AND is_active = TRUE)::text AS staff,
+             (SELECT COUNT(*) FROM staff_tasks WHERE status IN ('todo','in_progress'))::text AS tasks_open`
+        ),
+        query<{ action: string; entity_type: string; created_at: Date }>(
+          `SELECT action, entity_type, created_at FROM audit_logs ORDER BY created_at DESC LIMIT 6`
+        )
+      ]);
+      const ec = empCnt.rows[0];
+      const bodyHtml = `
+        <div class="grid grid-4">
+          <div class="kpi"><div class="kpi-val">${a.students.totalRegistered}</div><div class="kpi-lbl">Platformadagi talabalar (HEMIS public jami: ${hemis?.totals?.students ?? '—'})</div></div>
+          <div class="kpi teal"><div class="kpi-val">${ec.teachers} / ${ec.staff}</div><div class="kpi-lbl">O‘qituvchilar / Boshqa xodimlar</div></div>
+          <div class="kpi"><div class="kpi-val">${a.activity.onlineNow} / ${a.activity.activeLiveRooms}</div><div class="kpi-lbl">Hozir online / Faol jonli xonalar</div></div>
+          <div class="kpi warn"><div class="kpi-val">${sys.cpuPercent}% · ${sys.ramPercent}%</div><div class="kpi-lbl">CPU · RAM (${sys.diskFreeGb} GB bo‘sh · Kvota ${quota.usedPercent}%)</div></div>
+        </div>
+
+        <div class="card">
+          <h3>Barcha universitet panellariga tezkor kirish</h3>
+          <p style="margin:0 0 10px;color:var(--muted)">Superadmin/Admin sifatida istalgan rol panelini tekshirishingiz yoki boshqaruv bo‘limlariga o‘tishingiz mumkin:</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+            <a class="btn btn-sm btn-primary" href="${bp}/admin">Admin statistika</a>
+            <a class="btn btn-sm btn-teal" href="${bp}/rector">Rektorat dars nazorati</a>
+            <a class="btn btn-sm" href="${bp}/directory">Xodimlar va o‘qituvchilar</a>
+            <a class="btn btn-sm" href="${bp}/manage">Tuzilma, Excel import &amp; Jadval</a>
+            <a class="btn btn-sm" href="${bp}/tasks">Topshiriqlar (${esc(ec.tasks_open)} ochiq)</a>
+            <a class="btn btn-sm" href="${bp}/monitoring">Texnik nazorat va xatolar</a>
+          </div>
+          <form method="post" action="${bp}/auth/switch-view-role" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
+            ${ALL_ROLES.filter((r) => r.code !== user.actualRole).map((r) => `<button type="submit" name="viewRole" value="${esc(r.code)}" class="btn btn-sm">${esc(r.label)} paneli</button>`).join('')}
+          </form>
+        </div>
+
+        <div class="grid grid-2">
+          ${renderSvgBarChart('Fakultetlar bo‘yicha talabalar', a.byFaculty.map((f) => ({ label: f.name, value: f.students })))}
+          <div class="card">
+            <h3>So‘nggi tizim harakatlari (Audit)</h3>
+            ${errRows.rows.map((e) => `<div style="padding:6px 0;border-bottom:1px solid var(--border);font-size:13px"><b>${esc(e.action)}</b> · ${esc(e.entity_type || 'system')} <small style="color:var(--muted)">(${esc(e.created_at.toISOString().slice(11, 19))})</small></div>`).join('') || '<p>Hali qaydlar yo‘q.</p>'}
+          </div>
+        </div>
+      `;
+      reply.type('text/html; charset=utf-8');
+      return renderAppShell({ user, activeKey: 'home', title: 'Superadmin / Admin Boshqaruvi', bodyHtml });
+    }
+
+    // 2. REKTOR / PROREKTOR / DEKAN / DEKAN O'RINBOSARI / KAFEDRA MUDIRI DASHBOARD
+    if (['rektor', 'prorektor', 'dekan', 'dekan_orinbosari', 'kafedra_mudiri'].includes(role)) {
+      const facScope = (role === 'dekan' || role === 'dekan_orinbosari') ? user.facultyId ?? null : null;
+      const [stats, reqs, tasks, rooms] = await Promise.all([
+        query<{ students: string; groups: string; teachers: string; schedules: string; live_now: string; lessons_done: string; conflicts: string }>(
+          `SELECT
+             (SELECT COUNT(*) FROM students WHERE ($1::bigint IS NULL OR faculty_id = $1))::text AS students,
+             (SELECT COUNT(*) FROM groups WHERE is_active = TRUE AND ($1::bigint IS NULL OR faculty_id = $1))::text AS groups,
+             (SELECT COUNT(*) FROM teachers WHERE ($1::bigint IS NULL OR faculty_id = $1))::text AS teachers,
+             (SELECT COUNT(*) FROM schedules sc JOIN groups g ON g.id = sc.group_id WHERE sc.is_active = TRUE AND ($1::bigint IS NULL OR g.faculty_id = $1))::text AS schedules,
+             (SELECT COUNT(*) FROM live_rooms WHERE status = 'active')::text AS live_now,
+             (SELECT COUNT(*) FROM live_rooms WHERE status = 'ended' AND created_at >= CURRENT_DATE - INTERVAL '7 days')::text AS lessons_done,
+             (SELECT COUNT(*) FROM schedules s1 JOIN schedules s2 ON s1.id < s2.id AND s1.weekday = s2.weekday AND (s1.group_id = s2.group_id OR s1.teacher_id = s2.teacher_id) AND s1.start_time < s2.end_time AND s1.end_time > s2.start_time WHERE s1.is_active AND s2.is_active)::text AS conflicts`,
+          [facScope]
+        ),
+        query<{ id: number; subject_text: string; status: string; author_name: string }>(
+          `SELECT r.id, r.subject_text, r.status, u.full_name AS author_name FROM student_requests r JOIN users u ON u.id = r.user_id WHERE r.status = 'pending' ORDER BY r.created_at DESC LIMIT 6`
+        ),
+        query<{ id: number; title: string; priority: string; status: string; assignee_name: string }>(
+          `SELECT t.id, t.title, t.priority, t.status, COALESCE(u.full_name, t.target_role) AS assignee_name FROM staff_tasks t LEFT JOIN users u ON u.id = t.assigned_to WHERE t.status IN ('todo','in_progress') ORDER BY t.created_at DESC LIMIT 6`
+        ),
+        query<{ id: string; title: string; host_name: string }>(
+          `SELECT lr.id, lr.title, u.full_name AS host_name FROM live_rooms lr JOIN users u ON u.id = lr.host_user_id WHERE lr.status = 'active' ORDER BY lr.started_at DESC LIMIT 5`
+        )
+      ]);
+      const st = stats.rows[0];
+      const titleMap: Record<string, string> = {
+        rektor: 'Rektorat Boshqaruv Paneli',
+        prorektor: 'Prorektorat Nazorat Paneli',
+        dekan: 'Dekanat Boshqaruv Paneli',
+        dekan_orinbosari: 'Dekan O‘rinbosari Paneli',
+        kafedra_mudiri: 'Kafedra Mudiri Paneli'
+      };
+      const bodyHtml = `
+        <div class="grid grid-4">
+          <div class="kpi"><div class="kpi-val">${st.students} / ${st.groups}</div><div class="kpi-lbl">Talabalar / Guruhlar</div></div>
+          <div class="kpi teal"><div class="kpi-val">${st.teachers} / ${st.schedules}</div><div class="kpi-lbl">O‘qituvchilar / Rejadagi darslar</div></div>
+          <div class="kpi"><div class="kpi-val">${st.live_now} / ${st.lessons_done}</div><div class="kpi-lbl">Hozir jonli / 7 kunda o‘tilgan</div></div>
+          <div class="kpi warn"><div class="kpi-val">${st.conflicts}</div><div class="kpi-lbl">Jadval to‘qnashuvlari</div></div>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
+          <a class="btn btn-sm btn-primary" href="${bp}/rector">Darslar va o‘qituvchilar nazorati</a>
+          <a class="btn btn-sm btn-teal" href="${bp}/tasks">Topshiriq berish / nazorat</a>
+          <a class="btn btn-sm" href="${bp}/directory">Xodimlar va o‘qituvchilar</a>
+          <a class="btn btn-sm" href="${bp}/attendance">Davomat hisoboti</a>
+          <a class="btn btn-sm" href="${bp}/grades">Baholar</a>
+        </div>
+        <div class="grid grid-2">
+          <div class="card">
+            <h3>Ochiq xizmat topshiriqlari</h3>
+            ${tasks.rows.map((t) => `<div style="padding:6px 0;border-bottom:1px solid var(--border)"><b>${esc(t.title)}</b> <span class="badge">${esc(t.priority)}</span> · <small>${esc(t.assignee_name)}</small></div>`).join('') || '<p style="color:var(--muted)">Ochiq topshiriqlar yo‘q.</p>'}
+          </div>
+          <div class="card">
+            <h3>Kutilayotgan talaba arizalari va jonli darslar</h3>
+            ${reqs.rows.map((r) => `<div style="padding:6px 0;border-bottom:1px solid var(--border)"><b>${esc(r.subject_text)}</b> · <small>${esc(r.author_name)}</small></div>`).join('') || '<p style="color:var(--muted)">Yangi arizalar yo‘q.</p>'}
+            ${rooms.rows.length ? `<hr style="margin:10px 0;border:0;border-top:1px solid var(--border)"><b>Hozir o‘tilayotgan jonli darslar:</b>` + rooms.rows.map((rm) => `<div><a href="${bp}/room/${esc(rm.id)}">${esc(rm.title)}</a> (${esc(rm.host_name)})</div>`).join('') : ''}
+          </div>
+        </div>
+      `;
+      reply.type('text/html; charset=utf-8');
+      return renderAppShell({ user, activeKey: 'home', title: titleMap[role] || 'Rahbariyat Paneli', bodyHtml });
+    }
+
+    // 3. KUTUBXONACHI DASHBOARD
+    if (role === 'kutubxonachi') {
+      const [counts, recent] = await Promise.all([
+        query<{ total: string; books: string; notes: string; slides: string }>(
+          `SELECT COUNT(*)::text AS total,
+                  COUNT(*) FILTER (WHERE resource_type='book')::text AS books,
+                  COUNT(*) FILTER (WHERE resource_type='lecture_notes')::text AS notes,
+                  COUNT(*) FILTER (WHERE resource_type='slides')::text AS slides
+           FROM library_resources`
+        ),
+        query<{ title: string; author: string; resource_type: string; created_at: Date }>(
+          'SELECT title, author, resource_type, created_at FROM library_resources ORDER BY created_at DESC LIMIT 8'
+        )
+      ]);
+      const c = counts.rows[0];
+      const bodyHtml = `
+        <div class="grid grid-4">
+          <div class="kpi"><div class="kpi-val">${c.total}</div><div class="kpi-lbl">Jami elektron resurslar</div></div>
+          <div class="kpi teal"><div class="kpi-val">${c.books}</div><div class="kpi-lbl">Kitoblar</div></div>
+          <div class="kpi"><div class="kpi-val">${c.notes}</div><div class="kpi-lbl">Ma’ruza matnlari</div></div>
+          <div class="kpi warn"><div class="kpi-val">${c.slides}</div><div class="kpi-lbl">Slaydlar</div></div>
+        </div>
+        <div class="card">
+          <h3>Kutubxonachi boshqaruvi</h3>
+          <a class="btn btn-primary" href="${bp}/library">Yangi kitob / resurs yuklash</a>
+          <a class="btn" href="${bp}/tasks">Xizmat topshiriqlarim</a>
+        </div>
+        <div class="card">
+          <h3>So‘nggi yuklangan materiallar</h3>
+          ${recent.rows.map((r) => `<div style="padding:6px 0;border-bottom:1px solid var(--border)"><b>${esc(r.title)}</b> (${esc(r.author || '—')}) <span class="badge">${esc(r.resource_type)}</span></div>`).join('') || '<p>Resurslar yo‘q.</p>'}
+        </div>
+      `;
+      reply.type('text/html; charset=utf-8');
+      return renderAppShell({ user, activeKey: 'home', title: 'Kutubxonachi Paneli', bodyHtml });
+    }
+
+    // 4. TEXNIK XODIM DASHBOARD
+    if (role === 'texnik_xodim') {
+      const sys = resourceEngine.getSnapshot();
+      const quota = await getStorageQuotaStatus();
+      const errs = await query<{ action: string; ip_address: string; details: unknown; created_at: Date }>(
+        `SELECT action, ip_address, details, created_at FROM audit_logs WHERE action LIKE '%FAILED%' OR action LIKE '%ERROR%' ORDER BY created_at DESC LIMIT 10`
+      );
+      const bodyHtml = `
+        <div class="grid grid-4">
+          <div class="kpi"><div class="kpi-val">${sys.cpuPercent}%</div><div class="kpi-lbl">CPU (${sys.cpuCores} vCPU)</div></div>
+          <div class="kpi teal"><div class="kpi-val">${sys.ramPercent}%</div><div class="kpi-lbl">RAM ${sys.ramUsedMb}/${sys.ramTotalMb} MB</div></div>
+          <div class="kpi"><div class="kpi-val">${sys.dbOk ? `${sys.dbLatencyMs} ms` : 'XATO'}</div><div class="kpi-lbl">PostgreSQL holati</div></div>
+          <div class="kpi warn"><div class="kpi-val">${quota.usedPercent}% · ${sys.sfu.workers} SFU</div><div class="kpi-lbl">Storage kvota · SFU worker</div></div>
+        </div>
+        <div style="display:flex;gap:8px;margin-bottom:14px">
+          <a class="btn btn-primary" href="${bp}/monitoring">To‘liq texnik monitoring va buglar</a>
+          <a class="btn" href="${bp}/tasks">Texnik topshiriqlar</a>
+        </div>
+        <div class="card">
+          <h3>So‘nggi xatolik va ogohlantirish loglari</h3>
+          ${errs.rows.map((e) => `<div style="padding:6px 0;border-bottom:1px solid var(--border);font-size:13px"><span class="badge badge-err">${esc(e.action)}</span> IP: ${esc(e.ip_address)} · ${esc(e.created_at.toISOString().slice(0, 19))}</div>`).join('') || '<p style="color:var(--muted)">So‘nggi xatoliklar aniqlanmadi.</p>'}
+        </div>
+      `;
+      reply.type('text/html; charset=utf-8');
+      return renderAppShell({ user, activeKey: 'home', title: 'Texnik Nazorat Paneli', bodyHtml });
+    }
+
+    // 5. O'QITUVCHI / TYUTOR & TALABA CABINETS
     const [todayRooms, nextSchedules, announcements, hp] = await Promise.all([
       query<{ id: string; title: string; room_code: string; status: string; host_name: string }>(
         `SELECT lr.id, lr.title, lr.room_code, lr.status, u.full_name AS host_name
          FROM live_rooms lr JOIN users u ON u.id = lr.host_user_id
          WHERE lr.status = 'active' ORDER BY lr.started_at DESC LIMIT 6`
       ),
-      query<{ id: number; weekday: number; start_time: string; end_time: string; subject_name: string; room: string }>(
+      query<{ id: number; weekday: number; start_time: string; end_time: string; subject_name: string; room: string; group_name: string }>(
         `SELECT s.id, s.weekday, to_char(s.start_time,'HH24:MI') AS start_time, to_char(s.end_time,'HH24:MI') AS end_time,
-                sub.name AS subject_name, s.room
-         FROM schedules s JOIN subjects sub ON sub.id = s.subject_id
+                sub.name AS subject_name, s.room, g.name AS group_name
+         FROM schedules s JOIN subjects sub ON sub.id = s.subject_id JOIN groups g ON g.id = s.group_id
          WHERE s.is_active = TRUE
            AND ($1::bigint IS NULL OR s.group_id = $1)
            AND ($2::bigint IS NULL OR s.teacher_id = $2)
-         ORDER BY s.weekday, s.start_time LIMIT 8`,
-        [user.primaryRole === 'talaba' ? user.groupId ?? null : null, user.primaryRole === 'oqituvchi' ? user.teacherId ?? null : null]
+         ORDER BY s.weekday, s.start_time LIMIT 10`,
+        [role === 'talaba' ? user.groupId ?? 0 : null, role === 'oqituvchi' ? user.teacherId ?? 0 : null]
       ),
       query<{ title: string; body: string; created_at: Date }>(
         'SELECT title, body, created_at FROM announcements ORDER BY is_pinned DESC, created_at DESC LIMIT 4'
       ),
-      query<{ student_id_number: string; faculty_name: string; specialty_name: string; group_name: string; course_label: string; education_form: string; academic_status: string }>(
-        'SELECT student_id_number, faculty_name, specialty_name, group_name, course_label, education_form, academic_status FROM hemis_profiles WHERE user_id = $1 LIMIT 1',
-        [user.id]
-      )
+      role === 'talaba'
+        ? query<{ student_id_number: string; faculty_name: string; specialty_name: string; group_name: string; course_label: string; education_form: string; academic_status: string }>(
+            'SELECT student_id_number, faculty_name, specialty_name, group_name, course_label, education_form, academic_status FROM hemis_profiles WHERE user_id = $1 LIMIT 1',
+            [user.id]
+          )
+        : Promise.resolve({ rows: [] })
     ]);
 
     const p = hp.rows[0];
     const bodyHtml = `
       <div class="grid grid-3">
         <div class="kpi"><div class="kpi-val">${todayRooms.rows.length}</div><div class="kpi-lbl">Hozirgi faol jonli darslar</div></div>
-        <div class="kpi teal"><div class="kpi-val">${nextSchedules.rows.length}</div><div class="kpi-lbl">Sizga biriktirilgan darslar</div></div>
-        <div class="kpi"><div class="kpi-val">${esc(p?.group_name || user.primaryRole)}</div><div class="kpi-lbl">${p ? 'HEMIS guruh' : 'Platforma roli'}</div></div>
+        <div class="kpi teal"><div class="kpi-val">${nextSchedules.rows.length}</div><div class="kpi-lbl">${role === 'oqituvchi' ? 'Siz o‘tadigan darslar' : 'Sizga biriktirilgan darslar'}</div></div>
+        <div class="kpi"><div class="kpi-val">${esc(p?.group_name || role)}</div><div class="kpi-lbl">${p ? 'HEMIS guruh' : 'Rol'}</div></div>
       </div>
+
+      ${role === 'oqituvchi' ? `<div class="card" style="display:flex;gap:8px;flex-wrap:wrap">
+        <a class="btn btn-primary" href="${bp}/live">Jonli dars boshlash</a>
+        <a class="btn btn-teal" href="${bp}/courses">Topshiriq yaratish</a>
+        <a class="btn" href="${bp}/exams">Test yaratish</a>
+        <a class="btn" href="${bp}/grades">Elektron jurnalda baho qo‘yish</a>
+        <a class="btn" href="${bp}/attendance">Davomat belgilash</a>
+      </div>` : ''}
 
       ${p ? `<div class="card">
         <h3>HEMIS Akademik Profili</h3>
@@ -189,10 +406,10 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
         </div>
 
         <div class="card">
-          <h3>Dars jadvalidan yaqin darslar</h3>
+          <h3>${role === 'oqituvchi' ? 'Mening dars jadvalim' : 'Dars jadvalidan yaqin darslar'}</h3>
           ${nextSchedules.rows.length
-            ? `<div class="table-wrap"><table><thead><tr><th>Kun</th><th>Vaqt</th><th>Fan</th><th>Xona</th></tr></thead><tbody>
-                ${nextSchedules.rows.map((s) => `<tr><td>${esc(WEEKDAYS[s.weekday] || s.weekday)}</td><td>${esc(s.start_time)}–${esc(s.end_time)}</td><td>${esc(s.subject_name)}</td><td>${esc(s.room || 'Onlayn')}</td></tr>`).join('')}
+            ? `<div class="table-wrap"><table><thead><tr><th>Kun</th><th>Vaqt</th><th>Fan</th><th>Guruh</th><th>Xona</th></tr></thead><tbody>
+                ${nextSchedules.rows.map((s) => `<tr><td>${esc(WEEKDAYS[s.weekday] || s.weekday)}</td><td>${esc(s.start_time)}–${esc(s.end_time)}</td><td>${esc(s.subject_name)}</td><td>${esc(s.group_name)}</td><td>${esc(s.room || 'Onlayn')}</td></tr>`).join('')}
               </tbody></table></div>`
             : '<p style="color:var(--muted)">Jadval kiritilmagan.</p>'}
         </div>
@@ -205,7 +422,12 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
     `;
 
     reply.type('text/html; charset=utf-8');
-    return renderAppShell({ user, activeKey: 'home', title: 'Boshqaruv paneli', bodyHtml });
+    return renderAppShell({
+      user,
+      activeKey: 'home',
+      title: role === 'oqituvchi' ? 'O‘qituvchi Paneli' : role === 'tyutor' ? 'Tyutor Paneli' : 'Talaba Kabineti',
+      bodyHtml
+    });
   });
 
   // ---- Schedule ----
@@ -1089,11 +1311,18 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
   app.get('/monitoring', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
-    if (!user.permissions.has('monitoring.view')) return reply.code(403).send('Ruxsat yo‘q');
-    const sys = resourceEngine.getSnapshot();
-    const quota = await getStorageQuotaStatus();
+    if (!user.permissions.has('monitoring.view') && !user.permissions.has('tech.bugs')) return reply.code(403).send('Ruxsat yo‘q');
+    const [sys, quota, hemis, errLogs] = await Promise.all([
+      Promise.resolve(resourceEngine.getSnapshot()),
+      getStorageQuotaStatus(),
+      getHemisPublicStats(false).catch(() => null),
+      query<{ id: number; action: string; entity_type: string; ip_address: string; details: unknown; created_at: Date }>(
+        `SELECT id, action, entity_type, ip_address, details, created_at FROM audit_logs
+         WHERE action LIKE '%FAILED%' OR action LIKE '%ERROR%' ORDER BY created_at DESC LIMIT 30`
+      )
+    ]);
     const bodyHtml = `<div class="card">
-      <h2>Real-vaqt Server &amp; SFU Monitoring</h2>
+      <h2>Texnik Nazorat, Server &amp; SFU Monitoring</h2>
       <div class="grid grid-4">
         <div class="kpi"><div class="kpi-val">${sys.cpuPercent}%</div><div class="kpi-lbl">CPU (${sys.cpuCores} yadro · Load: ${sys.loadAvg.join(', ')})</div></div>
         <div class="kpi teal"><div class="kpi-val">${sys.ramPercent}%</div><div class="kpi-lbl">RAM ${sys.ramUsedMb}/${sys.ramTotalMb} MB · Swap ${sys.swapUsedMb} MB</div></div>
@@ -1102,10 +1331,277 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
       </div>
       <p><b>SFU:</b> Workers=${sys.sfu.workers}, Routers=${sys.sfu.routers}, Transports=${sys.sfu.transports}, Producers=${sys.sfu.producers}, Consumers=${sys.sfu.consumers}</p>
       <p><b>Disk:</b> Jami ${sys.diskTotalGb} GB, Bo‘sh ${sys.diskFreeGb} GB (${sys.diskPercent}% band) · Kvota sarfi: ${quota.usedPercent}%</p>
-      <p><b>PostgreSQL:</b> ${sys.dbOk ? `Faol (${sys.dbLatencyMs} ms)` : 'Ulanmagan'}</p>
+      <p><b>PostgreSQL:</b> ${sys.dbOk ? `Faol (${sys.dbLatencyMs} ms)` : 'Ulanmagan'} · <b>HEMIS API:</b> ${hemis?.ok ? 'Ulangan (student.kstu.uz)' : 'Aloqa yo‘q'}</p>
+    </div>
+    <div class="card">
+      <h3>Xatolik va shubhali urinishlar jurnali (${errLogs.rows.length})</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Vaqt</th><th>Hodisa</th><th>Ob’ekt</th><th>IP</th><th>Tafsilot</th></tr></thead>
+        <tbody>${errLogs.rows.map((e) => `<tr>
+          <td>${esc(e.created_at.toISOString().slice(0, 19).replace('T', ' '))}</td>
+          <td><span class="badge badge-err">${esc(e.action)}</span></td>
+          <td>${esc(e.entity_type || '—')}</td>
+          <td><code>${esc(e.ip_address || '—')}</code></td>
+          <td><small>${esc(JSON.stringify(e.details || {}))}</small></td>
+        </tr>`).join('') || '<tr><td colspan="5">Xatoliklar qayd etilmagan.</td></tr>'}</tbody>
+      </table></div>
     </div>`;
     reply.type('text/html; charset=utf-8');
-    return renderAppShell({ user, activeKey: 'monitoring', title: 'Server monitoring', bodyHtml });
+    return renderAppShell({ user, activeKey: 'monitoring', title: 'Texnik nazorat va xatolar', bodyHtml });
+  });
+
+  // ---- Employees & Teachers Directory ----
+  app.get('/directory', async (req, reply) => {
+    const user = await requireAuth(req, reply);
+    if (!user) return;
+    if (!user.permissions.has('employees.view')) return reply.code(403).send('Ruxsat yo‘q');
+    const qObj = (req.query || {}) as { role?: string; q?: string; ok?: string; err?: string };
+    const roleFilter = String(qObj.role || '').trim();
+    const search = String(qObj.q || '').trim();
+    const facScope = (user.primaryRole === 'dekan' || user.primaryRole === 'dekan_orinbosari') ? user.facultyId ?? null : null;
+
+    const [rows, hemis, roleCounts] = await Promise.all([
+      query<{
+        id: number; login: string; full_name: string; primary_role: string; auth_source: string;
+        faculty_name: string | null; last_login_at: Date | null; is_online: boolean; lessons_cnt: string;
+      }>(
+        `SELECT u.id, u.login, u.full_name, u.primary_role, u.auth_source,
+                COALESCE(f1.name, f2.name) AS faculty_name, u.last_login_at,
+                EXISTS(SELECT 1 FROM user_sessions s WHERE s.user_id = u.id AND s.revoked_at IS NULL AND s.expires_at > NOW() AND s.last_seen_at >= NOW() - INTERVAL '5 minutes') AS is_online,
+                COALESCE((SELECT COUNT(*)::text FROM schedules sc JOIN teachers t2 ON t2.id = sc.teacher_id WHERE t2.user_id = u.id AND sc.is_active = TRUE), '0') AS lessons_cnt
+         FROM users u
+         LEFT JOIN teachers tc ON tc.user_id = u.id
+         LEFT JOIN faculties f1 ON f1.id = u.scope_faculty_id
+         LEFT JOIN faculties f2 ON f2.id = tc.faculty_id
+         WHERE u.primary_role <> 'talaba'
+           AND ($1 = '' OR u.primary_role = $1)
+           AND ($2 = '' OR u.full_name ILIKE '%' || $2 || '%' OR u.login ILIKE '%' || $2 || '%')
+           AND ($3::bigint IS NULL OR u.scope_faculty_id = $3 OR tc.faculty_id = $3)
+         ORDER BY u.primary_role, u.full_name LIMIT 300`,
+        [roleFilter, search, facScope]
+      ),
+      getHemisPublicStats(false).catch(() => null),
+      query<{ primary_role: string; cnt: string }>(
+        `SELECT primary_role, COUNT(*)::text AS cnt FROM users WHERE primary_role <> 'talaba' AND is_active = TRUE GROUP BY primary_role ORDER BY COUNT(*) DESC`
+      )
+    ]);
+
+    const bodyHtml = `
+      <div class="alert alert-ok">
+        HEMIS public statistikasida jami <b>${hemis?.totals?.employees ?? '—'}</b> xodim mavjud. Talabalar HEMIS orqali kirganida ularning o‘qituvchilari avtomatik aniqlanadi; shuningdek, xodim/o‘qituvchilarni qo‘lda yoki Excel orqali ham yuklashingiz mumkin.
+      </div>
+      <div class="card">
+        <h3>Rol bo‘yicha xodimlar</h3>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+          ${roleCounts.rows.map((rc) => `<a class="badge" href="${bp}/directory?role=${esc(rc.primary_role)}">${esc(rc.primary_role)}: <b>${esc(rc.cnt)}</b></a>`).join('')}
+        </div>
+        <form method="get" action="${bp}/directory" style="display:flex;gap:8px;flex-wrap:wrap">
+          <select name="role" style="width:200px">
+            <option value="">Barcha xodimlar va o‘qituvchilar</option>
+            ${ALL_ROLES.filter((r) => r.code !== 'talaba').map((r) => `<option value="${esc(r.code)}" ${roleFilter === r.code ? 'selected' : ''}>${esc(r.label)}</option>`).join('')}
+          </select>
+          <input type="text" name="q" value="${esc(search)}" placeholder="F.I.Sh. yoki login..." style="flex:1;min-width:180px">
+          <button type="submit" class="btn btn-primary btn-sm">Qidirish</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2>Xodimlar va O‘qituvchilar Ro‘yxati (${rows.rows.length})</h2>
+        <div class="table-wrap"><table>
+          <thead><tr><th>F.I.Sh.</th><th>Login</th><th>Rol</th><th>Fakultet</th><th>Darslar</th><th>Holat / Oxirgi kirish</th><th>Manba</th></tr></thead>
+          <tbody>${rows.rows.map((r) => `<tr>
+            <td><b>${esc(r.full_name)}</b></td>
+            <td><code>${esc(r.login)}</code></td>
+            <td><span class="badge badge-teal">${esc(r.primary_role)}</span></td>
+            <td>${esc(r.faculty_name || '—')}</td>
+            <td>${esc(r.lessons_cnt)}</td>
+            <td>${r.is_online ? '<span class="badge badge-ok">Online</span>' : (r.last_login_at ? esc(r.last_login_at.toISOString().slice(0, 16).replace('T', ' ')) : 'Hali kirmagan')}</td>
+            <td>${esc(r.auth_source)}</td>
+          </tr>`).join('') || '<tr><td colspan="7">Xodimlar topilmadi.</td></tr>'}</tbody>
+        </table></div>
+      </div>`;
+    reply.type('text/html; charset=utf-8');
+    return renderAppShell({ user, activeKey: 'directory', title: 'Xodimlar va o‘qituvchilar', bodyHtml, flash: { ok: qObj.ok, err: qObj.err } });
+  });
+
+  // ---- Rector / Prorektor / Dekan Lesson & Schedule Audit ----
+  app.get('/rector', async (req, reply) => {
+    const user = await requireAuth(req, reply);
+    if (!user) return;
+    if (!user.permissions.has('rector.audit')) return reply.code(403).send('Ruxsat yo‘q');
+    const facScope = (user.primaryRole === 'dekan' || user.primaryRole === 'dekan_orinbosari') ? user.facultyId ?? null : null;
+
+    const [schedules, teacherActivity, conflicts] = await Promise.all([
+      query<{
+        id: number; weekday: number; start_time: string; end_time: string;
+        subject_name: string; group_name: string; teacher_name: string;
+        sessions_7d: string; active_now: boolean;
+      }>(
+        `SELECT s.id, s.weekday, to_char(s.start_time,'HH24:MI') AS start_time, to_char(s.end_time,'HH24:MI') AS end_time,
+                sub.name AS subject_name, g.name AS group_name, u.full_name AS teacher_name,
+                (SELECT COUNT(*)::text FROM live_rooms lr WHERE lr.schedule_id = s.id AND lr.created_at >= NOW() - INTERVAL '7 days') AS sessions_7d,
+                EXISTS(SELECT 1 FROM live_rooms lr WHERE lr.schedule_id = s.id AND lr.status = 'active') AS active_now
+         FROM schedules s
+         JOIN subjects sub ON sub.id = s.subject_id
+         JOIN groups g ON g.id = s.group_id
+         JOIN teachers t ON t.id = s.teacher_id
+         JOIN users u ON u.id = t.user_id
+         WHERE s.is_active = TRUE AND ($1::bigint IS NULL OR g.faculty_id = $1)
+         ORDER BY s.weekday, s.start_time LIMIT 150`,
+        [facScope]
+      ),
+      query<{ full_name: string; scheduled_cnt: string; live_hosted_7d: string; last_login_at: Date | null }>(
+        `SELECT u.full_name,
+                COUNT(DISTINCT s.id)::text AS scheduled_cnt,
+                (SELECT COUNT(*)::text FROM live_rooms lr WHERE lr.host_user_id = u.id AND lr.created_at >= NOW() - INTERVAL '7 days') AS live_hosted_7d,
+                u.last_login_at
+         FROM teachers t
+         JOIN users u ON u.id = t.user_id
+         LEFT JOIN schedules s ON s.teacher_id = t.id AND s.is_active = TRUE
+         WHERE ($1::bigint IS NULL OR t.faculty_id = $1)
+         GROUP BY u.id, u.full_name, u.last_login_at
+         ORDER BY COUNT(DISTINCT s.id) DESC LIMIT 100`,
+        [facScope]
+      ),
+      query<{ s1_id: number; s2_id: number; weekday: number; group_name: string; teacher_name: string }>(
+        `SELECT s1.id AS s1_id, s2.id AS s2_id, s1.weekday, g.name AS group_name, u.full_name AS teacher_name
+         FROM schedules s1
+         JOIN schedules s2 ON s1.id < s2.id AND s1.weekday = s2.weekday AND (s1.group_id = s2.group_id OR s1.teacher_id = s2.teacher_id)
+           AND s1.start_time < s2.end_time AND s1.end_time > s2.start_time
+         JOIN groups g ON g.id = s1.group_id
+         JOIN teachers t ON t.id = s1.teacher_id
+         JOIN users u ON u.id = t.user_id
+         WHERE s1.is_active = TRUE AND s2.is_active = TRUE LIMIT 30`
+      )
+    ]);
+
+    const bodyHtml = `
+      <div class="grid grid-3">
+        <div class="kpi"><div class="kpi-val">${schedules.rows.length}</div><div class="kpi-lbl">Nazoratdagi rejadagi darslar</div></div>
+        <div class="kpi teal"><div class="kpi-val">${schedules.rows.filter((s) => Number(s.sessions_7d) > 0 || s.active_now).length}</div><div class="kpi-lbl">So‘nggi 7 kunda o‘tilgan darslar</div></div>
+        <div class="kpi warn"><div class="kpi-val">${conflicts.rows.length}</div><div class="kpi-lbl">Aniqlangan jadval to‘qnashuvlari</div></div>
+      </div>
+
+      ${conflicts.rows.length ? `<div class="card"><h3>Jadval to‘qnashuvlari</h3>
+        ${conflicts.rows.map((c) => `<div class="alert alert-err">Kun ${c.weekday}: ${esc(c.group_name)} / ${esc(c.teacher_name)} (#${c.s1_id} vs #${c.s2_id})</div>`).join('')}
+      </div>` : ''}
+
+      <div class="card">
+        <h3>O‘qituvchilar faolligi va ishtiroki</h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th>O‘qituvchi</th><th>Rejadagi darslar</th><th>7 kunda o‘tgan jonli darslar</th><th>Oxirgi kirish</th></tr></thead>
+          <tbody>${teacherActivity.rows.map((t) => `<tr>
+            <td><b>${esc(t.full_name)}</b></td><td>${esc(t.scheduled_cnt)}</td><td>${esc(t.live_hosted_7d)}</td>
+            <td>${t.last_login_at ? esc(t.last_login_at.toISOString().slice(0, 16).replace('T', ' ')) : 'Kirmagan'}</td>
+          </tr>`).join('') || '<tr><td colspan="4">O‘qituvchilar topilmadi.</td></tr>'}</tbody>
+        </table></div>
+      </div>
+
+      <div class="card">
+        <h3>Dars jadvallari ijrosi (O‘tilgan / O‘tilmagan)</h3>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Kun</th><th>Vaqt</th><th>Fan</th><th>Guruh</th><th>O‘qituvchi</th><th>Holat (7 kun)</th></tr></thead>
+          <tbody>${schedules.rows.map((s) => `<tr>
+            <td>${esc(WEEKDAYS[s.weekday] || s.weekday)}</td><td>${esc(s.start_time)}–${esc(s.end_time)}</td>
+            <td><b>${esc(s.subject_name)}</b></td><td>${esc(s.group_name)}</td><td>${esc(s.teacher_name)}</td>
+            <td>${s.active_now ? '<span class="badge badge-ok">Hozir jonli</span>' : Number(s.sessions_7d) > 0 ? `<span class="badge badge-ok">O‘tilgan (${s.sessions_7d})</span>` : '<span class="badge badge-warn">Jonli qayd yo‘q</span>'}</td>
+          </tr>`).join('') || '<tr><td colspan="6">Jadval bo‘sh.</td></tr>'}</tbody>
+        </table></div>
+      </div>`;
+    reply.type('text/html; charset=utf-8');
+    return renderAppShell({ user, activeKey: 'rector', title: 'Darslar va jadval nazorati', bodyHtml });
+  });
+
+  // ---- Staff Tasks Delegation ----
+  app.get('/tasks', async (req, reply) => {
+    const user = await requireAuth(req, reply);
+    if (!user) return;
+    if (!user.permissions.has('tasks.view') && !user.permissions.has('tasks.assign')) return reply.code(403).send('Ruxsat yo‘q');
+    const qObj = (req.query || {}) as { ok?: string; err?: string };
+
+    const [tasks, staffList] = await Promise.all([
+      query<{ id: number; title: string; description: string; target_role: string; priority: string; status: string; due_date: Date | null; completion_note: string; assigner_name: string; assignee_name: string | null }>(
+        `SELECT t.id, t.title, t.description, t.target_role, t.priority, t.status, t.due_date, t.completion_note,
+                ab.full_name AS assigner_name, at.full_name AS assignee_name
+         FROM staff_tasks t
+         JOIN users ab ON ab.id = t.assigned_by
+         LEFT JOIN users at ON at.id = t.assigned_to
+         WHERE ($1 = TRUE OR t.assigned_to = $2 OR t.target_role = $3 OR t.assigned_by = $2)
+         ORDER BY (t.status IN ('todo','in_progress')) DESC, t.created_at DESC LIMIT 100`,
+        [user.permissions.has('tasks.assign'), user.id, user.primaryRole]
+      ),
+      user.permissions.has('tasks.assign')
+        ? query<{ id: number; full_name: string; primary_role: string }>(`SELECT id, full_name, primary_role FROM users WHERE primary_role <> 'talaba' AND is_active = TRUE ORDER BY full_name`)
+        : Promise.resolve({ rows: [] })
+    ]);
+
+    const assignForm = user.permissions.has('tasks.assign')
+      ? `<div class="card">
+          <h3>Yangi xizmat topshirig‘i berish</h3>
+          <form method="post" action="${bp}/tasks/create-form" class="grid grid-3">
+            <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
+            <div><label>Sarlavha</label><input type="text" name="title" required></div>
+            <div><label>Kimga (xodim)</label><select name="assignedTo"><option value="">— Rol bo‘yicha —</option>${staffList.rows.map((u) => `<option value="${u.id}">${esc(u.full_name)} (${esc(u.primary_role)})</option>`).join('')}</select></div>
+            <div><label>Yoki Rol</label><select name="targetRole"><option value="">— Tanlang —</option>${ALL_ROLES.filter((r) => r.code !== 'talaba').map((r) => `<option value="${esc(r.code)}">${esc(r.label)}</option>`).join('')}</select></div>
+            <div><label>Muhimlik</label><select name="priority"><option value="normal">Oddiy</option><option value="high">Yuqori</option><option value="urgent">Shoshilinch</option></select></div>
+            <div><label>Muddat</label><input type="date" name="dueDate"></div>
+            <div style="grid-column:1/-1"><label>Tavsif</label><textarea name="description" rows="2"></textarea></div>
+            <div><button type="submit" class="btn btn-primary">Topshiriq berish</button></div>
+          </form>
+        </div>`
+      : '';
+
+    const bodyHtml = `${assignForm}<div class="card">
+      <h2>Xizmat topshiriqlari (${tasks.rows.length})</h2>
+      ${tasks.rows.map((t) => `<div style="padding:10px 0;border-bottom:1px solid var(--border)">
+        <b>${esc(t.title)}</b> <span class="badge">${esc(t.priority)}</span> <span class="badge ${t.status === 'done' ? 'badge-ok' : 'badge-warn'}">${esc(t.status)}</span>
+        <br><small style="color:var(--muted)">Beruvchi: ${esc(t.assigner_name)} → Mas’ul: ${esc(t.assignee_name || t.target_role || 'Umumiy')}${t.due_date ? ` · Muddat: ${esc(t.due_date.toISOString().slice(0, 10))}` : ''}</small>
+        <p style="margin:4px 0">${esc(t.description)}</p>
+        ${t.status !== 'done' ? `<form method="post" action="${bp}/tasks/update-form/${t.id}" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+          <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
+          <input type="text" name="note" placeholder="Ijro izohi..." style="flex:1;min-width:180px">
+          <button type="submit" name="status" value="in_progress" class="btn btn-sm">Jarayonda</button>
+          <button type="submit" name="status" value="done" class="btn btn-sm btn-teal">Bajarildi</button>
+        </form>` : (t.completion_note ? `<small>Ijro izohi: ${esc(t.completion_note)}</small>` : '')}
+      </div>`).join('') || '<p>Topshiriqlar yo‘q.</p>'}
+    </div>`;
+    reply.type('text/html; charset=utf-8');
+    return renderAppShell({ user, activeKey: 'tasks', title: 'Xizmat topshiriqlari', bodyHtml, flash: { ok: qObj.ok, err: qObj.err } });
+  });
+
+  app.post('/tasks/create-form', async (req, reply) => {
+    const user = await requireAuth(req, reply);
+    if (!user) return;
+    if (!verifyCsrf(req, user)) return reply.code(403).send('CSRF xato');
+    if (!user.permissions.has('tasks.assign')) return reply.code(403).send('Ruxsat yo‘q');
+    const b = (req.body || {}) as Record<string, string>;
+    await query(
+      `INSERT INTO staff_tasks (title, description, assigned_by, assigned_to, target_role, priority, due_date)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::date)`,
+      [
+        String(b.title || '').trim().slice(0, 200),
+        String(b.description || '').slice(0, 2000),
+        user.id,
+        b.assignedTo ? Number(b.assignedTo) : null,
+        String(b.targetRole || ''),
+        ['low', 'normal', 'high', 'urgent'].includes(b.priority) ? b.priority : 'normal',
+        b.dueDate || null
+      ]
+    );
+    return reply.redirect(`${bp}/tasks?ok=${encodeURIComponent('Topshiriq yuborildi')}`);
+  });
+
+  app.post<{ Params: { id: string } }>('/tasks/update-form/:id', async (req, reply) => {
+    const user = await requireAuth(req, reply);
+    if (!user) return;
+    if (!verifyCsrf(req, user)) return reply.code(403).send('CSRF xato');
+    const b = (req.body || {}) as { status?: string; note?: string };
+    const status = b.status === 'done' ? 'done' : 'in_progress';
+    await query(
+      `UPDATE staff_tasks SET status = $1, completion_note = COALESCE(NULLIF($2, ''), completion_note), updated_at = NOW() WHERE id = $3`,
+      [status, String(b.note || '').slice(0, 500), Number(req.params.id)]
+    );
+    return reply.redirect(`${bp}/tasks?ok=${encodeURIComponent('Topshiriq holati yangilandi')}`);
   });
 
   app.get('/manage', async (req, reply) => {

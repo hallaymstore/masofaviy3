@@ -1,5 +1,6 @@
 import { config } from '../config.js';
 import type { AuthUser } from '../auth/session.js';
+import { ALL_ROLES } from '../security/rbac.js';
 
 export function esc(s: unknown): string {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({
@@ -169,50 +170,65 @@ export interface NavGroup {
 }
 
 export function buildNavGroups(user: AuthUser): NavGroup[] {
+  const isStudent = user.primaryRole === 'talaba';
+  const isTeacher = user.primaryRole === 'oqituvchi';
+
   const groups: NavGroup[] = [
     {
       title: 'Bosh sahifa',
       items: [
-        { href: '/', label: 'Boshqaruv paneli', ico: '⌂', key: 'home' },
+        { href: '/', label: isStudent ? 'Talaba kabineti' : isTeacher ? 'O‘qituvchi paneli' : 'Boshqaruv paneli', ico: '⌂', key: 'home' },
         { href: '/search', label: 'Umumiy qidiruv', ico: '⌕', key: 'search' },
-        { href: '/communications', label: 'Bildirishnoma va arizalar', ico: '✉', key: 'comm' }
-      ]
-    },
-    {
-      title: 'O‘quv jarayoni',
-      items: [
-        { href: '/live', label: 'Jonli darslar', ico: '◉', key: 'live' },
-        { href: '/schedule', label: 'Dars jadvali', ico: '▦', key: 'schedule' },
-        { href: '/courses', label: 'Topshiriqlar', ico: '✎', key: 'courses' },
-        { href: '/recordings', label: 'Dars yozuvlari', ico: '▶', key: 'recordings' }
-      ]
-    },
-    {
-      title: 'Nazorat va baholash',
-      items: [
-        { href: '/attendance', label: 'Davomat', ico: '✓', key: 'attendance' },
-        { href: '/grades', label: 'Elektron jurnal', ico: '★', key: 'grades' },
-        { href: '/exams', label: 'Testlar va nazorat', ico: '☑', key: 'exams' }
-      ]
-    },
-    {
-      title: 'Kutubxona',
-      items: [
-        { href: '/library', label: 'Elektron kutubxona', ico: '▤', key: 'library' }
+        { href: '/communications', label: 'E’lonlar va arizalar', ico: '✉', key: 'comm' }
       ]
     }
   ];
 
+  if (user.permissions.has('tasks.view') || user.permissions.has('tasks.assign')) {
+    groups[0].items.push({ href: '/tasks', label: 'Xizmat topshiriqlari', ico: '✓', key: 'tasks' });
+  }
+
+  const learningItems: NavItem[] = [
+    { href: '/schedule', label: 'Dars jadvali', ico: '▦', key: 'schedule' }
+  ];
+  if (user.permissions.has('live.join') || user.permissions.has('live.host')) {
+    learningItems.unshift({ href: '/live', label: 'Jonli darslar', ico: '◉', key: 'live' });
+  }
+  if (isStudent || isTeacher || user.permissions.has('grades.manage')) {
+    learningItems.push({ href: '/courses', label: 'Topshiriqlar', ico: '✎', key: 'courses' });
+    learningItems.push({ href: '/recordings', label: 'Dars yozuvlari', ico: '▶', key: 'recordings' });
+  }
+  groups.push({ title: 'O‘quv jarayoni', items: learningItems });
+
+  const assessItems: NavItem[] = [];
+  if (user.permissions.has('attendance.view')) assessItems.push({ href: '/attendance', label: 'Davomat', ico: '✓', key: 'attendance' });
+  if (user.permissions.has('grades.view')) assessItems.push({ href: '/grades', label: 'Elektron jurnal', ico: '★', key: 'grades' });
+  if (user.permissions.has('exams.take') || user.permissions.has('exams.manage')) {
+    assessItems.push({ href: '/exams', label: 'Testlar va nazorat', ico: '☑', key: 'exams' });
+  }
+  if (assessItems.length) {
+    groups.push({ title: 'Nazorat va baholash', items: assessItems });
+  }
+
+  if (user.permissions.has('library.view') || user.permissions.has('library.manage')) {
+    groups.push({
+      title: 'Kutubxona',
+      items: [{ href: '/library', label: user.permissions.has('library.manage') ? 'Kutubxona fondi' : 'Elektron kutubxona', ico: '▤', key: 'library' }]
+    });
+  }
+
   const mgmtItems: NavItem[] = [];
   if (user.permissions.has('admin.dashboard')) mgmtItems.push({ href: '/admin', label: 'Admin statistika', ico: '◫', key: 'admin' });
-  if (user.permissions.has('structure.manage') || user.permissions.has('schedule.manage') || user.permissions.has('users.manage')) {
+  if (user.permissions.has('rector.audit')) mgmtItems.push({ href: '/rector', label: 'Darslar va jadval nazorati', ico: '⚖', key: 'rector' });
+  if (user.permissions.has('employees.view')) mgmtItems.push({ href: '/directory', label: 'Xodimlar va o‘qituvchilar', ico: '♙', key: 'directory' });
+  if (user.permissions.has('structure.manage') || user.permissions.has('users.manage') || user.permissions.has('schedule.manage')) {
     mgmtItems.push({ href: '/manage', label: 'Tuzilma va import', ico: '⚙', key: 'manage' });
   }
-  if (user.permissions.has('monitoring.view')) {
-    mgmtItems.push({ href: '/monitoring', label: 'Server va SFU holati', ico: '⚡', key: 'monitoring' });
+  if (user.permissions.has('monitoring.view') || user.permissions.has('tech.bugs')) {
+    mgmtItems.push({ href: '/monitoring', label: 'Texnik nazorat va xatolar', ico: '⚡', key: 'monitoring' });
   }
   if (mgmtItems.length) {
-    groups.push({ title: 'Boshqaruv', items: mgmtItems });
+    groups.push({ title: 'Boshqaruv va nazorat', items: mgmtItems });
   }
 
   groups.push({
@@ -336,6 +352,13 @@ button,.btn{background:#0b4fd8;color:#fff;border-color:#0b4fd8;cursor:pointer;te
         <b style="font-size:15px">${esc(opts.title)}</b>
       </div>
       <div class="topbar-right">
+        ${opts.user.actualRole === 'superadmin' || opts.user.actualRole === 'admin' ? `<form method="post" action="${bp}/auth/switch-view-role" style="display:flex;gap:4px;align-items:center;margin:0">
+          <input type="hidden" name="_csrf" value="${esc(opts.user.csrfToken)}">
+          <select name="viewRole" aria-label="Rol panelini ko‘rish" style="padding:4px 8px;font-size:12px;width:auto">
+            ${ALL_ROLES.map((r) => `<option value="${esc(r.code)}" ${r.code === opts.user.primaryRole ? 'selected' : ''}>${esc(r.label)}</option>`).join('')}
+          </select>
+          <button type="submit" class="btn btn-sm">O‘tish</button>
+        </form>` : ''}
         <span class="badge badge-teal">${esc(opts.user.primaryRole)}</span>
         <span style="font-weight:600;font-size:13px">${esc(opts.user.fullName)}</span>
         <a class="btn btn-sm" href="${bp}/?mode=lite" title="Kuchsiz qurilmalar rejimi">Lite</a>
@@ -347,6 +370,14 @@ button,.btn{background:#0b4fd8;color:#fff;border-color:#0b4fd8;cursor:pointer;te
       </div>
     </header>
     <main class="content-wrap">
+      ${opts.user.isPreviewRole ? `<div class="alert alert-ok" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <span>Siz hozir <b>${esc(opts.user.primaryRole)}</b> panelini ko‘rish rejimidasiz (asl rolingiz: <b>${esc(opts.user.actualRole)}</b>).</span>
+        <form method="post" action="${bp}/auth/switch-view-role" style="margin:0">
+          <input type="hidden" name="_csrf" value="${esc(opts.user.csrfToken)}">
+          <input type="hidden" name="viewRole" value="${esc(opts.user.actualRole)}">
+          <button type="submit" class="btn btn-sm btn-primary">Asl panelga qaytish</button>
+        </form>
+      </div>` : ''}
       ${flashHtml}
       ${opts.bodyHtml}
     </main>

@@ -279,7 +279,19 @@ export async function registerStructureRoutes(app: FastifyInstance): Promise<voi
       login: z.string().min(3).max(80),
       password: z.string().min(8).max(128),
       fullName: z.string().min(3).max(160),
-      role: z.enum(['admin', 'rektor', 'prorektor', 'dekan', 'kafedra_mudiri', 'tyutor', 'texnik_xodim', 'oqituvchi', 'talaba']),
+      role: z.enum([
+        'admin',
+        'rektor',
+        'prorektor',
+        'dekan',
+        'dekan_orinbosari',
+        'kafedra_mudiri',
+        'tyutor',
+        'texnik_xodim',
+        'kutubxonachi',
+        'oqituvchi',
+        'talaba'
+      ]),
       groupId: z.coerce.number().int().positive().optional(),
       facultyId: z.coerce.number().int().positive().optional()
     }).safeParse(req.body);
@@ -289,10 +301,10 @@ export async function registerStructureRoutes(app: FastifyInstance): Promise<voi
     const pwHash = await hashPassword(d.password);
     const createdId = await withTransaction(async (client) => {
       const uRes = await client.query<{ id: number }>(
-        `INSERT INTO users (login, password_hash, full_name, auth_source, primary_role, is_active)
-         VALUES ($1, $2, $3, 'local', $4, TRUE)
+        `INSERT INTO users (login, password_hash, full_name, auth_source, primary_role, scope_faculty_id, is_active)
+         VALUES ($1, $2, $3, 'local', $4, $5, TRUE)
          RETURNING id`,
-        [d.login.trim().toLowerCase(), pwHash, d.fullName.trim(), d.role]
+        [d.login.trim().toLowerCase(), pwHash, d.fullName.trim(), d.role, d.facultyId ?? null]
       );
       const uid = uRes.rows[0].id;
       await client.query(

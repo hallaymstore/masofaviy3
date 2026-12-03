@@ -3,17 +3,20 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { config } from '../config.js';
 import { query } from '../db/pool.js';
 import { computeCsrfToken, randomToken, safeEqual, sha256Hex } from '../security/crypto.js';
-import { getUserPermissions } from '../security/rbac.js';
+import { getRolePermissions, getUserPermissions } from '../security/rbac.js';
 
 export const SESSION_COOKIE = 'm3_session';
 export const CSRF_COOKIE = 'm3_csrf';
 export const PROFILE_COOKIE = 'm3_profile';
+export const VIEW_ROLE_COOKIE = 'm3_view_role';
 
 export interface AuthUser {
   id: number;
   login: string;
   fullName: string;
   primaryRole: string;
+  actualRole: string;
+  isPreviewRole: boolean;
   authSource: string;
   mfaEnabled: boolean;
   mfaVerified: boolean;
@@ -128,6 +131,7 @@ export async function loadAuthUser(req: FastifyRequest): Promise<AuthUser | null
     auth_source: string;
     mfa_enabled: boolean;
     is_active: boolean;
+    scope_faculty_id: number | null;
     student_id: number | null;
     group_id: number | null;
     student_faculty_id: number | null;
@@ -136,7 +140,7 @@ export async function loadAuthUser(req: FastifyRequest): Promise<AuthUser | null
   }>(
     `SELECT
        s.id AS session_id, s.csrf_secret, s.mfa_verified, s.device_profile,
-       u.id AS user_id, u.login, u.full_name, u.primary_role, u.auth_source, u.mfa_enabled, u.is_active,
+       u.id AS user_id, u.login, u.full_name, u.primary_role, u.auth_source, u.mfa_enabled, u.is_active, u.scope_faculty_id,
        st.id AS student_id, st.group_id, st.faculty_id AS student_faculty_id,
        tc.id AS teacher_id, tc.faculty_id AS teacher_faculty_id
      FROM user_sessions s
@@ -159,14 +163,21 @@ export async function loadAuthUser(req: FastifyRequest): Promise<AuthUser | null
     [row.session_id]
   ).catch(() => {});
 
-  const permissions = await getUserPermissions(row.user_id, row.primary_role);
+  const realPermissions = await getUserPermissions(row.user_id, row.primary_role);
   const csrfToken = computeCsrfToken(rawToken, row.csrf_secret);
+
+  const requestedViewRole = String(req.cookies?.[VIEW_ROLE_COOKIE] || '').trim();
+  const canSwitch = realPermissions.has('panel.switch') && requestedViewRole && requestedViewRole !== row.primary_role;
+  const effectiveRole = canSwitch ? requestedViewRole : row.primary_role;
+  const permissions = canSwitch ? await getRolePermissions(effectiveRole) : realPermissions;
 
   return {
     id: row.user_id,
     login: row.login,
     fullName: row.full_name,
-    primaryRole: row.primary_role,
+    primaryRole: effectiveRole,
+    actualRole: row.primary_role,
+    isPreviewRole: Boolean(canSwitch),
     authSource: row.auth_source,
     mfaEnabled: row.mfa_enabled,
     mfaVerified: row.mfa_verified,
@@ -177,7 +188,7 @@ export async function loadAuthUser(req: FastifyRequest): Promise<AuthUser | null
     studentId: row.student_id,
     teacherId: row.teacher_id,
     groupId: row.group_id,
-    facultyId: row.student_faculty_id ?? row.teacher_faculty_id,
+    facultyId: row.scope_faculty_id ?? row.student_faculty_id ?? row.teacher_faculty_id,
     permissions
   };
 }
