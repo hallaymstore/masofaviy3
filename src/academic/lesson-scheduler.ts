@@ -47,12 +47,15 @@ export async function syncAutoLessonsAndLifecycle(): Promise<{ created: number; 
     delivery_mode: string;
   }>(
     `SELECT sc.id AS schedule_id, sc.subject_id, sub.name AS subject_name,
-            sc.group_id, g.name AS group_name, sc.teacher_id, t.user_id AS teacher_user_id,
+            sc.group_id, g.name AS group_name,
+            COALESCE(ssub.substitute_teacher_id, sc.teacher_id) AS teacher_id,
+            t.user_id AS teacher_user_id,
             to_char(sc.start_time, 'HH24:MI') AS start_hhmm, sc.delivery_mode
      FROM schedules sc
      JOIN subjects sub ON sub.id = sc.subject_id
      JOIN groups g ON g.id = sc.group_id
-     JOIN teachers t ON t.id = sc.teacher_id
+     LEFT JOIN schedule_substitutions ssub ON ssub.schedule_id = sc.id AND ssub.sub_date = $1::date
+     JOIN teachers t ON t.id = COALESCE(ssub.substitute_teacher_id, sc.teacher_id)
      WHERE sc.is_active = TRUE
        AND (sc.lesson_date = $1::date OR (sc.lesson_date IS NULL AND sc.weekday = $2))`,
     [dateStr, weekday]

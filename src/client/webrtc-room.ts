@@ -45,6 +45,7 @@ class LiveRoomClient {
   private micPermitted = false;
   private cameraPermitted = false;
   private speakerMuted = false;
+  private audioOnly = false;
   private hbTimer: number | null = null;
   private reconnectDelay = 1500;
   private iceServers: RTCIceServer[] = [];
@@ -182,7 +183,11 @@ class LiveRoomClient {
           await this.consume(pr.producerId);
         }
         this.renderParticipants(joinRes.participants || []);
+        if (joinRes.hasSlide) {
+          this.showRemoteSlide();
+        }
         this.setStatus('Ulangan (WebRTC)');
+        void this.refreshLiveAttendance();
 
         if (this.hbTimer) clearInterval(this.hbTimer);
         this.hbTimer = window.setInterval(() => {
@@ -224,6 +229,10 @@ class LiveRoomClient {
           await this.setupSendTransport().catch(() => {});
         }
         this.syncMediaButtons();
+      } else if (msg.type === 'slideUpdated') {
+        this.showRemoteSlide();
+      } else if (msg.type === 'slideCleared') {
+        this.hideRemoteSlide();
       } else if (msg.type === 'roomClosed') {
         this.setStatus('Dars yakunlandi');
         this.cleanup();
@@ -430,6 +439,53 @@ class LiveRoomClient {
     this.syncMediaButtons();
   }
 
+  private showRemoteSlide() {
+    const box = document.getElementById('stageSlideBox');
+    const img = document.getElementById('stageSlideImg') as HTMLImageElement | null;
+    if (box && img) {
+      img.src = `${this.cfg.basePath}/api/rooms/${this.cfg.roomId}/snapshot.jpg?t=${Date.now()}`;
+      box.classList.remove('hidden');
+    }
+  }
+
+  private hideRemoteSlide() {
+    document.getElementById('stageSlideBox')?.classList.add('hidden');
+  }
+
+  public async toggleAudioOnly() {
+    this.audioOnly = !this.audioOnly;
+    const nextProfile = this.audioOnly ? 'ultra_lite' : 'standard';
+    const sel = document.getElementById('mediaProfileSelect') as HTMLSelectElement | null;
+    if (sel) sel.value = nextProfile;
+    document.getElementById('stageBox')?.classList.toggle('audio-only-mode', this.audioOnly);
+    const btn = document.getElementById('btnAudioOnly');
+    if (btn) {
+      btn.classList.toggle('is-on', this.audioOnly);
+      btn.textContent = this.audioOnly ? '🎧 Audio rejim: Yoniq' : '🎧 Audio rejim';
+    }
+    await this.rpc('setProfile', { profile: nextProfile }).catch(() => {});
+  }
+
+  private async refreshLiveAttendance() {
+    const box = document.getElementById('roomAttendanceBox');
+    if (!box) return;
+    const r = await fetch(`${this.cfg.basePath}/api/rooms/${this.cfg.roomId}/attendance-summary`)
+      .then((x) => x.json())
+      .catch(() => null);
+    if (!r?.ok || !Array.isArray(r.attendees)) return;
+    if (!r.attendees.length) {
+      box.innerHTML = '<small style="color:var(--muted)">Hali talabalar qayd etilmagan.</small>';
+      return;
+    }
+    box.innerHTML = r.attendees
+      .slice(0, 30)
+      .map(
+        (a: any) =>
+          `<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--border);font-size:12.5px"><span>${a.full_name}</span><b>${Math.round((Number(a.total_seconds) || 0) / 60)} daq</b></div>`
+      )
+      .join('');
+  }
+
   public toggleSpeakerMute() {
     this.speakerMuted = !this.speakerMuted;
     document.querySelectorAll<HTMLAudioElement>('#stageVideos audio').forEach((a) => {
@@ -475,25 +531,41 @@ class LiveRoomClient {
     const box = document.getElementById('participantsList');
     if (!box) return;
     box.innerHTML = '';
-    for (const p of list) {
+    // Put raised hands at top so teacher immediately notices them
+    const sorted = [...list].sort((a, b) => Number(Boolean(b.handRaised)) - Number(Boolean(a.handRaised)));
+    const raisedCount = sorted.filter((p) => p.handRaised).length;
+    const badgeEl = document.getElementById('participantsRaisedBadge');
+    if (badgeEl) {
+      badgeEl.textContent = raisedCount > 0 ? `✋ ${raisedCount}` : `${sorted.length}`;
+    }
+    for (const p of sorted) {
       const row = document.createElement('div');
-      row.style.cssText = 'display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--border);gap:6px';
+      row.style.cssText = `display:flex;justify-content:space-between;align-items:center;padding:6px 4px;border-bottom:1px solid var(--border);gap:6px;${p.handRaised ? 'background:var(--warn-soft);border-radius:6px' : ''}`;
       const left = document.createElement('span');
-      left.textContent = `${p.fullName} (${p.role})${p.handRaised ? ' ✋' : ''}`;
+      left.style.fontSize = '13px';
+      left.textContent = `${p.fullName} (${p.role})${p.handRaised ? ' ✋ Qo‘l ko‘tardi' : ''}`;
       row.appendChild(left);
 
       if (this.cfg.isHost && p.peerId !== this.peerId) {
         const btns = document.createElement('div');
+        btns.style.cssText = 'display:flex;gap:4px;flex-shrink:0';
         const micBtn = document.createElement('button');
         micBtn.type = 'button';
-        micBtn.className = 'btn btn-sm';
-        micBtn.textContent = p.micPermitted ? 'Mic -' : 'Mic +';
+        micBtn.className = `btn btn-sm ${p.micPermitted ? 'btn-teal' : ''}`;
+        micBtn.textContent = p.micPermitted ? 'Mic ✓' : 'Mic +';
         micBtn.onclick = () => this.rpc('grantPermission', { targetPeerId: p.peerId, mic: !p.micPermitted });
+        const camBtn = document.createElement('button');
+        camBtn.type = 'button';
+        camBtn.className = `btn btn-sm ${p.cameraPermitted ? 'btn-teal' : ''}`;
+        camBtn.textContent = p.cameraPermitted ? 'Kam ✓' : 'Kam +';
+        camBtn.onclick = () => this.rpc('grantPermission', { targetPeerId: p.peerId, camera: !p.cameraPermitted });
         btns.appendChild(micBtn);
+        btns.appendChild(camBtn);
         row.appendChild(btns);
       }
       box.appendChild(row);
     }
+    void this.refreshLiveAttendance();
   }
 
   private syncMediaButtons() {
@@ -532,7 +604,94 @@ class LiveRoomClient {
     document.getElementById('btnCam')?.addEventListener('click', () => void this.toggleCamera());
     document.getElementById('btnScreen')?.addEventListener('click', () => void this.toggleScreen());
     document.getElementById('btnMuteSpeaker')?.addEventListener('click', () => this.toggleSpeakerMute());
+    document.getElementById('btnAudioOnly')?.addEventListener('click', () => void this.toggleAudioOnly());
     document.getElementById('btnFullscreen')?.addEventListener('click', () => this.toggleFullscreen());
+
+    document.getElementById('btnSlideMode')?.addEventListener('click', () => {
+      document.getElementById('slideBoardBar')?.classList.toggle('hidden');
+    });
+
+    const uploadSlideInp = document.getElementById('slideUploadInput') as HTMLInputElement | null;
+    if (uploadSlideInp && this.cfg.isHost) {
+      uploadSlideInp.addEventListener('change', () => {
+        const file = uploadSlideInp.files?.[0];
+        if (!file) return;
+        const img = new Image();
+        const url = URL.createObjectURL(file);
+        img.onload = async () => {
+          const maxW = 960;
+          const scale = Math.min(1, maxW / Math.max(1, img.width));
+          const c = document.createElement('canvas');
+          c.width = Math.round(img.width * scale);
+          c.height = Math.round(img.height * scale);
+          const ctx = c.getContext('2d');
+          ctx?.drawImage(img, 0, 0, c.width, c.height);
+          URL.revokeObjectURL(url);
+          const b64 = c.toDataURL('image/jpeg', 0.72);
+          await fetch(`${this.cfg.basePath}/api/rooms/${this.cfg.roomId}/snapshot`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': this.cfg.csrfToken },
+            body: JSON.stringify({ imageBase64: b64 })
+          }).catch(() => {});
+        };
+        img.src = url;
+      });
+    }
+
+    const wbCanvas = document.getElementById('slideCanvas') as HTMLCanvasElement | null;
+    if (wbCanvas && this.cfg.isHost) {
+      const ctx = wbCanvas.getContext('2d');
+      if (ctx) {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, wbCanvas.width, wbCanvas.height);
+        ctx.strokeStyle = '#0b4fd8';
+        ctx.lineWidth = 3;
+        ctx.lineCap = 'round';
+        let drawing = false;
+        const pt = (ev: PointerEvent) => {
+          const rect = wbCanvas.getBoundingClientRect();
+          return {
+            x: ((ev.clientX - rect.left) / rect.width) * wbCanvas.width,
+            y: ((ev.clientY - rect.top) / rect.height) * wbCanvas.height
+          };
+        };
+        wbCanvas.addEventListener('pointerdown', (ev) => {
+          drawing = true;
+          const p = pt(ev);
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+        });
+        wbCanvas.addEventListener('pointermove', (ev) => {
+          if (!drawing) return;
+          const p = pt(ev);
+          ctx.lineTo(p.x, p.y);
+          ctx.stroke();
+        });
+        const stopDraw = () => { drawing = false; };
+        wbCanvas.addEventListener('pointerup', stopDraw);
+        wbCanvas.addEventListener('pointerleave', stopDraw);
+
+        document.getElementById('btnWbClear')?.addEventListener('click', () => {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, wbCanvas.width, wbCanvas.height);
+        });
+        document.getElementById('btnWbSend')?.addEventListener('click', async () => {
+          const b64 = wbCanvas.toDataURL('image/jpeg', 0.72);
+          await fetch(`${this.cfg.basePath}/api/rooms/${this.cfg.roomId}/snapshot`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': this.cfg.csrfToken },
+            body: JSON.stringify({ imageBase64: b64 })
+          }).catch(() => {});
+        });
+      }
+    }
+
+    document.getElementById('btnSlideClearRemote')?.addEventListener('click', async () => {
+      await fetch(`${this.cfg.basePath}/api/rooms/${this.cfg.roomId}/snapshot`, {
+        method: 'DELETE',
+        headers: { 'X-CSRF-Token': this.cfg.csrfToken }
+      }).catch(() => {});
+    });
 
     document.getElementById('btnToggleOverlayChat')?.addEventListener('click', () => {
       const ov = document.getElementById('stageChatOverlay');

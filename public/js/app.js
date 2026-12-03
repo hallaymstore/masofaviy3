@@ -67,6 +67,38 @@
   }
 
   // Lazy-load modern WebRTC bundle ONLY when on a live room page
+  // Auto-save exam answers in background so brief network drops don't lose work
+  const examForm = document.getElementById('examAttemptForm');
+  if (examForm) {
+    const draftUrl = examForm.getAttribute('data-draft-url') || '';
+    const csrf = examForm.getAttribute('data-csrf') || '';
+    const storageKey = 'm3_exam_draft_' + (examForm.getAttribute('data-attempt-id') || '0');
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey) || '{}');
+      Object.keys(saved).forEach((k) => {
+        const inp = examForm.querySelector(`input[name="${k}"][value="${saved[k]}"]`);
+        if (inp) inp.checked = true;
+      });
+    } catch {}
+    examForm.addEventListener('change', () => {
+      const answers = {};
+      examForm.querySelectorAll('input[type="radio"]:checked').forEach((el) => {
+        answers[el.name] = el.value;
+      });
+      try { localStorage.setItem(storageKey, JSON.stringify(answers)); } catch {}
+      if (draftUrl) {
+        fetch(draftUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+          body: JSON.stringify({ answers })
+        }).catch(() => {});
+      }
+    });
+    examForm.addEventListener('submit', () => {
+      try { localStorage.removeItem(storageKey); } catch {}
+    });
+  }
+
   const roomRoot = document.getElementById('webrtcRoomRoot');
   if (roomRoot) {
     const ver = document.documentElement.getAttribute('data-asset-ver') || '';

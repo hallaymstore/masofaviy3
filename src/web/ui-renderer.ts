@@ -3,6 +3,77 @@ import type { AuthUser } from '../auth/session.js';
 import { ALL_ROLES } from '../security/rbac.js';
 
 export const ASSET_VER = Date.now().toString(36);
+export const WEEKDAYS = ['', 'Dushanba', 'Seshanba', 'Chorshanba', 'Payshanba', 'Juma', 'Shanba', 'Yakshanba'];
+const ROLE_LABEL_MAP = new Map<string, string>(ALL_ROLES.map((r) => [r.code, r.label]));
+
+export function roleLabel(code: string): string {
+  return ROLE_LABEL_MAP.get(code) || code;
+}
+
+export function localTodayWeekday(): number {
+  const localMs = Date.now() + config.utcOffsetMinutes * 60_000;
+  const d = new Date(localMs).getUTCDay();
+  return d === 0 ? 7 : d;
+}
+
+export function localNowHHMM(): string {
+  const localMs = Date.now() + config.utcOffsetMinutes * 60_000;
+  return new Date(localMs).toISOString().slice(11, 16);
+}
+
+export function fmtDate(d: Date | string | null | undefined, withTime = false): string {
+  if (!d) return '—';
+  const dt = d instanceof Date ? d : new Date(d);
+  if (Number.isNaN(dt.getTime())) return '—';
+  const shifted = new Date(dt.getTime() + config.utcOffsetMinutes * 60_000);
+  const iso = shifted.toISOString();
+  return withTime ? `${iso.slice(0, 10)} ${iso.slice(11, 16)}` : iso.slice(0, 10);
+}
+
+export function lessonTypeBadge(t: string): string {
+  if (t === 'practice') return '<span class="badge badge-blue">Amaliy</span>';
+  if (t === 'seminar') return '<span class="badge badge-violet">Seminar</span>';
+  if (t === 'lab') return '<span class="badge badge-warn">Labaratoriya</span>';
+  return '<span class="badge badge-teal">Ma’ruza</span>';
+}
+
+export function execStatusBadge(m: string | null | undefined, secs = 0): string {
+  if (m === 'online_held') return `<span class="badge badge-ok">Onlayn o‘tildi (${Math.max(5, Math.round(secs / 60))} daq)</span>`;
+  if (m === 'offline_held') return '<span class="badge">Offline o‘tilgan</span>';
+  if (m === 'live_active') return `<span class="badge badge-ok"><span class="live-dot"></span>Hozir jonli (${Math.floor(secs / 60)} daq)</span>`;
+  if (m === 'test_short') return `<span class="badge badge-warn">Qisqa test (${secs} s)</span>`;
+  return '<span class="badge badge-teal">Rejada (80 daq)</span>';
+}
+
+export function controlTypeLabel(c: string): string {
+  if (c === 'midterm') return 'Oraliq nazorat';
+  if (c === 'final') return 'Yakuniy nazorat';
+  if (c === 'total') return 'Umumiy natija';
+  if (c === 'attendance') return 'Davomat bali';
+  return 'Joriy baho';
+}
+
+export function gradeSourceLabel(s: string): string {
+  if (s === 'hemis_sync') return 'HEMIS';
+  if (s === 'assignment') return 'Topshiriq';
+  if (s === 'exam') return 'Test';
+  if (s === 'attendance_auto') return 'Avto davomat';
+  return 'O‘qituvchi';
+}
+
+export function attendanceStatusBadge(st: string): string {
+  if (st === 'present') return '<span class="badge badge-ok">Qatnashdi</span>';
+  if (st === 'late') return '<span class="badge badge-warn">Kechikdi</span>';
+  if (st === 'excused') return '<span class="badge badge-blue">Sababli</span>';
+  return '<span class="badge badge-err">Qatnashmadi</span>';
+}
+
+export function attendanceMethodLabel(m: string): string {
+  if (m === 'hemis_sync') return 'HEMIS';
+  if (m === 'live_auto') return 'Jonli dars (avto)';
+  if (m === 'qr_pin') return 'QR / PIN';
+  return 'Qo‘lda';
+}
 
 export function esc(s: unknown): string {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({
@@ -191,6 +262,7 @@ export function buildNavGroups(user: AuthUser): NavGroup[] {
   }
 
   const learningItems: NavItem[] = [
+    { href: '/subjects', label: 'Mening fanlarim', ico: '▤', key: 'subjects' },
     { href: '/schedule', label: 'Dars jadvali', ico: '▦', key: 'schedule' }
   ];
   if (user.permissions.has('live.join') || user.permissions.has('live.host')) {
@@ -236,7 +308,8 @@ export function buildNavGroups(user: AuthUser): NavGroup[] {
   groups.push({
     title: 'Sozlamalar',
     items: [
-      { href: '/profile', label: 'Profil va xavfsizlik', ico: '◎', key: 'profile' }
+      { href: '/profile', label: 'Profil va xavfsizlik', ico: '◎', key: 'profile' },
+      { href: '/bugs', label: 'Muammo xabar qilish', ico: '⚑', key: 'bugs' }
     ]
   });
   return groups;
@@ -324,8 +397,10 @@ button,.btn{display:inline-block;font:inherit;font-weight:700;padding:7px 12px;b
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0b4fd8">
 <title>${esc(opts.title)} · ${esc(config.institutionShort)} Masofaviy 3</title>
 <link rel="icon" href="${bp}/public/img/qdtu-logo.png">
+<link rel="manifest" href="${bp}/public/manifest.webmanifest">
 <link rel="stylesheet" href="${bp}/public/css/app.css?v=${ASSET_VER}">
 </head>
 <body>

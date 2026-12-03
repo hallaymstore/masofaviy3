@@ -20,6 +20,7 @@ import {
   syncHemisStudentEducationData,
   upsertHemisStudent
 } from '../hemis/hemis-client.js';
+import { finalizeLiveRoom } from '../media/routes.js';
 import { resourceEngine } from '../monitoring/resource-engine.js';
 import { writeAuditLog } from '../security/audit.js';
 import {
@@ -32,73 +33,23 @@ import {
 } from '../security/crypto.js';
 import { ALL_ROLES } from '../security/rbac.js';
 import { getStorageQuotaStatus, saveUploadedStream } from '../storage/file-store.js';
-import { esc, renderAppShell, renderLoginPage, renderSvgBarChart } from './ui-renderer.js';
-
-const WEEKDAYS = ['', 'Dushanba', 'Seshanba', 'Chorshanba', 'Payshanba', 'Juma', 'Shanba', 'Yakshanba'];
-const ROLE_LABEL_MAP = new Map<string, string>(ALL_ROLES.map((r) => [r.code, r.label]));
-
-function roleLabel(code: string): string {
-  return ROLE_LABEL_MAP.get(code) || code;
-}
-
-function localTodayWeekday(): number {
-  const localMs = Date.now() + config.utcOffsetMinutes * 60_000;
-  const d = new Date(localMs).getUTCDay();
-  return d === 0 ? 7 : d;
-}
-
-function fmtDate(d: Date | string | null | undefined, withTime = false): string {
-  if (!d) return '—';
-  const dt = d instanceof Date ? d : new Date(d);
-  if (Number.isNaN(dt.getTime())) return '—';
-  const shifted = new Date(dt.getTime() + config.utcOffsetMinutes * 60_000);
-  const iso = shifted.toISOString();
-  return withTime ? `${iso.slice(0, 10)} ${iso.slice(11, 16)}` : iso.slice(0, 10);
-}
-
-function lessonTypeBadge(t: string): string {
-  if (t === 'practice') return '<span class="badge badge-blue">Amaliy</span>';
-  if (t === 'seminar') return '<span class="badge badge-violet">Seminar</span>';
-  if (t === 'lab') return '<span class="badge badge-warn">Labaratoriya</span>';
-  return '<span class="badge badge-teal">Ma’ruza</span>';
-}
-
-function execStatusBadge(m: string | null | undefined, secs = 0): string {
-  if (m === 'online_held') return `<span class="badge badge-ok">Onlayn o‘tildi (${Math.max(5, Math.round(secs / 60))} daq)</span>`;
-  if (m === 'offline_held') return '<span class="badge">Offline o‘tilgan</span>';
-  if (m === 'live_active') return `<span class="badge badge-ok"><span class="live-dot"></span>Hozir jonli (${Math.floor(secs / 60)} daq)</span>`;
-  if (m === 'test_short') return `<span class="badge badge-warn">Qisqa test (${secs} s)</span>`;
-  return '<span class="badge badge-teal">Rejada (80 daq)</span>';
-}
-
-function controlTypeLabel(c: string): string {
-  if (c === 'midterm') return 'Oraliq nazorat';
-  if (c === 'final') return 'Yakuniy nazorat';
-  if (c === 'total') return 'Umumiy natija';
-  if (c === 'attendance') return 'Davomat bali';
-  return 'Joriy baho';
-}
-
-function gradeSourceLabel(s: string): string {
-  if (s === 'hemis_sync') return 'HEMIS';
-  if (s === 'assignment') return 'Topshiriq';
-  if (s === 'exam') return 'Test';
-  if (s === 'attendance_auto') return 'Avto davomat';
-  return 'O‘qituvchi';
-}
-
-function attendanceStatusBadge(st: string): string {
-  if (st === 'present') return '<span class="badge badge-ok">Qatnashdi</span>';
-  if (st === 'late') return '<span class="badge badge-warn">Kechikdi</span>';
-  if (st === 'excused') return '<span class="badge badge-blue">Sababli</span>';
-  return '<span class="badge badge-err">Qatnashmadi</span>';
-}
-
-function attendanceMethodLabel(m: string): string {
-  if (m === 'hemis_sync') return 'HEMIS';
-  if (m === 'live_auto') return 'Jonli dars (avto)';
-  return 'Qo‘lda';
-}
+import {
+  attendanceMethodLabel,
+  attendanceStatusBadge,
+  controlTypeLabel,
+  esc,
+  execStatusBadge,
+  fmtDate,
+  gradeSourceLabel,
+  lessonTypeBadge,
+  localNowHHMM,
+  localTodayWeekday,
+  renderAppShell,
+  renderLoginPage,
+  renderSvgBarChart,
+  roleLabel,
+  WEEKDAYS
+} from './ui-renderer.js';
 
 export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
   const bp = config.basePath;
@@ -524,6 +475,26 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
 
     const p = hp.rows[0];
     const todayOnlySchedules = nextSchedules.rows.filter((s) => s.weekday === todayWd);
+
+    const toMins = (hhmm: string) => {
+      const [h, m] = hhmm.split(':').map(Number);
+      return (h || 0) * 60 + (m || 0);
+    };
+    const nowM = toMins(localNowHHMM());
+    const runningLesson = todayOnlySchedules.find((s) => nowM >= toMins(s.start_time) && nowM <= toMins(s.end_time));
+    const upcomingLesson = todayOnlySchedules.find((s) => toMins(s.start_time) > nowM);
+    const countdownBanner = runningLesson
+      ? `<div class="alert alert-ok" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+          <span><span class="live-dot"></span><b>Hozir dars vaqti:</b> ${esc(runningLesson.subject_name)} (${esc(runningLesson.start_time)}–${esc(runningLesson.end_time)} · Xona: ${esc(runningLesson.room || 'Onlayn')})</span>
+          ${runningLesson.active_room_id ? `<a class="btn btn-sm btn-teal" href="${bp}/room/${esc(runningLesson.active_room_id)}">Jonli xonaga kirish →</a>` : `<a class="btn btn-sm" href="${bp}/schedule?day=today">Jadvalda ko‘rish</a>`}
+        </div>`
+      : upcomingLesson
+      ? `<div class="card" style="background:linear-gradient(90deg,var(--warn-soft),var(--surface));border-left:4px solid var(--warn);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:12px 16px">
+          <span>⏱ <b>Keyingi dars ${toMins(upcomingLesson.start_time) - nowM} daqiqadan so‘ng:</b> ${esc(upcomingLesson.subject_name)} (${esc(upcomingLesson.start_time)}–${esc(upcomingLesson.end_time)} · Xona: ${esc(upcomingLesson.room || 'Onlayn')})</span>
+          ${upcomingLesson.active_room_id ? `<a class="btn btn-sm btn-teal" href="${bp}/room/${esc(upcomingLesson.active_room_id)}">Dars xonasi →</a>` : ''}
+        </div>`
+      : '';
+
     const bodyHtml = `
       <div class="hero-banner">
         <div>
@@ -533,12 +504,13 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
           </div>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <a class="btn btn-sm btn-primary" href="${bp}/live">◉ Jonli darslar</a>
-          <a class="btn btn-sm btn-teal" href="${bp}/schedule">▦ Dars jadvali</a>
-          <a class="btn btn-sm" href="${bp}/courses">✎ Topshiriqlar</a>
+          <a class="btn btn-sm btn-primary" href="${bp}/subjects">▤ Mening fanlarim</a>
+          <a class="btn btn-sm btn-teal" href="${bp}/live">◉ Jonli darslar</a>
+          <a class="btn btn-sm" href="${bp}/schedule">▦ Dars jadvali</a>
           <a class="btn btn-sm" href="${bp}/grades">★ Baholar</a>
         </div>
       </div>
+      ${countdownBanner}
 
       <div class="grid grid-4" style="margin-bottom:14px">
         <div class="kpi blue"><div class="kpi-val">${todayRooms.rows.length}</div><div class="kpi-lbl">Hozirgi faol jonli darslar</div></div>
@@ -638,11 +610,12 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
 
     const rows = await query<{
       weekday: number; start_time: string; end_time: string; subject_name: string;
-      group_name: string; teacher_name: string; room: string; lesson_type: string; delivery_mode: string;
+      group_name: string; teacher_name: string; sub_teacher_name: string | null; room: string; lesson_type: string; delivery_mode: string;
       active_room_id: string | null; exec_mode: string | null; teacher_secs: number;
     }>(
       `SELECT s.weekday, to_char(s.start_time,'HH24:MI') AS start_time, to_char(s.end_time,'HH24:MI') AS end_time,
               sub.name AS subject_name, g.name AS group_name, u.full_name AS teacher_name,
+              usub.full_name AS sub_teacher_name,
               s.room, s.lesson_type, s.delivery_mode,
               COALESCE(lr_act.id, l_today.live_room_id) AS active_room_id,
               l_today.execution_mode AS exec_mode,
@@ -652,11 +625,14 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
        JOIN groups g ON g.id = s.group_id
        JOIN teachers t ON t.id = s.teacher_id
        JOIN users u ON u.id = t.user_id
+       LEFT JOIN schedule_substitutions ssub ON ssub.schedule_id = s.id AND ssub.sub_date = CURRENT_DATE
+       LEFT JOIN teachers tsub ON tsub.id = ssub.substitute_teacher_id
+       LEFT JOIN users usub ON usub.id = tsub.user_id
        LEFT JOIN live_rooms lr_act ON lr_act.schedule_id = s.id AND lr_act.status = 'active'
        LEFT JOIN lessons l_today ON l_today.schedule_id = s.id AND l_today.lesson_date = CURRENT_DATE
        WHERE s.is_active = TRUE
          AND ($1::bigint IS NULL OR s.group_id = $1)
-         AND ($2::bigint IS NULL OR s.teacher_id = $2)
+         AND ($2::bigint IS NULL OR s.teacher_id = $2 OR ssub.substitute_teacher_id = $2)
        ORDER BY s.weekday, s.start_time LIMIT 250`,
       [user.primaryRole === 'talaba' ? user.groupId ?? 0 : null, user.primaryRole === 'oqituvchi' ? user.teacherId ?? 0 : null]
     );
@@ -692,7 +668,7 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
             <span class="badge">${esc(r.group_name)}</span>
             ${r.room ? `<span class="badge">Xona: ${esc(r.room)}</span>` : ''}
           </div>
-          <div style="font-size:12px;color:var(--muted);margin-top:3px">O‘qituvchi: ${esc(r.teacher_name)}</div>
+          <div style="font-size:12px;color:var(--muted);margin-top:3px">O‘qituvchi: ${r.sub_teacher_name && isToday ? `<b>${esc(r.sub_teacher_name)}</b> <span class="badge badge-warn">Almashtirilgan</span>` : esc(r.teacher_name)}</div>
         </div>
       </div>
       <div style="display:flex;flex-direction:column;align-items:flex-end;gap:5px;flex-shrink:0">
@@ -927,7 +903,23 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
 
         <div class="room-layout">
           <div id="stageBox" class="stage-box">
+            <div id="stageSlideBox" class="stage-slide-box hidden">
+              <img id="stageSlideImg" alt="O‘qituvchi slaydi yoki doska" src="">
+            </div>
+            <div class="audio-only-notice">🎧 <b>Faqat audio rejim yoqilgan</b> — video o‘chirilgan, internet trafigi minimal darajada sarflanmoqda.</div>
             <div id="stageVideos" class="stage-videos"></div>
+            ${isHost ? `<div id="slideBoardBar" class="slide-board-bar hidden">
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px">
+                <b style="font-size:13px">Yengil Slayd va Doska (2G/3G uchun mos)</b>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                  <input type="file" id="slideUploadInput" accept="image/*" style="width:auto;font-size:12px;background:#0f172a;color:#fff;border-color:#334155">
+                  <button type="button" id="btnWbClear" class="btn btn-sm">Tozalash</button>
+                  <button type="button" id="btnWbSend" class="btn btn-sm btn-teal">Doskani yuborish →</button>
+                  <button type="button" id="btnSlideClearRemote" class="btn btn-sm btn-danger">Slaydni yopish</button>
+                </div>
+              </div>
+              <canvas id="slideCanvas" width="760" height="320"></canvas>
+            </div>` : ''}
             <div id="stageChatOverlay" class="stage-chat-overlay hidden">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
                 <b style="font-size:12.5px">Jonli Chat</b>
@@ -942,8 +934,9 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
             <div class="stage-controls">
               <button type="button" id="btnMic" class="ico-btn" title="Mikrofon (DSP shovqin filtrli)">🎤 Mic</button>
               <button type="button" id="btnCam" class="ico-btn" title="Kamera">📷 Kamera</button>
-              ${isHost ? '<button type="button" id="btnScreen" class="ico-btn" title="Ekran ulashish (PiP bilan)">🖥 Ekran</button>' : ''}
+              ${isHost ? '<button type="button" id="btnScreen" class="ico-btn" title="Ekran ulashish (PiP bilan)">🖥 Ekran</button><button type="button" id="btnSlideMode" class="ico-btn" title="Slayd / Doska ulashish (kam trafik)">📑 Slayd / Doska</button>' : ''}
               ${isHost ? '<button type="button" id="btnMuteAll" class="ico-btn" title="Talabalar mikrofonini o‘chirish">🔇 Hammani o‘chir</button>' : '<button type="button" id="btnHand" class="ico-btn" title="Qo‘l ko‘tarish">✋ Qo‘l</button>'}
+              <button type="button" id="btnAudioOnly" class="ico-btn" title="Videoni yashirib faqat audio rejimiga o‘tish">🎧 Audio rejim</button>
               <button type="button" id="btnMuteSpeaker" class="ico-btn" title="Yaqin qurilma rejimi: chiyillashni oldini olish uchun dinamikni o‘chirish">🔊 Ovoz</button>
               <button type="button" id="btnToggleOverlayChat" class="ico-btn" title="Chat oynasini ochish/yopish">💬 Chat</button>
               ${isHost ? '<button type="button" id="btnRecStart" class="ico-btn" title="Darsni yozib olish">⏺ Yozish</button><button type="button" id="btnRecStop" class="ico-btn" title="Yozuvni to‘xtatish">⏹ To‘xtat</button>' : ''}
@@ -953,11 +946,15 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
 
           <div>
             <div class="card">
-              <h3>Qatnashchilar</h3>
+              <div class="section-head"><h3>Qatnashchilar</h3><span id="participantsRaisedBadge" class="badge badge-teal">0</span></div>
               <div id="participantsList" style="max-height:180px;overflow-y:auto"><small style="color:var(--muted)">Yuklanmoqda...</small></div>
             </div>
             <div class="card">
-              <h3>Chat va Savol-javob</h3>
+              <div class="section-head"><h3>Jonli davomat (Avto)</h3><a class="btn btn-sm" href="${bp}/attendance">Jurnal</a></div>
+              <div id="roomAttendanceBox" style="max-height:130px;overflow-y:auto"><small style="color:var(--muted)">Yuklanmoqda...</small></div>
+            </div>
+            <div class="card">
+              <div class="section-head"><h3>Chat va Savol-javob</h3></div>
               <div id="roomChatLog" class="chat-log"></div>
               <form id="roomChatForm" style="display:flex;gap:6px;flex-direction:column">
                 <div style="display:flex;gap:6px">
@@ -997,7 +994,7 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
     const user = await requireAuth(req, reply);
     if (!user) return;
     if (!verifyCsrf(req, user)) return reply.code(403).send('CSRF xato');
-    await query(`UPDATE live_rooms SET status = 'ended', ended_at = NOW() WHERE id = $1`, [req.params.id]);
+    await finalizeLiveRoom(req.params.id);
     return reply.redirect(`${bp}/live`);
   });
 
@@ -1225,7 +1222,7 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
   app.get('/attendance', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
-    const q = (req.query || {}) as { ok?: string; err?: string };
+    const q = (req.query || {}) as { ok?: string; err?: string; qr?: string };
     const [rows, students, schedules] = await Promise.all([
       query<{ attendance_date: Date; status: string; total_seconds: number; late_minutes: number; method: string; student_name: string; subject_name: string }>(
         `SELECT a.attendance_date, a.status, a.total_seconds, a.late_minutes, a.method, u.full_name AS student_name,
@@ -1271,7 +1268,29 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
     const excusedCnt = rows.rows.filter((r) => r.status === 'excused').length;
     const attRate = rows.rows.length ? Math.round(((presentCnt + lateCnt + excusedCnt) / rows.rows.length) * 100) : 100;
 
-    const bodyHtml = `${markForm}
+    const qrBoxHtml = `
+      <div class="grid grid-2" style="margin-bottom:14px">
+        ${user.permissions.has('attendance.manage') ? `<div class="item-card accent-teal">
+          <div class="section-head"><h3>Auditoriya QR / PIN davomati (Kunduzgi)</h3><span class="badge badge-teal">2 daqiqa amal qiladi</span></div>
+          ${q.qr ? `<div class="alert alert-ok" style="font-size:15px">Faol kod: <b style="font-size:20px;letter-spacing:2px">${esc(q.qr)}</b><br><small>Tezkor havola: <code>${esc(config.publicBaseUrl)}/attendance/qr/${esc(q.qr)}</code></small></div>` : ''}
+          <form method="post" action="${bp}/attendance/qr-generate-form" style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
+            <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
+            <div style="flex:1;min-width:180px"><label>Darsni tanlang</label><select name="scheduleId"><option value="">— Umumiy dars —</option>${schedules.rows.map((sc) => `<option value="${sc.id}">${esc(sc.group_name)} · ${esc(sc.subject_name)}</option>`).join('')}</select></div>
+            <button type="submit" class="btn btn-teal">Kod yaratish</button>
+          </form>
+        </div>` : ''}
+        ${user.studentId ? `<div class="item-card accent-blue">
+          <div class="section-head"><h3>Dars kodi (QR/PIN) bilan davomat belgilash</h3></div>
+          <p style="margin:0 0 8px;color:var(--muted);font-size:13px">O‘qituvchi auditoriyada e’lon qilgan 6 belgili kodni kiriting:</p>
+          <form method="post" action="${bp}/attendance/qr-checkin-form" style="display:flex;gap:8px;align-items:center">
+            <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
+            <input type="text" name="token" required maxlength="12" placeholder="Masalan: A4K91B" style="text-transform:uppercase;letter-spacing:2px;font-weight:700">
+            <button type="submit" class="btn btn-primary">Tasdiqlash ✓</button>
+          </form>
+        </div>` : ''}
+      </div>`;
+
+    const bodyHtml = `${qrBoxHtml}${markForm}
       <div class="grid grid-4" style="margin-bottom:14px">
         <div class="kpi ok"><div class="kpi-val">${presentCnt}</div><div class="kpi-lbl">Qatnashdi</div></div>
         <div class="kpi warn"><div class="kpi-val">${lateCnt}</div><div class="kpi-lbl">Kechikdi</div></div>
@@ -1491,21 +1510,37 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
       user.permissions.has('exams.manage') ? query<{ id: number; name: string }>('SELECT id, name FROM groups ORDER BY name') : Promise.resolve({ rows: [] })
     ]);
     const createExamHtml = user.permissions.has('exams.manage') && subjects.rows.length
-      ? `<div class="card">
-          <h3>Yangi nazorat testi va savol qo‘shish</h3>
-          <form method="post" action="${bp}/exams/create-form" class="grid grid-3">
-            <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
-            <div><label>Test nomi</label><input type="text" name="title" required placeholder="Oraliq nazorat #1"></div>
-            <div><label>Fan</label><select name="subjectId" required>${subjects.rows.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select></div>
-            <div><label>Guruh</label><select name="groupId"><option value="">Barcha</option>${groups.rows.map((g) => `<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select></div>
-            <div><label>Turi</label><select name="examType"><option value="quiz">Joriy test</option><option value="midterm">Oraliq nazorat</option><option value="final">Yakuniy nazorat</option></select></div>
-            <div><label>Vaqt (daq)</label><input type="number" name="durationMinutes" value="20" min="1" max="240"></div>
-            <div><label>1-savol matni</label><input type="text" name="qText" required placeholder="Savolni kiriting"></div>
-            <div><label>A (to‘g‘ri javob)</label><input type="text" name="opt0" required></div>
-            <div><label>B variant</label><input type="text" name="opt1" required></div>
-            <div><label>C variant</label><input type="text" name="opt2" required></div>
-            <div><button type="submit" class="btn btn-primary">Testni yaratish</button></div>
-          </form>
+      ? `<div class="grid grid-2" style="margin-bottom:14px">
+          <div class="card">
+            <div class="section-head"><h3>Yangi nazorat testi va 1-savol</h3></div>
+            <form method="post" action="${bp}/exams/create-form" class="grid grid-2">
+              <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
+              <div class="field"><label>Test nomi</label><input type="text" name="title" required placeholder="Oraliq nazorat #1"></div>
+              <div class="field"><label>Fan</label><select name="subjectId" required>${subjects.rows.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select></div>
+              <div class="field"><label>Guruh</label><select name="groupId"><option value="">Barcha</option>${groups.rows.map((g) => `<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select></div>
+              <div class="field"><label>Turi</label><select name="examType"><option value="quiz">Joriy test</option><option value="midterm">Oraliq nazorat</option><option value="final">Yakuniy nazorat</option></select></div>
+              <div class="field"><label>Vaqt (daq)</label><input type="number" name="durationMinutes" value="20" min="1" max="240"></div>
+              <div class="field"><label>1-savol matni</label><input type="text" name="qText" required placeholder="Savolni kiriting"></div>
+              <div class="field"><label>A (to‘g‘ri javob)</label><input type="text" name="opt0" required></div>
+              <div class="field"><label>B variant</label><input type="text" name="opt1" required></div>
+              <div class="field"><label>C variant</label><input type="text" name="opt2" required></div>
+              <div style="display:flex;align-items:flex-end;padding-bottom:12px"><button type="submit" class="btn btn-primary btn-block">Testni yaratish</button></div>
+            </form>
+          </div>
+          <div class="card">
+            <div class="section-head"><h3>Excel (.xlsx) dan ommaviy test yuklash</h3><span class="badge badge-teal">50–200 savol</span></div>
+            <p style="margin:0 0 10px;color:var(--muted);font-size:12.5px">Ustunlar (2-qatordan): 1-Savol, 2-To‘g‘ri javob (A), 3-Variant B, 4-Variant C, 5-Variant D, 6-Ball.</p>
+            <form method="post" action="${bp}/exams/import-excel" enctype="multipart/form-data" class="grid grid-2">
+              <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
+              <div class="field"><label>Test nomi</label><input type="text" name="title" required placeholder="Yakuniy nazorat (Excel)"></div>
+              <div class="field"><label>Fan</label><select name="subjectId" required>${subjects.rows.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select></div>
+              <div class="field"><label>Guruh</label><select name="groupId"><option value="">Barcha</option>${groups.rows.map((g) => `<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select></div>
+              <div class="field"><label>Turi</label><select name="examType"><option value="midterm">Oraliq nazorat</option><option value="final">Yakuniy nazorat</option><option value="quiz">Joriy test</option></select></div>
+              <div class="field"><label>Vaqt (daq)</label><input type="number" name="durationMinutes" value="30" min="5" max="240"></div>
+              <div class="field"><label>Excel fayl (.xlsx)</label><input type="file" name="file" accept=".xlsx" required></div>
+              <div style="grid-column:1/-1"><button type="submit" class="btn btn-teal">Excel dan testni yuklash</button></div>
+            </form>
+          </div>
         </div>`
       : '';
     const examTypeLabel = (t: string) => t === 'final' ? 'Yakuniy nazorat' : t === 'midterm' ? 'Oraliq nazorat' : 'Joriy test';
@@ -1581,14 +1616,16 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
     );
 
     const bodyHtml = `<div class="card">
-      <h2>${esc(ex.rows[0].title)} · ${ex.rows[0].duration_minutes} daqiqa</h2>
-      <form method="post" action="${bp}/exams/submit-form/${att.rows[0].id}">
+      <div class="section-head">
+        <div><h2>${esc(ex.rows[0].title)} · ${ex.rows[0].duration_minutes} daqiqa</h2><p class="section-sub">Belgilangan javoblar avtomatik saqlab boriladi</p></div>
+      </div>
+      <form id="examAttemptForm" data-attempt-id="${att.rows[0].id}" data-draft-url="${bp}/api/exam-attempts/${att.rows[0].id}/draft" data-csrf="${esc(user.csrfToken)}" method="post" action="${bp}/exams/submit-form/${att.rows[0].id}">
         <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
-        ${qs.rows.map((q, idx) => `<div style="margin:12px 0;padding-bottom:10px;border-bottom:1px solid var(--border)">
-          <p><b>${idx + 1}. ${esc(q.question_text)}</b></p>
-          ${(q.options_json || []).map((opt, oi) => `<label style="display:block;font-weight:400;margin:4px 0"><input type="radio" name="q_${q.id}" value="${oi}" style="width:auto;margin-right:6px"> ${esc(opt)}</label>`).join('')}
+        ${qs.rows.map((q, idx) => `<div class="item-card" style="margin-bottom:10px">
+          <div><b>${idx + 1}. ${esc(q.question_text)}</b></div>
+          ${(q.options_json || []).map((opt, oi) => `<label style="display:block;font-weight:400;margin:4px 0;cursor:pointer"><input type="radio" name="q_${q.id}" value="${oi}" style="width:auto;margin-right:8px"> ${esc(opt)}</label>`).join('')}
         </div>`).join('')}
-        <button type="submit" class="btn btn-primary">Testni yakunlash</button>
+        <button type="submit" class="btn btn-primary">Testni yakunlash ✓</button>
       </form>
     </div>`;
     reply.type('text/html; charset=utf-8');
@@ -2007,13 +2044,18 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
     const user = await requireAuth(req, reply);
     if (!user) return;
     if (!user.permissions.has('monitoring.view') && !user.permissions.has('tech.bugs')) return reply.code(403).send('Ruxsat yo‘q');
-    const [sys, quota, hemis, errLogs] = await Promise.all([
+    const [sys, quota, hemis, errLogs, openBugs] = await Promise.all([
       Promise.resolve(resourceEngine.getSnapshot()),
       getStorageQuotaStatus(),
       getHemisPublicStats(false).catch(() => null),
       query<{ id: number; action: string; entity_type: string; ip_address: string; details: unknown; created_at: Date }>(
         `SELECT id, action, entity_type, ip_address, details, created_at FROM audit_logs
          WHERE action LIKE '%FAILED%' OR action LIKE '%ERROR%' ORDER BY created_at DESC LIMIT 30`
+      ),
+      query<{ id: number; title: string; description: string; page_url: string; status: string; reporter_name: string | null; created_at: Date }>(
+        `SELECT b.id, b.title, b.description, b.page_url, b.status, u.full_name AS reporter_name, b.created_at
+         FROM bug_reports b LEFT JOIN users u ON u.id = b.reporter_user_id
+         WHERE b.status IN ('open', 'in_progress') ORDER BY b.created_at DESC LIMIT 20`
       )
     ]);
     const bodyHtml = `
@@ -2044,6 +2086,20 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
           <div class="item-top"><b>PostgreSQL &amp; HEMIS API</b><span class="badge ${hemis?.ok ? 'badge-ok' : 'badge-warn'}">${hemis?.ok ? 'Ulangan' : 'Tekshirilmoqda'}</span></div>
           <div class="item-meta">DB javob vaqti: <b>${sys.dbOk ? `${sys.dbLatencyMs} ms` : 'Ulanmagan'}</b> · HEMIS: <b>student.kstu.uz</b></div>
         </div>
+      </div>
+      <div class="card">
+        <div class="section-head">
+          <h3>Foydalanuvchilar yuborgan xatolar (${openBugs.rows.length})</h3>
+          <a class="btn btn-sm btn-teal" href="${bp}/bugs">Barcha murojaatlar →</a>
+        </div>
+        ${openBugs.rows.length
+          ? `<div class="item-grid">${openBugs.rows.map((b) => `<div class="item-card accent-err">
+              <div class="item-top"><span class="badge badge-err">${esc(b.status)}</span><small>${esc(fmtDate(b.created_at, true))}</small></div>
+              <div class="item-title">${esc(b.title)}</div>
+              <div class="item-meta">${esc(b.reporter_name || 'Foydalanuvchi')}${b.page_url ? ` · <code>${esc(b.page_url)}</code>` : ''}</div>
+              <p style="margin:0;font-size:12.5px;color:var(--muted)">${esc(b.description)}</p>
+            </div>`).join('')}</div>`
+          : '<p style="color:var(--muted);margin:0">Hozircha ochiq bug reportlar yo‘q.</p>'}
       </div>
       <div class="card">
         <div class="section-head"><h3>Xatolik va shubhali urinishlar jurnali (${errLogs.rows.length})</h3></div>
@@ -2145,7 +2201,7 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
     await syncAutoLessonsAndLifecycle().catch(() => {});
     const facScope = (user.primaryRole === 'dekan' || user.primaryRole === 'dekan_orinbosari') ? user.facultyId ?? null : null;
 
-    const [lessonsHistory, teacherActivity, conflicts, execBreakdown] = await Promise.all([
+    const [lessonsHistory, teacherActivity, conflicts, execBreakdown, facDiscipline] = await Promise.all([
       query<{
         id: number; lesson_date: Date; topic: string; execution_mode: string;
         teacher_active_seconds: number; duration_minutes: number;
@@ -2195,6 +2251,15 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
          WHERE ($1::bigint IS NULL OR g.faculty_id = $1)
          GROUP BY l.execution_mode`,
         [facScope]
+      ),
+      query<{ faculty_name: string; online_pct: string; total_lessons: string }>(
+        `SELECT COALESCE(f.name, 'Umumiy') AS faculty_name,
+                ROUND(100.0 * COUNT(*) FILTER (WHERE l.execution_mode = 'online_held') / GREATEST(1, COUNT(*)), 1)::text AS online_pct,
+                COUNT(*)::text AS total_lessons
+         FROM lessons l JOIN groups g ON g.id = l.group_id LEFT JOIN faculties f ON f.id = g.faculty_id
+         WHERE ($1::bigint IS NULL OR g.faculty_id = $1)
+         GROUP BY COALESCE(f.name, 'Umumiy') ORDER BY COUNT(*) DESC LIMIT 10`,
+        [facScope]
       )
     ]);
 
@@ -2206,6 +2271,16 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
     const shortTestCnt = countByMode.get('test_short') || 0;
 
     const bodyHtml = `
+      <div class="hero-banner">
+        <div>
+          <h2 style="margin:0;font-size:17px">Rektorat va Dekanat Dars Intizomi Nazorati</h2>
+          <p class="section-sub">80 daqiqalik jonli darslar, o‘qituvchi faolligi (≥5 daq onlayn mezoni) va fakultetlar kesimi</p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <a class="btn btn-sm btn-teal" href="${bp}/api/reports/rector-discipline.xlsx">⬇ Excel hisobot (.xlsx)</a>
+          <a class="btn btn-sm btn-primary" href="${bp}/api/reports/rector-discipline.pdf">⬇ PDF hisobot</a>
+        </div>
+      </div>
       <div class="grid grid-4" style="margin-bottom:14px">
         <div class="kpi ok"><div class="kpi-val">${onlineCnt}</div><div class="kpi-lbl">Onlayn o‘tilgan (≥5 daq)</div></div>
         <div class="kpi teal"><div class="kpi-val">${offlineCnt}</div><div class="kpi-lbl">Offline o‘tilgan deb belgilangan</div></div>
@@ -2226,6 +2301,12 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
           value: Number(t.scheduled_cnt)
         })))}
       </div>
+
+      ${facDiscipline.rows.length ? renderSvgBarChart('Fakultetlar bo‘yicha darslar (Onlayn o‘tilish % va Jami)', facDiscipline.rows.map((f) => ({
+        label: `${f.faculty_name} (${f.total_lessons} dars)`,
+        value: Number(f.online_pct),
+        suffix: '%'
+      }))) : ''}
 
       ${conflicts.rows.length ? `<div class="card"><h3>Jadval to‘qnashuvlari</h3>
         ${conflicts.rows.map((c) => `<div class="alert alert-err">Kun ${c.weekday}: ${esc(c.group_name)} / ${esc(c.teacher_name)} (#${c.s1_id} vs #${c.s2_id})</div>`).join('')}
@@ -2391,15 +2472,26 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(403).send('Ruxsat yo‘q');
     }
     const qObj = (req.query || {}) as { ok?: string; err?: string };
-    const [faculties, groups, subjects, teachers, usersList] = await Promise.all([
+    const [faculties, groups, subjects, teachers, usersList, schedsList] = await Promise.all([
       query<{ id: number; name: string }>('SELECT id, name FROM faculties WHERE is_active = TRUE ORDER BY name'),
       query<{ id: number; name: string; education_form: string }>('SELECT id, name, education_form FROM groups WHERE is_active = TRUE ORDER BY name'),
       query<{ id: number; name: string; code: string }>('SELECT id, name, code FROM subjects WHERE is_active = TRUE ORDER BY name'),
       query<{ id: number; full_name: string }>('SELECT t.id, u.full_name FROM teachers t JOIN users u ON u.id = t.user_id ORDER BY u.full_name'),
-      query<{ id: number; login: string; full_name: string; primary_role: string; auth_source: string }>('SELECT id, login, full_name, primary_role, auth_source FROM users ORDER BY id DESC LIMIT 50')
+      query<{ id: number; login: string; full_name: string; primary_role: string; auth_source: string }>('SELECT id, login, full_name, primary_role, auth_source FROM users ORDER BY id DESC LIMIT 50'),
+      query<{ id: number; weekday: number; start_time: string; subject_name: string; group_name: string }>(
+        `SELECT sc.id, sc.weekday, to_char(sc.start_time,'HH24:MI') AS start_time, sub.name AS subject_name, g.name AS group_name
+         FROM schedules sc JOIN subjects sub ON sub.id = sc.subject_id JOIN groups g ON g.id = sc.group_id
+         WHERE sc.is_active = TRUE ORDER BY sc.weekday, sc.start_time LIMIT 120`
+      )
     ]);
 
     const bodyHtml = `
+      <div class="hero-banner">
+        <div>
+          <h2 style="margin:0;font-size:17px">Tuzilma, Excel import, Jadval va Almashtirish (Zamen)</h2>
+          <p class="section-sub">HEMIS public sinxronlash, .xlsx talabalar importi, foydalanuvchi yaratish va jadval boshqaruvi</p>
+        </div>
+      </div>
       <div class="grid grid-4" style="margin-bottom:14px">
         <div class="kpi blue"><div class="kpi-val">${faculties.rows.length}</div><div class="kpi-lbl">Faol fakultetlar</div></div>
         <div class="kpi teal"><div class="kpi-val">${groups.rows.length}</div><div class="kpi-lbl">Akademik guruhlar</div></div>
@@ -2496,6 +2588,18 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
             <div style="grid-column:1/-1"><button type="submit" class="btn btn-primary">Jadvalga qo‘shish</button></div>
           </form>
         </div>
+      </div>
+
+      <div class="card">
+        <div class="section-head"><div><h3>Darsga vaqtinchalik o‘rinbosar biriktirish (Zamen)</h3><p class="section-sub">Asosiy dars jadvalini buzmasdan faqat ma’lum bir kun uchun boshqa o‘qituvchi tayinlash</p></div></div>
+        <form method="post" action="${bp}/manage/substitution-form" class="grid grid-4">
+          <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
+          <div class="field"><label>Jadvaldagi dars</label><select name="scheduleId" required>${schedsList.rows.map((sc) => `<option value="${sc.id}">${esc(WEEKDAYS[sc.weekday])} ${esc(sc.start_time)} · ${esc(sc.group_name)} · ${esc(sc.subject_name)}</option>`).join('')}</select></div>
+          <div class="field"><label>O‘rinbosar o‘qituvchi</label><select name="substituteTeacherId" required>${teachers.rows.map((t) => `<option value="${t.id}">${esc(t.full_name)}</option>`).join('')}</select></div>
+          <div class="field"><label>Sana</label><input type="date" name="subDate" value="${new Date().toISOString().slice(0, 10)}" required></div>
+          <div class="field"><label>Sabab</label><input type="text" name="reason" placeholder="Safar / Sababli"></div>
+          <div><button type="submit" class="btn btn-teal">Almashtirishni saqlash</button></div>
+        </form>
       </div>
 
       <div class="card">
@@ -2601,6 +2705,14 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
     const user = await requireAuth(req, reply);
     if (!user) return;
     const qObj = (req.query || {}) as { ok?: string; err?: string; mfaSecret?: string };
+    const [uMeta, notifs] = await Promise.all([
+      query<{ telegram_chat_id: string }>('SELECT telegram_chat_id FROM users WHERE id = $1', [user.id]),
+      query<{ title: string; body: string; link_url: string; created_at: Date }>(
+        'SELECT title, body, link_url, created_at FROM notifications WHERE user_id = $1 ORDER BY created_at DESC LIMIT 8',
+        [user.id]
+      )
+    ]);
+    const tgId = uMeta.rows[0]?.telegram_chat_id || '';
     const bodyHtml = `<div class="grid grid-2">
       <div class="card">
         <div class="section-head"><div><h2>Shaxsiy profil va xavfsizlik</h2><p class="section-sub">Hisob ma’lumotlari va interfeys sozlamalari</p></div></div>
@@ -2617,6 +2729,15 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
             <b>Ko‘rinish:</b> <span class="badge badge-blue">${user.deviceProfile === 'lite' ? 'Lite (yengil)' : 'Standard'}</span>
             (<a href="${bp}/profile?mode=lite">Lite</a> / <a href="${bp}/profile?mode=standard">Standard</a>)
           </div>
+        </div>
+        <div class="item-card accent-blue">
+          <div class="section-head"><h3>Telegram bildirishnomalar</h3><span class="badge ${tgId ? 'badge-ok' : ''}">${tgId ? 'Ulangan' : 'Ulanmagan'}</span></div>
+          <p style="margin:0 0 8px;color:var(--muted);font-size:12.5px">Yangi baho, topshiriq yoki dars o‘zgarishlari Telegram orqali borishi uchun Chat ID kiriting:</p>
+          <form method="post" action="${bp}/profile/telegram-form" style="display:flex;gap:8px;align-items:center">
+            <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
+            <input type="text" name="telegramChatId" value="${esc(tgId)}" placeholder="Masalan: 123456789">
+            <button type="submit" class="btn btn-sm btn-teal">Saqlash</button>
+          </form>
         </div>
       </div>
       <div class="card">
@@ -2639,7 +2760,11 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
             <button type="submit" class="btn btn-sm">Parolni yangilash</button>
           </form>` : ''}
       </div>
-    </div>`;
+    </div>
+    ${notifs.rows.length ? `<div class="card">
+      <div class="section-head"><h3>So‘nggi shaxsiy bildirishnomalar</h3></div>
+      ${notifs.rows.map((n) => `<div class="lesson-slot" style="padding:8px 2px"><div><b>${esc(n.title)}</b><div class="item-meta">${esc(n.body)} · ${esc(fmtDate(n.created_at, true))}</div></div>${n.link_url ? `<a class="btn btn-sm" href="${bp}${esc(n.link_url)}">Ochish</a>` : ''}</div>`).join('')}
+    </div>` : ''}`;
     reply.type('text/html; charset=utf-8');
     return renderAppShell({ user, activeKey: 'profile', title: 'Profil va xavfsizlik', bodyHtml, flash: { ok: qObj.ok, err: qObj.err } });
   });

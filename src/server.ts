@@ -22,6 +22,7 @@ import { registerMediaRoutes } from './media/routes.js';
 import { sfuEngine } from './media/sfu-engine.js';
 import { resourceEngine } from './monitoring/resource-engine.js';
 import { registerFileRoutes } from './storage/file-store.js';
+import { registerPortalExtraRoutes } from './web/portal-extras.js';
 import { registerWebRoutes } from './web/routes.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -111,6 +112,7 @@ export async function buildApp() {
   await registerAdminAnalyticsRoutes(app);
   await registerMediaRoutes(app);
   await registerWebRoutes(app);
+  await registerPortalExtraRoutes(app);
 
   return app;
 }

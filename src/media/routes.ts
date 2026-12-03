@@ -132,6 +132,34 @@ async function recordLiveAttendanceLeave(roomId: string, userId: number, student
   }
 }
 
+export async function finalizeLiveRoom(roomId: string): Promise<void> {
+  await sfuEngine.closeRoom(roomId, 'ended_by_host').catch(() => {});
+  await query(`UPDATE live_rooms SET status = 'ended', ended_at = NOW() WHERE id = $1`, [roomId]);
+  await query(`UPDATE live_room_sessions SET left_at = NOW() WHERE room_id = $1 AND left_at IS NULL`, [roomId]);
+  await query(
+    `UPDATE lessons l
+     SET teacher_active_seconds = GREATEST(l.teacher_active_seconds, lr.teacher_active_seconds),
+         execution_mode = CASE WHEN GREATEST(l.teacher_active_seconds, lr.teacher_active_seconds) >= 300 THEN 'online_held' ELSE 'test_short' END,
+         status = 'completed',
+         ended_at = NOW()
+     FROM live_rooms lr
+     WHERE l.live_room_id = lr.id AND lr.id = $1`,
+    [roomId]
+  ).catch(() => {});
+  // Auto-finalize live attendance based on duration (present if >= 25 min or stayed most of lesson, absent if < 2 min)
+  await query(
+    `UPDATE attendance
+     SET status = CASE
+       WHEN total_seconds >= 1500 THEN 'present'
+       WHEN total_seconds < 120 THEN 'absent'
+       ELSE status
+     END,
+     updated_at = NOW()
+     WHERE room_id = $1 AND attendance_date = CURRENT_DATE AND method IN ('live_auto', 'legacy_sync')`,
+    [roomId]
+  ).catch(() => {});
+}
+
 export async function registerMediaRoutes(app: FastifyInstance): Promise<void> {
   resourceEngine.bindProviders({
     wsCount: getActiveWsCount,
@@ -203,19 +231,7 @@ export async function registerMediaRoutes(app: FastifyInstance): Promise<void> {
       return reply.code(403).send({ ok: false, message: 'Faqat dars egasi yakunlashi mumkin' });
     }
 
-    await sfuEngine.closeRoom(req.params.id, 'ended_by_host');
-    await query(`UPDATE live_rooms SET status = 'ended', ended_at = NOW() WHERE id = $1`, [req.params.id]);
-    await query(`UPDATE live_room_sessions SET left_at = NOW() WHERE room_id = $1 AND left_at IS NULL`, [req.params.id]);
-    await query(
-      `UPDATE lessons l
-       SET teacher_active_seconds = GREATEST(l.teacher_active_seconds, lr.teacher_active_seconds),
-           execution_mode = CASE WHEN GREATEST(l.teacher_active_seconds, lr.teacher_active_seconds) >= 300 THEN 'online_held' ELSE 'test_short' END,
-           status = 'completed',
-           ended_at = NOW()
-       FROM live_rooms lr
-       WHERE l.live_room_id = lr.id AND lr.id = $1`,
-      [req.params.id]
-    ).catch(() => {});
+    await finalizeLiveRoom(req.params.id);
     return { ok: true };
   });
 
@@ -279,7 +295,36 @@ export async function registerMediaRoutes(app: FastifyInstance): Promise<void> {
       mime: 'image/jpeg',
       updatedAt: new Date().toISOString()
     };
+    sfuEngine.broadcastRoom(room, { type: 'slideUpdated', updatedAt: room.latestSnapshot.updatedAt });
     return { ok: true, updatedAt: room.latestSnapshot.updatedAt };
+  });
+
+  app.delete<{ Params: { id: string } }>('/api/rooms/:id/snapshot', async (req, reply) => {
+    const user = await requireAuth(req, reply);
+    if (!user) return;
+    if (!verifyCsrf(req, user)) return reply.code(403).send({ ok: false, message: 'CSRF xato' });
+    if (!user.permissions.has('live.host')) return reply.code(403).send({ ok: false, message: 'Ruxsat yo‘q' });
+    const room = sfuEngine.getRoom(req.params.id);
+    if (room) {
+      room.latestSnapshot = undefined;
+      sfuEngine.broadcastRoom(room, { type: 'slideCleared' });
+    }
+    return { ok: true };
+  });
+
+  app.get<{ Params: { id: string } }>('/api/rooms/:id/attendance-summary', async (req, reply) => {
+    const user = await requireAuth(req, reply);
+    if (!user) return;
+    const rows = await query<{ full_name: string; student_id_number: string; status: string; total_seconds: number; late_minutes: number }>(
+      `SELECT u.full_name, st.student_id_number, a.status, a.total_seconds, a.late_minutes
+       FROM attendance a
+       JOIN students st ON st.id = a.student_id
+       JOIN users u ON u.id = st.user_id
+       WHERE a.room_id = $1 AND a.attendance_date = CURRENT_DATE
+       ORDER BY a.total_seconds DESC, u.full_name ASC`,
+      [req.params.id]
+    );
+    return { ok: true, attendees: rows.rows };
   });
 
   app.get<{ Params: { id: string } }>('/api/rooms/:id/snapshot.jpg', async (req, reply) => {
@@ -445,6 +490,7 @@ export async function registerMediaRoutes(app: FastifyInstance): Promise<void> {
             isHost,
             routerRtpCapabilities: room.router.rtpCapabilities,
             iceServers,
+            hasSlide: Boolean(room.latestSnapshot),
             participants: sfuEngine.serializeParticipants(room),
             existingProducers: sfuEngine.listRoomProducers(room, peerId),
             recommendedProfile: resourceEngine.getSnapshot().recommendedVideoProfile
