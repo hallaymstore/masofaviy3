@@ -79,7 +79,7 @@ export async function registerClassroomRoutes(app: FastifyInstance): Promise<voi
 
     const isHost = user.id === sc.teacher_user_id || user.permissions.has('attendance.manage') || user.permissions.has('live.host');
 
-    const [polls, votes, myVotes, questions, fbStats, myFb, fbDetails, recentDates, activeQr, roster, presentations] = await Promise.all([
+    const [polls, votes, myVotes, questions, fbStats, myFb, fbDetails, recentDates, activeQr, roster, presentations, subjectResources] = await Promise.all([
       query<{ id: number; question: string; options_json: string[]; is_open: boolean; created_at: Date }>(
         `SELECT id, question, options_json, is_open, created_at FROM classroom_polls
          WHERE schedule_id = $1 AND poll_date = $2::date ORDER BY id DESC LIMIT 10`,
@@ -177,6 +177,13 @@ export async function registerClassroomRoutes(app: FastifyInstance): Promise<voi
          WHERE p.schedule_id = $1 AND p.lesson_date = $2::date
          ORDER BY p.id DESC LIMIT 50`,
         [scheduleId, targetDate]
+      ),
+      query<{ id: number; title: string; author: string; resource_type: string; file_id: string | null; external_url: string; created_at: Date }>(
+        `SELECT id, title, author, resource_type, file_id, external_url, created_at
+         FROM library_resources
+         WHERE subject_id = $1 OR (subject_id IS NULL AND uploaded_by = $2)
+         ORDER BY (subject_id = $1) DESC, id DESC LIMIT 30`,
+        [sc.subject_id, sc.teacher_user_id]
       )
     ]);
 
@@ -270,6 +277,45 @@ export async function registerClassroomRoutes(app: FastifyInstance): Promise<voi
             <div><button type="submit" class="btn btn-sm btn-primary">Konspektni saqlash</button></div>
           </form>` : ''}
         </div>
+      </div>
+
+      <div class="card" style="margin-bottom:14px">
+        <div class="section-head">
+          <div>
+            <h3>📚 Oldin yuklangan fan resurslari & Elektron Doska taqdimoti (${subjectResources.rows.length})</h3>
+            <p class="section-sub">O‘qituvchi oldin yuklagan slaydlar, ma’ruza matnlari va qo‘llanmalarni qayta yuklamasdan 1 bosishda Elektron Doskada Full Screen ochib tushuntiring</p>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            ${isHost ? `<a class="btn btn-sm" href="${bp}/attendance?groupId=${sc.group_id}&scheduleId=${scheduleId}&date=${esc(targetDate)}">✓ Guruh davomat jadvali</a>` : ''}
+            ${isHost ? `<a class="btn btn-sm" href="${bp}/grades?groupId=${sc.group_id}&subjectId=${sc.subject_id}">★ Guruhni baholash</a>` : ''}
+          </div>
+        </div>
+        ${subjectResources.rows.length ? `
+          <div class="item-grid" style="margin-bottom:12px">
+            ${subjectResources.rows.map((r) => `<div class="item-card accent-violet">
+              <div class="item-top"><span class="badge badge-blue">${esc(r.resource_type)}</span><small style="color:var(--muted)">${esc(fmtDate(r.created_at))}</small></div>
+              <div class="item-title">${esc(r.title)}</div>
+              <div class="item-meta">${esc(r.author || sc.teacher_name)}</div>
+              <div class="item-foot" style="gap:6px;flex-wrap:wrap">
+                ${r.file_id ? `<a class="btn btn-sm btn-teal" href="${bp}/files/${esc(r.file_id)}/view?board=1&scheduleId=${scheduleId}&date=${esc(targetDate)}">🖥️ Elektron doskada taqdimot</a><a class="btn btn-sm" href="${bp}/api/files/${esc(r.file_id)}?download=1">⬇</a>` : r.external_url ? `<a class="btn btn-sm btn-primary" href="${esc(r.external_url)}" target="_blank" rel="noopener">Ochish →</a>` : '—'}
+              </div>
+            </div>`).join('')}
+          </div>
+        ` : '<p class="muted" style="margin:0 0 10px">Bu fan uchun hali umumiy kutubxona/fan resursi yuklanmagan.</p>'}
+        ${isHost ? `
+          <form method="post" action="${bp}/library/create-form" enctype="multipart/form-data" class="item-card accent-blue">
+            <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
+            <input type="hidden" name="subjectId" value="${sc.subject_id}">
+            <input type="hidden" name="author" value="${esc(user.fullName)}">
+            <input type="hidden" name="redirectTo" value="${bp}/classroom/${scheduleId}?date=${esc(targetDate)}">
+            <div class="grid grid-4" style="align-items:end">
+              <div class="field" style="margin:0"><label>Yangi fan resursi nomi (barcha darslar uchun saqlanadi)</label><input type="text" name="title" required placeholder="Masalan: 1-mavzu — Asosiy tushunchalar"></div>
+              <div class="field" style="margin:0"><label>Turi</label><select name="resourceType"><option value="slides">Slayd</option><option value="lecture_notes">Ma’ruza matni</option><option value="manual">Qo‘llanma</option><option value="book">Kitob</option></select></div>
+              <div class="field" style="margin:0"><label>Fayl (PPTX/PDF/DOCX/XLSX)</label><input type="file" name="file" required></div>
+              <div><button type="submit" class="btn btn-primary btn-block">📚 Resursni saqlash</button></div>
+            </div>
+          </form>
+        ` : ''}
       </div>
 
       <div class="card" style="margin-bottom:14px">

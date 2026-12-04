@@ -203,7 +203,22 @@ export async function registerPortalExtraRoutes(app: FastifyInstance): Promise<v
         <div class="card">
           <div class="section-head"><h3>Dars yozuvlari va adabiyotlar</h3></div>
           ${recs.rows.map((r) => `<div class="lesson-slot" style="padding:8px 2px"><div><b>▶ ${esc(r.title)}</b><div class="item-meta">${Math.max(1, Math.round(r.duration_seconds / 60))} daq · ${esc(fmtDate(r.created_at))}</div></div>${r.file_id ? `<a class="btn btn-sm btn-teal" href="${bp}/api/files/${esc(r.file_id)}" target="_blank">Ko‘rish</a>` : ''}</div>`).join('')}
-          ${libs.rows.map((l) => `<div class="lesson-slot" style="padding:8px 2px"><div><b>▤ ${esc(l.title)}</b><div class="item-meta">${esc(l.author || 'Muallif')}</div></div>${l.file_id ? `<div style="display:flex;gap:4px"><a class="btn btn-sm btn-teal" href="${bp}/files/${esc(l.file_id)}/view">👁 Ochish</a><a class="btn btn-sm" href="${bp}/api/files/${esc(l.file_id)}?download=1">⬇</a></div>` : l.external_url ? `<a class="btn btn-sm" href="${esc(l.external_url)}" target="_blank">Havola</a>` : ''}</div>`).join('')}
+          ${libs.rows.map((l) => `<div class="lesson-slot" style="padding:8px 2px"><div><b>▤ ${esc(l.title)}</b><div class="item-meta">${esc(l.author || 'Muallif')}</div></div>${l.file_id ? `<div style="display:flex;gap:4px;flex-wrap:wrap"><a class="btn btn-sm btn-teal" href="${bp}/files/${esc(l.file_id)}/view?board=1">🖥️ Doskada</a><a class="btn btn-sm" href="${bp}/files/${esc(l.file_id)}/view">👁 Ochish</a><a class="btn btn-sm" href="${bp}/api/files/${esc(l.file_id)}?download=1">⬇</a></div>` : l.external_url ? `<a class="btn btn-sm" href="${esc(l.external_url)}" target="_blank">Havola</a>` : ''}</div>`).join('')}
+          ${user.permissions.has('library.manage') ? `<form method="post" action="${bp}/library/create-form" enctype="multipart/form-data" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);display:grid;gap:6px">
+            <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
+            <input type="hidden" name="subjectId" value="${subj.id}">
+            <input type="hidden" name="redirectTo" value="${bp}/subjects/${subj.id}">
+            <input type="hidden" name="author" value="${esc(user.fullName)}">
+            <div style="font-weight:700;font-size:13px">➕ Fanga yangi material yuklash</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              <input type="text" name="title" required placeholder="Material nomi (Ma’ruza / Slayd)..." style="flex:1;min-width:160px">
+              <select name="resourceType"><option value="slides">Slayd</option><option value="lecture_notes">Ma’ruza matni</option><option value="manual">Qo‘llanma</option><option value="book">Kitob</option></select>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+              <input type="file" name="file" required style="flex:1;min-width:160px">
+              <button type="submit" class="btn btn-sm btn-primary">Yuklash</button>
+            </div>
+          </form>` : ''}
           ${!recs.rows.length && !libs.rows.length ? '<p style="color:var(--muted);margin:0">Yozuvlar va adabiyotlar hozircha qo‘shilmagan.</p>' : ''}
         </div>
       </div>`;

@@ -77,12 +77,13 @@ async function recordLiveAttendanceJoin(roomId: string, userId: number, studentI
   const status = lateMinutes > config.lateAfterMinutes ? 'late' : 'present';
 
   const attRes = await query<{ id: number }>(
-    `INSERT INTO attendance (lesson_id, schedule_id, room_id, student_id, attendance_date, status, first_joined_at, late_minutes, method)
-     VALUES (NULL, $1, $2, $3, CURRENT_DATE, $4, NOW(), $5, $6)
+    `INSERT INTO attendance (lesson_id, schedule_id, room_id, student_id, attendance_date, status, first_joined_at, late_minutes, method, lesson_mode)
+     VALUES (NULL, $1, $2, $3, CURRENT_DATE, $4, NOW(), $5, $6, 'online')
      ON CONFLICT (COALESCE(lesson_id, 0), COALESCE(schedule_id, 0), student_id, attendance_date)
      DO UPDATE SET
        room_id = EXCLUDED.room_id,
        reconnect_count = attendance.reconnect_count + 1,
+       lesson_mode = 'online',
        status = CASE WHEN attendance.status = 'absent' THEN EXCLUDED.status ELSE attendance.status END,
        updated_at = NOW()
      RETURNING id`,
