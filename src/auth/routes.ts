@@ -162,14 +162,17 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     const okPw = await verifyPassword(user.password_hash, password);
     if (!okPw) {
       const nextCount = user.failed_login_count + 1;
-      const lockSql =
-        nextCount >= config.loginMaxAttempts
-          ? `NOW() + ($2 || ' seconds')::interval`
-          : 'NULL';
-      await query(
-        `UPDATE users SET failed_login_count = $1, locked_until = ${lockSql} WHERE id = $3`,
-        nextCount >= config.loginMaxAttempts ? [nextCount, config.loginWindowSeconds, user.id] : [nextCount, user.id]
-      );
+      if (nextCount >= config.loginMaxAttempts) {
+        await query(
+          `UPDATE users SET failed_login_count = $1, locked_until = NOW() + ($2::int * INTERVAL '1 second') WHERE id = $3`,
+          [nextCount, config.loginWindowSeconds, user.id]
+        );
+      } else {
+        await query(
+          `UPDATE users SET failed_login_count = $1, locked_until = NULL WHERE id = $2`,
+          [nextCount, user.id]
+        );
+      }
       await writeAuditLog({
         actorUserId: user.id,
         action: 'LOCAL_LOGIN_FAILED',
