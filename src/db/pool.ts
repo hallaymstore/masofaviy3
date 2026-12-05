@@ -3,12 +3,19 @@ import { config } from '../config.js';
 
 const { Pool } = pg;
 
+const isRemotePg =
+  !config.databaseUrl.includes('localhost') &&
+  !config.databaseUrl.includes('127.0.0.1') &&
+  !config.databaseUrl.includes('sslmode=disable');
+
 export const pool = new Pool({
   connectionString: config.databaseUrl,
   max: config.pgPoolMax,
   idleTimeoutMillis: config.pgIdleTimeoutMs,
-  connectionTimeoutMillis: 5000,
-  statement_timeout: config.pgStatementTimeoutMs
+  connectionTimeoutMillis: 10000,
+  statement_timeout: config.pgStatementTimeoutMs,
+  ssl: isRemotePg ? { rejectUnauthorized: false } : undefined,
+  ...(config.dbSchema ? { options: `-c search_path=${config.dbSchema},public` } : {})
 });
 
 pool.on('error', (err) => {

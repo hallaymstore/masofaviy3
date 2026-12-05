@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import * as mediasoup from 'mediasoup';
+import type * as mediasoup from 'mediasoup';
 import type { WebSocket } from 'ws';
 import { config } from '../config.js';
 import { query } from '../db/pool.js';
@@ -93,6 +93,7 @@ export interface RoomState {
 }
 
 class SfuEngine {
+  private mediasoupMod: typeof import('mediasoup') | null = null;
   private workers: WorkerSlot[] = [];
   private rooms = new Map<string, RoomState>();
   private initialized = false;
@@ -101,15 +102,22 @@ class SfuEngine {
 
   public async init(): Promise<void> {
     if (!config.sfuEnabled || this.initialized) return;
-    const count = config.sfuWorkers;
-    for (let i = 0; i < count; i++) {
-      this.workers.push(await this.spawnWorker(i));
+    try {
+      this.mediasoupMod = await import('mediasoup');
+      const count = config.sfuWorkers;
+      for (let i = 0; i < count; i++) {
+        this.workers.push(await this.spawnWorker(i));
+      }
+      this.initialized = true;
+      this.rebalanceTimer = setInterval(() => {
+        void this.applyAdaptiveBitrates();
+      }, 5000);
+      this.rebalanceTimer.unref();
+    } catch (err) {
+      console.warn('[sfu] mediasoup unavailable in this environment, SFU disabled:', (err as Error).message);
+      this.workers = [];
+      this.initialized = false;
     }
-    this.initialized = true;
-    this.rebalanceTimer = setInterval(() => {
-      void this.applyAdaptiveBitrates();
-    }, 5000);
-    this.rebalanceTimer.unref();
   }
 
   public async shutdown(): Promise<void> {
@@ -129,8 +137,9 @@ class SfuEngine {
   }
 
   private async spawnWorker(index: number): Promise<WorkerSlot> {
+    if (!this.mediasoupMod) throw new Error('mediasoup module not loaded');
     const port = config.sfuRtcMinPort + index;
-    const worker = await mediasoup.createWorker({
+    const worker = await this.mediasoupMod.createWorker({
       logLevel: 'warn',
       logTags: ['ice', 'dtls', 'rtp', 'srtp', 'rtcp']
     });

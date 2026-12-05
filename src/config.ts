@@ -8,11 +8,14 @@ const num = (v: string | undefined, fallback: number, min = 0, max = Number.MAX_
 
 const isProd = process.env.NODE_ENV === 'production';
 
-function requireSecret(name: string, devFallback: string): string {
-  const val = String(process.env[name] || '').trim();
-  if (val.length >= 32) return val;
+function requireSecret(names: string | string[], devFallback: string): string {
+  const list = Array.isArray(names) ? names : [names];
+  for (const name of list) {
+    const val = String(process.env[name] || '').trim();
+    if (val.length >= 32) return val;
+  }
   if (isProd) {
-    throw new Error(`[config] ${name} must be set and at least 32 characters in production`);
+    throw new Error(`[config] ${list[0]} must be set and at least 32 characters in production`);
   }
   return devFallback;
 }
@@ -31,7 +34,7 @@ export const config = {
     if (!raw || raw === '/') return '';
     return raw.startsWith('/') ? raw : `/${raw}`;
   })(),
-  publicBaseUrl: String(process.env.PUBLIC_BASE_URL || 'http://127.0.0.1:3200').replace(/\/+$/, ''),
+  publicBaseUrl: String(process.env.PUBLIC_BASE_URL || process.env.PUBLIC_URL || 'http://127.0.0.1:3200').replace(/\/+$/, ''),
   allowedOrigins: String(process.env.ALLOWED_ORIGINS || '')
     .split(',')
     .map((s) => s.trim())
@@ -40,20 +43,24 @@ export const config = {
   databaseUrl: String(
     process.env.DATABASE_URL || 'postgresql://masofaviy3:masofaviy3_dev@127.0.0.1:5432/masofaviy3'
   ),
+  dbSchema: (() => {
+    const s = String(process.env.DB_SCHEMA || '').trim();
+    return /^[a-z_][a-z0-9_]*$/i.test(s) ? s : '';
+  })(),
   pgPoolMax: num(process.env.PG_POOL_MAX, 12, 2, 40),
   pgIdleTimeoutMs: num(process.env.PG_IDLE_TIMEOUT_MS, 30000, 1000, 300000),
   pgStatementTimeoutMs: num(process.env.PG_STATEMENT_TIMEOUT_MS, 10000, 1000, 120000),
 
   sessionSecret: requireSecret('SESSION_SECRET', 'dev-session-secret-not-for-production-use-0001'),
-  csrfSecret: requireSecret('CSRF_SECRET', 'dev-csrf-secret-not-for-production-use-0002'),
-  totpEncryptionKey: requireSecret('TOTP_ENCRYPTION_KEY', 'dev-totp-secret-not-for-production-use-0003'),
+  csrfSecret: requireSecret(['CSRF_SECRET', 'SESSION_SECRET'], 'dev-csrf-secret-not-for-production-use-0002'),
+  totpEncryptionKey: requireSecret(['TOTP_ENCRYPTION_KEY', 'DATA_ENCRYPTION_KEY'], 'dev-totp-secret-not-for-production-use-0003'),
   sessionTtlSeconds: num(process.env.SESSION_TTL_SECONDS, 43200, 300, 604800),
   adminMfaRequired: process.env.ADMIN_MFA_REQUIRED !== 'false',
   loginMaxAttempts: num(process.env.LOGIN_MAX_ATTEMPTS, 7, 3, 50),
   loginWindowSeconds: num(process.env.LOGIN_WINDOW_SECONDS, 900, 60, 86400),
 
-  bootstrapAdminLogin: String(process.env.BOOTSTRAP_ADMIN_LOGIN || '').trim(),
-  bootstrapAdminPassword: String(process.env.BOOTSTRAP_ADMIN_PASSWORD || '').trim(),
+  bootstrapAdminLogin: String(process.env.BOOTSTRAP_ADMIN_LOGIN || process.env.ADMIN_USERNAME || '').trim(),
+  bootstrapAdminPassword: String(process.env.BOOTSTRAP_ADMIN_PASSWORD || process.env.ADMIN_PASSWORD || '').trim(),
 
   hemisEnabled: process.env.HEMIS_ENABLED !== 'false',
   hemisApiUrl: String(process.env.HEMIS_API_URL || 'https://student.kstu.uz/rest/v1').replace(/\/+$/, ''),
@@ -100,6 +107,7 @@ export const config = {
   attendanceMinPercent: num(process.env.ATTENDANCE_MIN_PERCENT, 70, 1, 100),
   attendancePingSeconds: num(process.env.ATTENDANCE_PING_SECONDS, 30, 10, 300),
 
+  telegramPollingEnabled: process.env.TELEGRAM_POLLING_ENABLED !== 'false',
   telegramBotToken: String(process.env.TELEGRAM_BOT_TOKEN || '').trim(),
   telegramBotUsername: String(process.env.TELEGRAM_BOT_USERNAME || 'hallaymedubot').replace(/^@/, '').trim()
 };

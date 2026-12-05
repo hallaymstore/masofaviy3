@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { config } from '../config.js';
 import { pool, withTransaction } from './pool.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -21,6 +22,10 @@ async function resolveMigrationsDir(): Promise<string> {
 }
 
 export async function runMigrations(): Promise<string[]> {
+  if (config.dbSchema) {
+    await pool.query(`CREATE SCHEMA IF NOT EXISTS "${config.dbSchema}"`);
+    await pool.query(`SET search_path TO "${config.dbSchema}", public`);
+  }
   const dir = await resolveMigrationsDir();
   const files = (await fs.readdir(dir)).filter((f) => f.endsWith('.sql')).sort();
 

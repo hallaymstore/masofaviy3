@@ -193,7 +193,7 @@ async function pollLoop(): Promise<void> {
 }
 
 export function startTelegramBotPoller(): void {
-  if (!config.telegramBotToken || running) return;
+  if (!config.telegramPollingEnabled || !config.telegramBotToken || running) return;
   running = true;
   void pollLoop();
 }

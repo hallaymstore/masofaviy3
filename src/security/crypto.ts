@@ -1,22 +1,52 @@
 import crypto from 'node:crypto';
-import argon2 from 'argon2';
 import { config } from '../config.js';
+
+let argon2Cache: typeof import('argon2') | null | undefined;
+async function getArgon2(): Promise<typeof import('argon2') | null> {
+  if (argon2Cache !== undefined) return argon2Cache;
+  try {
+    const mod = await import('argon2');
+    argon2Cache = (mod.default || mod) as typeof import('argon2');
+  } catch {
+    argon2Cache = null;
+  }
+  return argon2Cache;
+}
 
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
 export async function hashPassword(plain: string): Promise<string> {
-  return argon2.hash(plain, {
-    type: argon2.argon2id,
-    memoryCost: 19456, // 19 MiB — OWASP recommended minimum for memory-constrained 4GB servers
-    timeCost: 2,
-    parallelism: 1
+  const a2 = await getArgon2();
+  if (a2) {
+    return a2.hash(plain, {
+      type: a2.argon2id,
+      memoryCost: 19456, // 19 MiB — OWASP recommended minimum for memory-constrained 4GB servers
+      timeCost: 2,
+      parallelism: 1
+    });
+  }
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = await new Promise<Buffer>((resolve, reject) => {
+    crypto.scrypt(plain, salt, 64, { N: 16384, r: 8, p: 1 }, (err, key) => (err ? reject(err) : resolve(key)));
   });
+  return `scrypt$${salt}$${derived.toString('hex')}`;
 }
 
 export async function verifyPassword(hash: string | null | undefined, plain: string): Promise<boolean> {
   if (!hash || !plain) return false;
   try {
-    return await argon2.verify(hash, plain);
+    if (hash.startsWith('scrypt$')) {
+      const [, salt, hex] = hash.split('$');
+      if (!salt || !hex) return false;
+      const derived = await new Promise<Buffer>((resolve, reject) => {
+        crypto.scrypt(plain, salt, 64, { N: 16384, r: 8, p: 1 }, (err, key) => (err ? reject(err) : resolve(key)));
+      });
+      const target = Buffer.from(hex, 'hex');
+      return derived.length === target.length && crypto.timingSafeEqual(derived, target);
+    }
+    const a2 = await getArgon2();
+    if (!a2) return false;
+    return await a2.verify(hash, plain);
   } catch {
     return false;
   }

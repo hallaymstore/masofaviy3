@@ -3,9 +3,14 @@
   const stage = document.getElementById('boardStage');
   if (!stage) return;
 
+  const basePath = (document.documentElement.dataset.basePath || '').replace(/\/+$/, '');
   let slides = [];
   try {
-    slides = JSON.parse(stage.dataset.slides || '[]');
+    slides = JSON.parse(stage.dataset.slides || '[]').map((u) =>
+      typeof u === 'string' && u.startsWith('/') && basePath && !u.startsWith(basePath + '/')
+        ? basePath + u
+        : u
+    );
   } catch {}
   let current = 0;
   let zoom = 1;
