@@ -131,36 +131,78 @@ class LiveRoomClient {
   }
 
   /**
-   * Non-destructive acoustic monitor: keeps raw hardware-AEC3 mic track untouched for sendTransport.produce(),
-   * while passively watching for local speech (soft speaker ducking) & acoustic howling spikes (chiyillash)
-   * when nearby devices are on loudspeaker.
+   * Studio voice DSP + acoustic feedback guard:
+   * - Keeps browser hardware AEC3 & NS on capture stream without forcing sample-rate mismatch
+   * - Filters sub-95Hz rumble & >6.8kHz high-pitched squeal (chiyillash)
+   * - Smooth clickless noise gate + fast (<80ms) narrowband howl killer & half-duplex ducking
    */
-  private async startAcousticGuard(rawStream: MediaStream, rawTrack: MediaStreamTrack): Promise<() => void> {
+  private async startAcousticGuard(rawStream: MediaStream, rawTrack: MediaStreamTrack): Promise<{ cleanTrack: MediaStreamTrack; cleanup: () => void }> {
     if (this.acousticTimer) {
       clearInterval(this.acousticTimer);
       this.acousticTimer = null;
     }
     try {
       const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!Ctx) return () => rawTrack.stop();
-      const ctx = new Ctx({ sampleRate: 48000 });
+      if (!Ctx) return { cleanTrack: rawTrack, cleanup: () => rawTrack.stop() };
+      const ctx = new Ctx();
       this.audioCtx = ctx;
       if (ctx.state === 'suspended') {
         await ctx.resume().catch(() => {});
       }
+
       const src = ctx.createMediaStreamSource(rawStream);
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 95;
+      hp.Q.value = 0.7;
+
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 6800;
+      lp.Q.value = 0.7;
+
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -24;
+      comp.knee.value = 18;
+      comp.ratio.value = 3.5;
+      comp.attack.value = 0.005;
+      comp.release.value = 0.14;
+
+      const gateGain = ctx.createGain();
+      gateGain.gain.value = 1;
+
       const analyser = ctx.createAnalyser();
-      analyser.fftSize = 1024;
-      analyser.smoothingTimeConstant = 0.45;
-      // Read-only tap: NEVER connect to ctx.destination so hardware AEC3 remains 100% intact
-      src.connect(analyser);
+      analyser.fftSize = 512;
+      analyser.smoothingTimeConstant = 0.35;
+
+      const dest = ctx.createMediaStreamDestination();
+      try {
+        dest.channelCount = 1;
+        dest.channelCountMode = 'explicit';
+      } catch {}
+
+      src.connect(hp);
+      hp.connect(lp);
+      lp.connect(comp);
+      comp.connect(analyser);
+      comp.connect(gateGain);
+      gateGain.connect(dest);
+
+      const cleanTrack = dest.stream.getAudioTracks()[0] || rawTrack;
+      try {
+        (cleanTrack as MediaStreamTrack & { contentHint?: string }).contentHint = 'speech';
+      } catch {}
 
       const bins = new Uint8Array(analyser.frequencyBinCount);
-      const binHz = ctx.sampleRate / analyser.fftSize; // ~46.875 Hz/bin
-      const lowBin = Math.floor(1500 / binHz);
-      const highBin = Math.min(bins.length - 1, Math.ceil(6500 / binHz));
+      const binHz = ctx.sampleRate / analyser.fftSize;
+      const voiceStartBin = Math.max(2, Math.floor(180 / binHz));
+      const voiceEndBin = Math.max(voiceStartBin + 2, Math.floor(1400 / binHz));
+      const howlStartBin = voiceEndBin;
+      const howlEndBin = Math.min(bins.length - 1, Math.ceil(6800 / binHz));
+
       let howlStreak = 0;
       let suppressUntil = 0;
+      let lastVoiceTs = Date.now();
 
       this.acousticTimer = window.setInterval(() => {
         if (rawTrack.readyState === 'ended') return;
@@ -168,7 +210,7 @@ class LiveRoomClient {
 
         let voiceSum = 0;
         let voiceCount = 0;
-        for (let i = 4; i < lowBin; i++) {
+        for (let i = voiceStartBin; i < voiceEndBin; i++) {
           voiceSum += bins[i];
           voiceCount++;
         }
@@ -176,54 +218,69 @@ class LiveRoomClient {
 
         let highSum = 0;
         let highMax = 0;
-        for (let i = lowBin; i <= highBin; i++) {
+        for (let i = howlStartBin; i <= howlEndBin; i++) {
           const v = bins[i];
           highSum += v;
           if (v > highMax) highMax = v;
         }
-        const highAvg = highBin >= lowBin ? highSum / (highBin - lowBin + 1) : 0;
+        const highAvg = howlEndBin >= howlStartBin ? highSum / (howlEndBin - howlStartBin + 1) : 0;
 
-        // Narrowband high-Q acoustic feedback howl signature (dominant tonal peak >> surrounding band)
         const remoteActive = !this.speakerMuted && document.querySelectorAll('#stageVideos audio').length > 0;
-        const isResonance = remoteActive && highMax > 158 && highMax - highAvg > 58;
+        const isResonance = remoteActive && highMax > 142 && highMax - highAvg > 48;
         howlStreak = isResonance ? howlStreak + 1 : Math.max(0, howlStreak - 1);
 
         const now = Date.now();
-        if (howlStreak >= 4 && now > suppressUntil) {
-          suppressUntil = now + 850;
+        if (howlStreak >= 2 && now > suppressUntil) {
+          suppressUntil = now + 1100;
           howlStreak = 0;
-          this.duckFactor = 0.12;
+          this.duckFactor = 0.03;
           this.rebalanceRemoteVolumes();
-          rawTrack.enabled = false;
+          gateGain.gain.setTargetAtTime(0, ctx.currentTime, 0.008);
           window.setTimeout(() => {
-            if (rawTrack.readyState === 'live') rawTrack.enabled = true;
-            this.duckFactor = 0.65;
+            if (rawTrack.readyState === 'live') {
+              gateGain.gain.setTargetAtTime(0.85, ctx.currentTime, 0.04);
+            }
+            this.duckFactor = 0.55;
             this.rebalanceRemoteVolumes();
-          }, 650);
+          }, 950);
           return;
         }
 
         if (now < suppressUntil) return;
-        const localSpeaking = voiceAvg > 28 && rawTrack.enabled;
-        const targetDuck = localSpeaking && remoteActive ? 0.42 : 1.0;
-        if (Math.abs(targetDuck - this.duckFactor) > 0.05) {
-          this.duckFactor = this.duckFactor + (targetDuck - this.duckFactor) * 0.5;
+
+        // Smooth noise-gate: cut idle room hiss (-26dB) after 450ms silence, snap open in 10ms on speech
+        if (voiceAvg >= 12) {
+          lastVoiceTs = now;
+          gateGain.gain.setTargetAtTime(1.0, ctx.currentTime, 0.01);
+        } else if (now - lastVoiceTs > 450) {
+          gateGain.gain.setTargetAtTime(0.05, ctx.currentTime, 0.05);
+        }
+
+        // Half-duplex echo ducking for nearby devices on loudspeaker
+        const localSpeaking = voiceAvg > 22;
+        const targetDuck = localSpeaking && remoteActive ? 0.14 : 1.0;
+        if (Math.abs(targetDuck - this.duckFactor) > 0.04) {
+          this.duckFactor = this.duckFactor + (targetDuck - this.duckFactor) * 0.6;
           this.rebalanceRemoteVolumes();
         }
-      }, 80);
+      }, 40);
 
-      return () => {
-        if (this.acousticTimer) {
-          clearInterval(this.acousticTimer);
-          this.acousticTimer = null;
+      return {
+        cleanTrack,
+        cleanup: () => {
+          if (this.acousticTimer) {
+            clearInterval(this.acousticTimer);
+            this.acousticTimer = null;
+          }
+          this.duckFactor = 1;
+          this.rebalanceRemoteVolumes();
+          try { cleanTrack.stop(); } catch {}
+          try { rawTrack.stop(); } catch {}
+          void ctx.close().catch(() => {});
         }
-        this.duckFactor = 1;
-        this.rebalanceRemoteVolumes();
-        rawTrack.stop();
-        void ctx.close().catch(() => {});
       };
     } catch {
-      return () => rawTrack.stop();
+      return { cleanTrack: rawTrack, cleanup: () => rawTrack.stop() };
     }
   }
 
@@ -497,13 +554,12 @@ class LiveRoomClient {
       audio: {
         echoCancellation: { ideal: true },
         noiseSuppression: { ideal: true },
-        autoGainControl: { ideal: true },
+        autoGainControl: { ideal: false },
         channelCount: 1,
-        sampleRate: 48000,
         ...({
           googEchoCancellation: true,
           googExperimentalEchoCancellation: true,
-          googAutoGainControl: true,
+          googAutoGainControl: false,
           googNoiseSuppression: true,
           googExperimentalNoiseSuppression: true,
           googHighpassFilter: true,
@@ -512,19 +568,18 @@ class LiveRoomClient {
         } as unknown as MediaTrackConstraints)
       }
     }).catch(() => navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false }
     }));
 
     const rawTrack = rawStream.getAudioTracks()[0];
-    const cleanup = await this.startAcousticGuard(rawStream, rawTrack);
+    const { cleanTrack, cleanup } = await this.startAcousticGuard(rawStream, rawTrack);
     const prod = await this.sendTransport!.produce({
-      track: rawTrack,
+      track: cleanTrack,
       codecOptions: {
         opusStereo: false,
         opusFec: true,
-        opusDtx: true,
+        opusDtx: false,
         opusMaxAverageBitrate: 32000,
-        opusMaxPlaybackRate: 48000,
         opusPtime: 20
       },
       appData: { mediaTag: 'mic' }

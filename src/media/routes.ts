@@ -648,7 +648,7 @@ export async function registerMediaRoutes(app: FastifyInstance): Promise<void> {
           if (c) {
             const shouldGateSilent =
               c.kind === 'audio' &&
-              room.peers.size > 8 &&
+              room.peers.size >= 2 &&
               !c.appData?.ownerIsHost &&
               !room.activeAudioProducers.has(c.producerId);
             if (!shouldGateSilent) {

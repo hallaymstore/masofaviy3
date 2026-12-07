@@ -26,7 +26,7 @@ const MEDIA_CODECS: mediasoup.types.RtpCodecCapability[] = [
     clockRate: 48000,
     channels: 2,
     preferredPayloadType: 111,
-    parameters: { useinbandfec: 1, usedtx: 1, maxaveragebitrate: 24000, minptime: 10 }
+    parameters: { useinbandfec: 1, usedtx: 0, maxaveragebitrate: 32000, minptime: 20 }
   },
   {
     kind: 'video',
@@ -115,7 +115,7 @@ class SfuEngine {
       this.initialized = true;
       this.rebalanceTimer = setInterval(() => {
         void this.applyAdaptiveBitrates();
-      }, 1200);
+      }, 600);
       this.rebalanceTimer.unref();
     } catch (err) {
       console.warn('[sfu] mediasoup unavailable in this environment, SFU disabled:', (err as Error).message);
@@ -248,9 +248,9 @@ class SfuEngine {
     const router = await slot.worker.createRouter({ mediaCodecs: MEDIA_CODECS });
     const activeSpeakerObserver = await router.createActiveSpeakerObserver({ interval: 400 });
     const audioLevelObserver = await router.createAudioLevelObserver({
-      maxEntries: 8,
-      threshold: -58,
-      interval: 200
+      maxEntries: 4,
+      threshold: -48,
+      interval: 120
     });
     const room: RoomState = {
       roomId,
@@ -543,18 +543,18 @@ class SfuEngine {
     const now = Date.now();
 
     for (const room of this.rooms.values()) {
-      // Top-N smart audio gating for 50+ open-mic classrooms:
-      // Keep Host + up to 6 active/recent non-host speakers unpaused; gate silent noise floors.
-      const largeAudioRoom = room.peers.size > 8;
+      // Top-N smart audio gating for open-mic classrooms (2..50+ peers):
+      // Keep Host + up to 4 active/recent non-host speakers unpaused; mute idle background hiss/feedback.
+      const gateIdleAudio = room.peers.size >= 2;
       for (const [pid, ts] of room.activeAudioProducers.entries()) {
-        if (now - ts > 2400) {
+        if (now - ts > 1400) {
           room.activeAudioProducers.delete(pid);
         }
       }
       const allowedNonHostAudio = new Set(
         [...room.activeAudioProducers.entries()]
           .sort((a, b) => b[1] - a[1])
-          .slice(0, 6)
+          .slice(0, 4)
           .map(([pid]) => pid)
       );
 
@@ -566,7 +566,7 @@ class SfuEngine {
         }
         for (const c of peer.consumers.values()) {
           if (c.closed) continue;
-          if (c.kind === 'audio' && largeAudioRoom && !c.appData?.ownerIsHost) {
+          if (c.kind === 'audio' && gateIdleAudio && !c.appData?.ownerIsHost) {
             const shouldActive = allowedNonHostAudio.has(c.producerId);
             if (!shouldActive && !c.paused) {
               await c.pause().catch(() => {});
