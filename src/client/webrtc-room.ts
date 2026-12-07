@@ -13,6 +13,7 @@ interface RoomConfig {
   basePath: string;
   csrfToken: string;
   isHost: boolean;
+  userId: number;
   userName: string;
 }
 
@@ -25,6 +26,7 @@ function readConfig(): RoomConfig | null {
     basePath: el.dataset.basePath || '',
     csrfToken: el.dataset.csrf || '',
     isHost: el.dataset.isHost === '1',
+    userId: Number(el.dataset.userId || 0),
     userName: el.dataset.userName || ''
   };
 }
@@ -51,6 +53,10 @@ class LiveRoomClient {
   private hbTimer: number | null = null;
   private reconnectDelay = 1500;
   private iceServers: RTCIceServer[] = [];
+  private groupRoster: any[] = [];
+  private lastParticipants: any[] = [];
+  private activeSpeakerPeerId = '';
+  private activeSpeakerTimer: number | null = null;
 
   constructor(cfg: RoomConfig) {
     this.cfg = cfg;
@@ -80,11 +86,34 @@ class LiveRoomClient {
     }
   }
 
+  private initialsAvatar(name: string): string {
+    const words = String(name || 'T').trim().split(/\s+/).filter(Boolean);
+    const initials = (words.length >= 2 ? words[0][0] + words[1][0] : (words[0]?.slice(0, 2) || 'TL')).toUpperCase();
+    let hash = 0;
+    for (let i = 0; i < name.length; i++) hash = ((hash << 5) - hash + name.charCodeAt(i)) | 0;
+    const hue = Math.abs(hash) % 360;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="hsl(${hue},55%,36%)"/><stop offset="100%" stop-color="hsl(${(hue + 38) % 360},58%,22%)"/></linearGradient></defs><rect width="128" height="128" rx="16" fill="url(#g)"/><text x="64" y="75" text-anchor="middle" fill="#f8fafc" font-family="system-ui,-apple-system,sans-serif" font-size="44" font-weight="700">${initials}</text></svg>`;
+    return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+  }
+
   private syncStageLayout() {
+    const stageBox = document.getElementById('stageBox');
     const stage = document.getElementById('stageVideos');
     if (!stage) return;
+    const slideBox = document.getElementById('stageSlideBox');
+    const boardBar = document.getElementById('slideBoardBar');
     const hasScreen = Boolean(stage.querySelector('video[data-media-tag="screen"]'));
+    const hasBoard = Boolean(
+      (slideBox && !slideBox.classList.contains('hidden')) ||
+      (boardBar && !boardBar.classList.contains('hidden'))
+    );
+    const hasCamera = Boolean(stage.querySelector('video[data-media-tag="camera"]'));
     stage.classList.toggle('has-screen', hasScreen);
+    if (stageBox) {
+      stageBox.classList.toggle('has-screen', hasScreen);
+      stageBox.classList.toggle('has-board', hasBoard);
+      stageBox.classList.toggle('has-videos', hasCamera || hasScreen);
+    }
   }
 
   private rebalanceRemoteVolumes() {
@@ -223,6 +252,8 @@ class LiveRoomClient {
         const profile = profileSelect?.value || 'standard';
         const joinRes = await this.rpc('joinRoom', { roomId: this.cfg.roomId, profile });
         this.peerId = joinRes.peerId;
+        if (joinRes.selfUserId) this.cfg.userId = Number(joinRes.selfUserId);
+        this.groupRoster = Array.isArray(joinRes.groupRoster) ? joinRes.groupRoster : [];
         this.iceServers = joinRes.iceServers?.urls?.length
           ? [{ urls: joinRes.iceServers.urls, username: joinRes.iceServers.username || undefined, credential: joinRes.iceServers.credential || undefined }]
           : [];
@@ -240,6 +271,7 @@ class LiveRoomClient {
         if (joinRes.hasSlide) {
           this.showRemoteSlide();
         }
+        this.syncStageLayout();
         this.setStatus('Ulangan (WebRTC)');
         void this.refreshLiveAttendance();
 
@@ -274,6 +306,14 @@ class LiveRoomClient {
         if (msg.consumerId) this.consumers.delete(msg.consumerId);
       } else if (msg.type === 'peerJoined' || msg.type === 'peerLeft' || msg.type === 'participantsUpdated') {
         this.renderParticipants(msg.participants || []);
+      } else if (msg.type === 'activeSpeaker') {
+        this.activeSpeakerPeerId = String(msg.peerId || '');
+        if (this.activeSpeakerTimer) clearTimeout(this.activeSpeakerTimer);
+        this.activeSpeakerTimer = window.setTimeout(() => {
+          this.activeSpeakerPeerId = '';
+          this.updateSpeakingHighlight();
+        }, 1400);
+        this.updateSpeakingHighlight();
       } else if (msg.type === 'chatMessage') {
         this.appendChat(msg.senderName, msg.body, msg.channel);
       } else if (msg.type === 'permissionChanged') {
@@ -337,10 +377,13 @@ class LiveRoomClient {
     if (!this.recvTransport) return;
     const data = await this.rpc('consume', { producerId }).catch(() => null);
     if (!data || data.peerId === this.peerId) return;
+    if (this.cfg.userId && Number(data.userId) === this.cfg.userId) return;
 
     const stage = document.getElementById('stageVideos');
     if (!stage) return;
-    if (data.kind === 'video' && data.mediaTag !== 'screen') {
+    const mediaTag = String(data.mediaTag || (data.kind === 'video' ? 'camera' : 'mic'));
+    const ownerKey = String(data.userId || data.peerId || producerId);
+    if (data.kind === 'video' && mediaTag !== 'screen') {
       const remoteVideos = stage.querySelectorAll('video[data-media-tag="camera"]:not([data-producer-id^="local-"])');
       if (remoteVideos.length >= 8) return;
     }
@@ -356,11 +399,13 @@ class LiveRoomClient {
 
     const stream = new MediaStream([consumer.track]);
     if (consumer.kind === 'audio') {
+      stage.querySelectorAll(`audio[data-producer-id="${producerId}"]`).forEach((el) => el.remove());
       const audio = document.createElement('audio');
       audio.autoplay = true;
       (audio as any).playsInline = true;
       audio.muted = this.speakerMuted;
       audio.dataset.producerId = producerId;
+      audio.dataset.ownerUserId = ownerKey;
       audio.srcObject = stream;
       stage.appendChild(audio);
       this.rebalanceRemoteVolumes();
@@ -372,11 +417,14 @@ class LiveRoomClient {
         document.addEventListener('click', unlock, { once: true });
       });
     } else {
+      stage.querySelectorAll(`video[data-producer-id="${producerId}"], video[data-owner-user-id="${ownerKey}"][data-media-tag="${mediaTag}"]`).forEach((el) => el.remove());
       const video = document.createElement('video');
       video.autoplay = true;
       video.playsInline = true;
       video.dataset.producerId = producerId;
-      video.dataset.mediaTag = String(data.mediaTag || 'camera');
+      video.dataset.mediaTag = mediaTag;
+      video.dataset.ownerUserId = ownerKey;
+      video.dataset.ownerRole = data.ownerIsHost ? 'host' : 'student';
       video.srcObject = stream;
       stage.appendChild(video);
       this.syncStageLayout();
@@ -397,6 +445,7 @@ class LiveRoomClient {
       existing.prod.close();
       this.producers.delete('mic');
       this.syncMediaButtons();
+      this.renderParticipants(this.lastParticipants);
       return;
     }
     if (!this.micPermitted) {
@@ -442,6 +491,7 @@ class LiveRoomClient {
     });
     this.producers.set('mic', { prod, cleanup });
     this.syncMediaButtons();
+    this.renderParticipants(this.lastParticipants);
   }
 
   public async toggleCamera() {
@@ -453,6 +503,7 @@ class LiveRoomClient {
       this.producers.delete('camera');
       this.removeMediaElement('local-cam');
       this.syncMediaButtons();
+      this.renderParticipants(this.lastParticipants);
       return;
     }
     if (!this.cameraPermitted) {
@@ -476,17 +527,22 @@ class LiveRoomClient {
 
     const stage = document.getElementById('stageVideos');
     if (stage) {
+      const ownerKey = String(this.cfg.userId || this.peerId || 'self');
+      stage.querySelectorAll(`[data-producer-id="local-cam"], video[data-media-tag="camera"][data-owner-user-id="${ownerKey}"]`).forEach((el) => el.remove());
       const v = document.createElement('video');
       v.autoplay = true;
       v.muted = true;
       v.playsInline = true;
       v.dataset.producerId = 'local-cam';
       v.dataset.mediaTag = 'camera';
+      v.dataset.ownerUserId = ownerKey;
+      v.dataset.ownerRole = this.cfg.isHost ? 'host' : 'student';
       v.srcObject = stream;
       stage.appendChild(v);
       this.syncStageLayout();
     }
     this.syncMediaButtons();
+    this.renderParticipants(this.lastParticipants);
   }
 
   public async toggleScreen() {
@@ -513,12 +569,15 @@ class LiveRoomClient {
 
     const stage = document.getElementById('stageVideos');
     if (stage) {
+      stage.querySelectorAll('[data-producer-id="local-screen"], video[data-media-tag="screen"]').forEach((el) => el.remove());
       const v = document.createElement('video');
       v.autoplay = true;
       v.muted = true;
       v.playsInline = true;
       v.dataset.producerId = 'local-screen';
       v.dataset.mediaTag = 'screen';
+      v.dataset.ownerUserId = String(this.cfg.userId || this.peerId || 'host');
+      v.dataset.ownerRole = 'host';
       v.srcObject = stream;
       stage.appendChild(v);
       this.syncStageLayout();
@@ -536,11 +595,13 @@ class LiveRoomClient {
     if (box && img) {
       img.src = `${this.cfg.basePath}/api/rooms/${this.cfg.roomId}/snapshot.jpg?t=${Date.now()}`;
       box.classList.remove('hidden');
+      this.syncStageLayout();
     }
   }
 
   private hideRemoteSlide() {
     document.getElementById('stageSlideBox')?.classList.add('hidden');
+    this.syncStageLayout();
   }
 
   public async toggleAudioOnly() {
@@ -616,28 +677,190 @@ class LiveRoomClient {
     }).catch(() => {});
   }
 
+  private updateSpeakingHighlight() {
+    document.querySelectorAll<HTMLElement>('.roster-tile[data-roster-peer]').forEach((tile) => {
+      const pid = tile.dataset.rosterPeer || '';
+      const active = Boolean(pid) && (pid === this.activeSpeakerPeerId || tile.dataset.serverSpeaking === '1');
+      tile.classList.toggle('is-speaking', active);
+    });
+  }
+
+  private makeIndPill(kind: 'mic' | 'cam', on: boolean): HTMLElement {
+    const pill = document.createElement('span');
+    pill.className = `ind-pill ${on ? 'is-on' : 'is-off'}`;
+    pill.title = kind === 'mic'
+      ? (on ? 'Mikrofon yoniq' : 'Mikrofon o‘chiq')
+      : (on ? 'Kamera yoniq' : 'Kamera o‘chiq');
+    if (kind === 'mic') {
+      pill.innerHTML = on
+        ? '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>'
+        : '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="2" x2="22" y1="2" y2="22"/><path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2"/><path d="M5 10v2a7 7 0 0 0 12 5"/><path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12"/><line x1="12" x2="12" y1="19" y2="22"/></svg>';
+    } else {
+      pill.innerHTML = on
+        ? '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 8-6 4 6 4V8Z"/><rect width="14" height="12" x="2" y="6" rx="2" ry="2"/></svg>'
+        : '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.66 6H14a2 2 0 0 1 2 2v2.34l1 1L22 8v8"/><path d="M16 16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h2l10 10Z"/><line x1="2" x2="22" y1="2" y2="22"/></svg>';
+    }
+    return pill;
+  }
+
   private renderParticipants(list: any[]) {
+    this.lastParticipants = Array.isArray(list) ? list : [];
+    const liveByUser = new Map<number, any>();
+    for (const p of this.lastParticipants) {
+      const uid = Number(p.userId || 0);
+      if (uid > 0) liveByUser.set(uid, p);
+    }
+
+    const merged: any[] = [];
+    for (const r of this.groupRoster) {
+      const uid = Number(r.userId || 0);
+      const live = liveByUser.get(uid);
+      if (live) {
+        liveByUser.delete(uid);
+        merged.push({
+          ...r,
+          ...live,
+          online: true,
+          avatarUrl: live.avatarUrl || r.avatarUrl || ''
+        });
+      } else {
+        merged.push({
+          ...r,
+          peerId: '',
+          online: false,
+          micOn: false,
+          camOn: false,
+          speaking: false,
+          handRaised: false
+        });
+      }
+    }
+    for (const live of liveByUser.values()) {
+      merged.push({ ...live, online: true });
+    }
+    // Guarantee instant local mic/cam indicator reflects own active producers
+    const localMicOn = this.producers.has('mic');
+    const localCamOn = this.producers.has('camera');
+    for (const m of merged) {
+      if (this.cfg.userId && Number(m.userId) === this.cfg.userId) {
+        m.micOn = localMicOn || Boolean(m.micOn);
+        m.camOn = localCamOn || Boolean(m.camOn);
+      }
+    }
+
+    merged.sort((a, b) => {
+      if (Boolean(b.isHost) !== Boolean(a.isHost)) return Number(Boolean(b.isHost)) - Number(Boolean(a.isHost));
+      if (Boolean(b.handRaised) !== Boolean(a.handRaised)) return Number(Boolean(b.handRaised)) - Number(Boolean(a.handRaised));
+      if (Boolean(b.online) !== Boolean(a.online)) return Number(Boolean(b.online)) - Number(Boolean(a.online));
+      return String(a.fullName || '').localeCompare(String(b.fullName || ''));
+    });
+
+    const onlineCount = merged.filter((p) => p.online).length;
+    const raisedCount = merged.filter((p) => p.handRaised).length;
+    const badgeEl = document.getElementById('participantsRaisedBadge');
+    if (badgeEl) {
+      badgeEl.textContent = raisedCount > 0 ? `✋ ${raisedCount} · ${onlineCount}/${merged.length}` : `${onlineCount}/${merged.length}`;
+    }
+
+    // 1. Render Stage Visual Roster Grid (Online crisp + Offline dark shadow veil + HEMIS avatars + mic/cam indicators)
+    const grid = document.getElementById('stageRosterGrid');
+    if (grid) {
+      grid.innerHTML = '';
+      for (const p of merged) {
+        const tile = document.createElement('div');
+        const speaking = Boolean(p.speaking) || (Boolean(p.peerId) && p.peerId === this.activeSpeakerPeerId);
+        tile.className = `roster-tile ${p.online ? 'is-online' : 'is-offline'}${speaking ? ' is-speaking' : ''}${p.isHost ? ' is-host' : ''}`;
+        if (p.peerId) tile.dataset.rosterPeer = p.peerId;
+        tile.dataset.serverSpeaking = p.speaking ? '1' : '0';
+
+        const avWrap = document.createElement('div');
+        avWrap.className = 'roster-avatar-wrap';
+        const img = document.createElement('img');
+        img.className = 'roster-avatar';
+        img.alt = p.fullName || 'Ishtirokchi';
+        img.loading = 'lazy';
+        img.src = p.avatarUrl || this.initialsAvatar(p.fullName || 'T');
+        img.onerror = () => {
+          img.onerror = null;
+          img.src = this.initialsAvatar(p.fullName || 'T');
+        };
+        avWrap.appendChild(img);
+
+        if (!p.online) {
+          const veil = document.createElement('div');
+          veil.className = 'roster-shadow-veil';
+          const lbl = document.createElement('span');
+          lbl.textContent = 'Kirmagan';
+          veil.appendChild(lbl);
+          avWrap.appendChild(veil);
+        } else if (p.handRaised) {
+          const hand = document.createElement('span');
+          hand.className = 'roster-hand-badge';
+          hand.textContent = '✋';
+          avWrap.appendChild(hand);
+        }
+
+        const indRow = document.createElement('div');
+        indRow.className = 'roster-ind-row';
+        indRow.appendChild(this.makeIndPill('mic', Boolean(p.micOn)));
+        indRow.appendChild(this.makeIndPill('cam', Boolean(p.camOn)));
+        avWrap.appendChild(indRow);
+        tile.appendChild(avWrap);
+
+        const nm = document.createElement('div');
+        nm.className = 'roster-name';
+        nm.textContent = p.fullName || 'Talaba';
+        nm.title = p.fullName || '';
+        tile.appendChild(nm);
+
+        const meta = document.createElement('div');
+        meta.className = 'roster-meta';
+        meta.textContent = p.isHost ? 'O‘qituvchi · Jonli' : p.online ? (p.handRaised ? '✋ Qo‘l ko‘tardi' : 'Jonli darsda') : 'Offlayn';
+        tile.appendChild(meta);
+
+        grid.appendChild(tile);
+      }
+    }
+
+    // 2. Render Right Sidebar Participants Panel
     const box = document.getElementById('participantsList');
     if (!box) return;
     box.innerHTML = '';
-    // Put raised hands at top so teacher immediately notices them
-    const sorted = [...list].sort((a, b) => Number(Boolean(b.handRaised)) - Number(Boolean(a.handRaised)));
-    const raisedCount = sorted.filter((p) => p.handRaised).length;
-    const badgeEl = document.getElementById('participantsRaisedBadge');
-    if (badgeEl) {
-      badgeEl.textContent = raisedCount > 0 ? `✋ ${raisedCount}` : `${sorted.length}`;
-    }
-    for (const p of sorted) {
+    for (const p of merged) {
       const row = document.createElement('div');
-      row.style.cssText = `display:flex;justify-content:space-between;align-items:center;padding:6px 4px;border-bottom:1px solid var(--border);gap:6px;${p.handRaised ? 'background:var(--warn-soft);border-radius:6px' : ''}`;
-      const left = document.createElement('span');
-      left.style.fontSize = '13px';
-      left.textContent = `${p.fullName} (${p.role})${p.handRaised ? ' ✋ Qo‘l ko‘tardi' : ''}`;
+      row.className = `part-row ${p.online ? 'is-online' : 'is-offline'}${p.handRaised ? ' is-raised' : ''}`;
+
+      const left = document.createElement('div');
+      left.className = 'part-left';
+      const miniAv = document.createElement('img');
+      miniAv.className = 'part-avatar';
+      miniAv.alt = p.fullName || '';
+      miniAv.src = p.avatarUrl || this.initialsAvatar(p.fullName || 'T');
+      miniAv.onerror = () => {
+        miniAv.onerror = null;
+        miniAv.src = this.initialsAvatar(p.fullName || 'T');
+      };
+      left.appendChild(miniAv);
+
+      const txt = document.createElement('div');
+      txt.className = 'part-text';
+      const nameEl = document.createElement('div');
+      nameEl.className = 'part-name';
+      nameEl.textContent = `${p.fullName || 'Foydalanuvchi'}${p.handRaised ? ' ✋' : ''}`;
+      const subEl = document.createElement('div');
+      subEl.className = 'part-sub';
+      subEl.textContent = p.online ? (p.isHost ? 'O‘qituvchi · Jonli' : 'Jonli darsda') : 'Offlayn · Kirmagan';
+      txt.appendChild(nameEl);
+      txt.appendChild(subEl);
+      left.appendChild(txt);
       row.appendChild(left);
 
-      if (this.cfg.isHost && p.peerId !== this.peerId) {
-        const btns = document.createElement('div');
-        btns.style.cssText = 'display:flex;gap:4px;flex-shrink:0';
+      const right = document.createElement('div');
+      right.className = 'part-right';
+      right.appendChild(this.makeIndPill('mic', Boolean(p.micOn)));
+      right.appendChild(this.makeIndPill('cam', Boolean(p.camOn)));
+
+      if (this.cfg.isHost && p.online && p.peerId && p.peerId !== this.peerId) {
         const micBtn = document.createElement('button');
         micBtn.type = 'button';
         micBtn.className = `btn btn-sm ${p.micPermitted ? 'btn-teal' : ''}`;
@@ -648,10 +871,10 @@ class LiveRoomClient {
         camBtn.className = `btn btn-sm ${p.cameraPermitted ? 'btn-teal' : ''}`;
         camBtn.textContent = p.cameraPermitted ? 'Kam ✓' : 'Kam +';
         camBtn.onclick = () => this.rpc('grantPermission', { targetPeerId: p.peerId, camera: !p.cameraPermitted });
-        btns.appendChild(micBtn);
-        btns.appendChild(camBtn);
-        row.appendChild(btns);
+        right.appendChild(micBtn);
+        right.appendChild(camBtn);
       }
+      row.appendChild(right);
       box.appendChild(row);
     }
     void this.refreshLiveAttendance();
@@ -699,6 +922,7 @@ class LiveRoomClient {
 
     document.getElementById('btnSlideMode')?.addEventListener('click', () => {
       document.getElementById('slideBoardBar')?.classList.toggle('hidden');
+      this.syncStageLayout();
     });
 
     const uploadSlideInp = document.getElementById('slideUploadInput') as HTMLInputElement | null;

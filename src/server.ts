@@ -54,7 +54,7 @@ export async function buildApp() {
         frameAncestors: ["'self'"],
         scriptSrc: ["'self'"],
         styleSrc: ["'self'", "'unsafe-inline'"],
-        imgSrc: ["'self'", 'data:', 'blob:', 'https://hemis.kstu.uz'],
+        imgSrc: ["'self'", 'data:', 'blob:', 'https://hemis.kstu.uz', 'https://student.kstu.uz'],
         mediaSrc: ["'self'", 'blob:'],
         connectSrc: ["'self'", 'ws:', 'wss:'],
         fontSrc: ["'self'", 'data:']

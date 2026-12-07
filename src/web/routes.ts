@@ -946,6 +946,7 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
            data-base-path="${esc(bp)}"
            data-csrf="${esc(user.csrfToken)}"
            data-is-host="${isHost ? '1' : '0'}"
+           data-user-id="${user.id}"
            data-user-name="${esc(user.fullName)}">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
           <div>
@@ -972,6 +973,7 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
             </div>
             <div class="audio-only-notice">🎧 <b>Faqat audio rejim yoqilgan</b> — video o‘chirilgan, internet trafigi minimal darajada sarflanmoqda.</div>
             <div id="stageVideos" class="stage-videos"></div>
+            <div id="stageRosterGrid" class="stage-roster-grid"></div>
             ${isHost ? `<div id="slideBoardBar" class="slide-board-bar hidden">
               <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px">
                 <b style="font-size:13px">Yengil Slayd va Doska (2G/3G uchun mos)</b>

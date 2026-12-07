@@ -449,12 +449,47 @@ export async function registerMediaRoutes(app: FastifyInstance): Promise<void> {
       try {
         if (action === 'joinRoom') {
           const roomId = String(msg.roomId || '');
-          const roomRow = await query<{ id: string; host_user_id: number; status: string; title: string }>(
-            'SELECT id, host_user_id, status, title FROM live_rooms WHERE id = $1 LIMIT 1',
+          const roomRow = await query<{
+            id: string; host_user_id: number; group_id: number | null; subject_id: number | null;
+            status: string; title: string;
+          }>(
+            'SELECT id, host_user_id, group_id, subject_id, status, title FROM live_rooms WHERE id = $1 LIMIT 1',
             [roomId]
           );
           const rMeta = roomRow.rows[0];
           if (!rMeta || rMeta.status === 'ended') return replyErr('Jonli dars topilmadi yoki yakunlangan');
+
+          const [avRes, rosterRes] = await Promise.all([
+            query<{ av: string }>(
+              `SELECT COALESCE(NULLIF(hp.avatar_url,''), NULLIF(u.avatar_path,''), '') AS av
+               FROM users u LEFT JOIN hemis_profiles hp ON hp.user_id = u.id
+               WHERE u.id = $1 LIMIT 1`,
+              [authUser.id]
+            ),
+            query<{
+              user_id: number; full_name: string; student_id_number: string | null;
+              group_name: string | null; role: string; avatar_url: string;
+            }>(
+              `SELECT DISTINCT ON (u.id) u.id AS user_id, u.full_name, st.student_id_number, g.name AS group_name,
+                      u.primary_role AS role,
+                      COALESCE(NULLIF(hp.avatar_url,''), NULLIF(u.avatar_path,''), '') AS avatar_url
+               FROM users u
+               LEFT JOIN students st ON st.user_id = u.id
+               LEFT JOIN groups g ON g.id = st.group_id
+               LEFT JOIN hemis_profiles hp ON hp.user_id = u.id
+               WHERE u.is_active = TRUE
+                 AND (
+                   u.id = $1
+                   OR ($2::bigint IS NOT NULL AND st.group_id = $2)
+                   OR ($2::bigint IS NULL AND $3::bigint IS NOT NULL AND st.group_id IN (
+                     SELECT DISTINCT group_id FROM schedules WHERE subject_id = $3 AND is_active = TRUE
+                   ))
+                 )
+               ORDER BY u.id, u.full_name ASC
+               LIMIT 120`,
+              [rMeta.host_user_id, rMeta.group_id, rMeta.subject_id]
+            )
+          ]);
 
           const room = await sfuEngine.getOrCreateRoom(roomId);
           const isHost = rMeta.host_user_id === authUser.id || authUser.permissions.has('live.host');
@@ -466,6 +501,7 @@ export async function registerMediaRoutes(app: FastifyInstance): Promise<void> {
             peerId,
             userId: authUser.id,
             fullName: authUser.fullName,
+            avatarUrl: avRes.rows[0]?.av || '',
             role: authUser.primaryRole,
             isHost,
             roomId,
@@ -488,10 +524,20 @@ export async function registerMediaRoutes(app: FastifyInstance): Promise<void> {
 
           return replyOk({
             peerId,
+            selfUserId: authUser.id,
             isHost,
             routerRtpCapabilities: room.router.rtpCapabilities,
             iceServers,
             hasSlide: Boolean(room.latestSnapshot),
+            groupRoster: rosterRes.rows.map((r) => ({
+              userId: Number(r.user_id),
+              fullName: r.full_name,
+              studentCode: r.student_id_number || '',
+              groupName: r.group_name || '',
+              role: r.role,
+              isHost: Number(r.user_id) === rMeta.host_user_id,
+              avatarUrl: r.avatar_url || ''
+            })),
             participants: sfuEngine.serializeParticipants(room),
             existingProducers: sfuEngine.listRoomProducers(room, peerId),
             recommendedProfile: resourceEngine.getSnapshot().recommendedVideoProfile
@@ -566,6 +612,7 @@ export async function registerMediaRoutes(app: FastifyInstance): Promise<void> {
             },
             joinedPeer.peerId
           );
+          sfuEngine.broadcastRoom(room, { type: 'participantsUpdated', participants: sfuEngine.serializeParticipants(room) });
           return replyOk({ producerId: producer.id });
         }
 
@@ -573,9 +620,11 @@ export async function registerMediaRoutes(app: FastifyInstance): Promise<void> {
           const pid = String(msg.producerId || '');
           const pr = joinedPeer.producers.get(pid);
           if (pr) {
+            room.activeAudioProducers.delete(pid);
             pr.close();
             joinedPeer.producers.delete(pid);
             sfuEngine.broadcastRoom(room, { type: 'producerClosed', producerId: pid }, joinedPeer.peerId);
+            sfuEngine.broadcastRoom(room, { type: 'participantsUpdated', participants: sfuEngine.serializeParticipants(room) });
           }
           return replyOk();
         }

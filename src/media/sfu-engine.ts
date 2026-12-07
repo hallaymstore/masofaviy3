@@ -57,6 +57,7 @@ export interface PeerState {
   peerId: string;
   userId: number;
   fullName: string;
+  avatarUrl: string;
   role: string;
   isHost: boolean;
   roomId: string;
@@ -373,17 +374,28 @@ class SfuEngine {
   }
 
   public serializeParticipants(room: RoomState) {
-    return [...room.peers.values()].map((p) => ({
-      peerId: p.peerId,
-      userId: p.userId,
-      fullName: p.fullName,
-      role: p.role,
-      isHost: p.isHost,
-      micPermitted: p.micPermitted,
-      cameraPermitted: p.cameraPermitted,
-      handRaised: p.handRaised,
-      profile: p.profile
-    }));
+    const now = Date.now();
+    return [...room.peers.values()].map((p) => {
+      const prods = [...p.producers.values()].filter((pr) => !pr.closed);
+      const micProd = prods.find((pr) => pr.kind === 'audio' && pr.appData?.mediaTag === 'mic');
+      const camProd = prods.find((pr) => pr.kind === 'video' && pr.appData?.mediaTag === 'camera');
+      const lastSpoke = micProd ? room.activeAudioProducers.get(micProd.id) || 0 : 0;
+      return {
+        peerId: p.peerId,
+        userId: p.userId,
+        fullName: p.fullName,
+        avatarUrl: p.avatarUrl,
+        role: p.role,
+        isHost: p.isHost,
+        micPermitted: p.micPermitted,
+        cameraPermitted: p.cameraPermitted,
+        micOn: Boolean(micProd && !micProd.paused),
+        camOn: Boolean(camProd && !camProd.paused),
+        speaking: Boolean(lastSpoke && now - lastSpoke < 1800),
+        handRaised: p.handRaised,
+        profile: p.profile
+      };
+    });
   }
 
   public listRoomProducers(room: RoomState, excludePeerId?: string) {
@@ -458,11 +470,8 @@ class SfuEngine {
     }
     if (!targetProducer || !ownerPeer) return null;
 
-    // Never subscribe a peer to their own audio (neither same peerId nor same userId across tabs/devices)
-    if (
-      targetProducer.kind === 'audio' &&
-      (ownerPeer.peerId === consumerPeer.peerId || ownerPeer.userId === consumerPeer.userId)
-    ) {
+    // Never subscribe a peer to their own audio OR video (prevents duplicate self-camera/echo across tabs/reconnects)
+    if (ownerPeer.peerId === consumerPeer.peerId || ownerPeer.userId === consumerPeer.userId) {
       return null;
     }
 
@@ -508,6 +517,8 @@ class SfuEngine {
       consumerId: consumer.id,
       producerId,
       peerId: ownerPeer.peerId,
+      userId: ownerPeer.userId,
+      ownerIsHost: ownerPeer.isHost,
       fullName: ownerPeer.fullName,
       kind: consumer.kind,
       mediaTag,

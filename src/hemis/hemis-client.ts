@@ -248,7 +248,7 @@ export function mapHemisProfile(d: Record<string, unknown>): MappedHemisStudent 
     academicStatus: String(statusObj.name || 'Faol').trim(),
     email: String(d.email || '').trim(),
     phone: String(d.phone || '').trim(),
-    avatarUrl: String(d.image || d.avatar || '').trim(),
+    avatarUrl: String(d.image || d.picture || d.photo || d.avatar || '').trim(),
     raw: d
   };
 }
