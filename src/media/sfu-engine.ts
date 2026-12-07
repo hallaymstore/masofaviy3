@@ -77,6 +77,8 @@ export interface RoomState {
   workerSlot: WorkerSlot;
   router: mediasoup.types.Router;
   activeSpeakerObserver: mediasoup.types.ActiveSpeakerObserver;
+  audioLevelObserver: mediasoup.types.AudioLevelObserver;
+  activeAudioProducers: Map<string, number>;
   peers: Map<string, PeerState>;
   latestSnapshot?: { data: Buffer; mime: string; updatedAt: string };
   recording?: {
@@ -111,7 +113,7 @@ class SfuEngine {
       this.initialized = true;
       this.rebalanceTimer = setInterval(() => {
         void this.applyAdaptiveBitrates();
-      }, 5000);
+      }, 1200);
       this.rebalanceTimer.unref();
     } catch (err) {
       console.warn('[sfu] mediasoup unavailable in this environment, SFU disabled:', (err as Error).message);
@@ -230,14 +232,33 @@ class SfuEngine {
     const slot = this.pickWorker();
     const router = await slot.worker.createRouter({ mediaCodecs: MEDIA_CODECS });
     const activeSpeakerObserver = await router.createActiveSpeakerObserver({ interval: 400 });
+    const audioLevelObserver = await router.createAudioLevelObserver({
+      maxEntries: 8,
+      threshold: -58,
+      interval: 200
+    });
     const room: RoomState = {
       roomId,
       workerSlot: slot,
       router,
       activeSpeakerObserver,
+      audioLevelObserver,
+      activeAudioProducers: new Map(),
       peers: new Map(),
       createdAt: Date.now()
     };
+
+    audioLevelObserver.on('volumes', (volumes) => {
+      const now = Date.now();
+      for (const item of volumes) {
+        const pid = item.producer.id;
+        const wasIdle = !room.activeAudioProducers.has(pid);
+        room.activeAudioProducers.set(pid, now);
+        if (wasIdle) {
+          void this.resumeProducerAudioConsumers(room, pid);
+        }
+      }
+    });
 
     activeSpeakerObserver.on('dominantspeaker', (dominant) => {
       const producerId = dominant.producer.id;
@@ -431,12 +452,14 @@ class SfuEngine {
       return null;
     }
 
-    // Ultra-lite or congested mode: audio only for students unless screen share
+    // Ultra-lite, congested mode, or large >14 peer room: keep Host/screen video prioritized, cap student camera tiles
     const mediaTag = String(targetProducer.appData?.mediaTag || targetProducer.kind);
     const snap = resourceEngine.getSnapshot();
     const skipVideo =
       targetProducer.kind === 'video' &&
-      (consumerPeer.profile === 'ultra_lite' || (snap.pauseNonEssentialConsumers && !ownerPeer.isHost));
+      (consumerPeer.profile === 'ultra_lite' ||
+        (snap.pauseNonEssentialConsumers && !ownerPeer.isHost) ||
+        (room.peers.size >= 15 && !ownerPeer.isHost && mediaTag !== 'screen'));
     if (skipVideo) return null;
 
     if (!room.router.canConsume({ producerId, rtpCapabilities: consumerPeer.rtpCapabilities })) {
@@ -447,7 +470,7 @@ class SfuEngine {
       producerId,
       rtpCapabilities: consumerPeer.rtpCapabilities,
       paused: true,
-      appData: { mediaTag, ownerPeerId: ownerPeer.peerId }
+      appData: { mediaTag, ownerPeerId: ownerPeer.peerId, ownerIsHost: ownerPeer.isHost }
     });
 
     const prof = MEDIA_PROFILES[consumerPeer.profile];
@@ -478,12 +501,38 @@ class SfuEngine {
     };
   }
 
+  private async resumeProducerAudioConsumers(room: RoomState, producerId: string): Promise<void> {
+    for (const p of room.peers.values()) {
+      for (const c of p.consumers.values()) {
+        if (c.producerId === producerId && c.kind === 'audio' && !c.closed && c.paused) {
+          await c.resume().catch(() => {});
+        }
+      }
+    }
+  }
+
   private async applyAdaptiveBitrates(): Promise<void> {
     const snap = resourceEngine.getSnapshot();
     const maxAllowedProfile: MediaProfile = snap.recommendedVideoProfile;
     const maxCap = MEDIA_PROFILES[maxAllowedProfile].maxBitrateBps;
+    const now = Date.now();
 
     for (const room of this.rooms.values()) {
+      // Top-N smart audio gating for 50+ open-mic classrooms:
+      // Keep Host + up to 6 active/recent non-host speakers unpaused; gate silent noise floors.
+      const largeAudioRoom = room.peers.size > 8;
+      for (const [pid, ts] of room.activeAudioProducers.entries()) {
+        if (now - ts > 2400) {
+          room.activeAudioProducers.delete(pid);
+        }
+      }
+      const allowedNonHostAudio = new Set(
+        [...room.activeAudioProducers.entries()]
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 6)
+          .map(([pid]) => pid)
+      );
+
       for (const peer of room.peers.values()) {
         const userCap = MEDIA_PROFILES[peer.profile].maxBitrateBps;
         const effectiveCap = Math.min(userCap, maxCap);
@@ -491,11 +540,23 @@ class SfuEngine {
           await peer.recvTransport.setMaxOutgoingBitrate(effectiveCap).catch(() => {});
         }
         for (const c of peer.consumers.values()) {
-          if (c.kind === 'video' && !c.closed) {
+          if (c.closed) continue;
+          if (c.kind === 'audio' && largeAudioRoom && !c.appData?.ownerIsHost) {
+            const shouldActive = allowedNonHostAudio.has(c.producerId);
+            if (!shouldActive && !c.paused) {
+              await c.pause().catch(() => {});
+            } else if (shouldActive && c.paused) {
+              await c.resume().catch(() => {});
+            }
+          } else if (c.kind === 'video') {
             if (peer.profile === 'ultra_lite' || snap.pressure === 'critical') {
               if (!c.paused) await c.pause().catch(() => {});
             } else if (c.type === 'simulcast') {
-              const target = MEDIA_PROFILES[snap.pressure === 'congested' ? 'low' : peer.profile];
+              const targetProfile =
+                snap.pressure === 'congested' || (room.peers.size >= 25 && !c.appData?.ownerIsHost)
+                  ? 'low'
+                  : peer.profile;
+              const target = MEDIA_PROFILES[targetProfile];
               await c.setPreferredLayers({ spatialLayer: target.spatialLayer, temporalLayer: target.temporalLayer }).catch(() => {});
             }
           }

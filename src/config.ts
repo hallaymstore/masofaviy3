@@ -75,7 +75,7 @@ export const config = {
   sfuRtcMinPort: num(process.env.SFU_RTC_MIN_PORT, 52000, 10000, 65000),
   sfuRtcMaxPort: num(process.env.SFU_RTC_MAX_PORT, 52099, 10000, 65535),
   sfuEnableTcp: process.env.SFU_ENABLE_TCP !== 'false',
-  sfuMaxPeersPerRoom: num(process.env.SFU_MAX_PEERS_PER_ROOM, 60, 2, 500),
+  sfuMaxPeersPerRoom: num(process.env.SFU_MAX_PEERS_PER_ROOM, 100, 2, 500),
   sfuMaxActiveRooms: num(process.env.SFU_MAX_ACTIVE_ROOMS, 30, 1, 200),
   sfuMaxTotalPeers: num(process.env.SFU_MAX_TOTAL_PEERS, 1000, 10, 5000),
   sfuEgressBudgetMbps: num(process.env.SFU_EGRESS_BUDGET_MBPS, 450, 20, 10000),

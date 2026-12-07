@@ -41,8 +41,10 @@ class LiveRoomClient {
   private consumers = new Map<string, any>();
   private rawStreams = new Map<string, MediaStream>();
   private audioCtx: AudioContext | null = null;
+  private duckFactor = 1;
+  private acousticTimer: number | null = null;
   private peerId = '';
-  private micPermitted = false;
+  private micPermitted = true;
   private cameraPermitted = false;
   private speakerMuted = false;
   private audioOnly = false;
@@ -52,7 +54,7 @@ class LiveRoomClient {
 
   constructor(cfg: RoomConfig) {
     this.cfg = cfg;
-    this.micPermitted = cfg.isHost;
+    this.micPermitted = true;
     this.cameraPermitted = cfg.isHost;
   }
 
@@ -85,59 +87,111 @@ class LiveRoomClient {
     stage.classList.toggle('has-screen', hasScreen);
   }
 
+  private rebalanceRemoteVolumes() {
+    const audios = Array.from(document.querySelectorAll<HTMLAudioElement>('#stageVideos audio'));
+    const count = Math.max(1, audios.length);
+    const mixNorm = 1 / Math.sqrt(Math.min(6, count));
+    const vol = Math.max(0.08, Math.min(1, mixNorm * this.duckFactor));
+    for (const a of audios) {
+      a.muted = this.speakerMuted;
+      a.volume = vol;
+    }
+  }
+
   /**
-   * Filters mic audio via Web Audio DSP to suppress room hum & high-frequency acoustic squeal/feedback
-   * when devices are close to each other.
+   * Non-destructive acoustic monitor: keeps raw hardware-AEC3 mic track untouched for sendTransport.produce(),
+   * while passively watching for local speech (soft speaker ducking) & acoustic howling spikes (chiyillash)
+   * when nearby devices are on loudspeaker.
    */
-  private async processMicAudio(rawStream: MediaStream): Promise<{ track: MediaStreamTrack; cleanup: () => void }> {
-    const rawTrack = rawStream.getAudioTracks()[0];
+  private async startAcousticGuard(rawStream: MediaStream, rawTrack: MediaStreamTrack): Promise<() => void> {
+    if (this.acousticTimer) {
+      clearInterval(this.acousticTimer);
+      this.acousticTimer = null;
+    }
     try {
       const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!Ctx) return { track: rawTrack, cleanup: () => rawTrack.stop() };
+      if (!Ctx) return () => rawTrack.stop();
       const ctx = new Ctx({ sampleRate: 48000 });
       this.audioCtx = ctx;
+      if (ctx.state === 'suspended') {
+        await ctx.resume().catch(() => {});
+      }
       const src = ctx.createMediaStreamSource(rawStream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 1024;
+      analyser.smoothingTimeConstant = 0.45;
+      // Read-only tap: NEVER connect to ctx.destination so hardware AEC3 remains 100% intact
+      src.connect(analyser);
 
-      const hp = ctx.createBiquadFilter();
-      hp.type = 'highpass';
-      hp.frequency.value = 115;
+      const bins = new Uint8Array(analyser.frequencyBinCount);
+      const binHz = ctx.sampleRate / analyser.fftSize; // ~46.875 Hz/bin
+      const lowBin = Math.floor(1500 / binHz);
+      const highBin = Math.min(bins.length - 1, Math.ceil(6500 / binHz));
+      let howlStreak = 0;
+      let suppressUntil = 0;
 
-      // Gentle notch damping on common acoustic feedback squeal band (~3.8 kHz)
-      const antiSqueal = ctx.createBiquadFilter();
-      antiSqueal.type = 'peaking';
-      antiSqueal.frequency.value = 3800;
-      antiSqueal.Q.value = 2.5;
-      antiSqueal.gain.value = -7;
+      this.acousticTimer = window.setInterval(() => {
+        if (rawTrack.readyState === 'ended') return;
+        analyser.getByteFrequencyData(bins);
 
-      const lp = ctx.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.frequency.value = 7600;
-
-      const comp = ctx.createDynamicsCompressor();
-      comp.threshold.value = -22;
-      comp.knee.value = 18;
-      comp.ratio.value = 4;
-      comp.attack.value = 0.005;
-      comp.release.value = 0.15;
-
-      const dest = ctx.createMediaStreamDestination();
-      src.connect(hp);
-      hp.connect(antiSqueal);
-      antiSqueal.connect(lp);
-      lp.connect(comp);
-      comp.connect(dest);
-
-      const outTrack = dest.stream.getAudioTracks()[0];
-      return {
-        track: outTrack,
-        cleanup: () => {
-          rawTrack.stop();
-          outTrack.stop();
-          void ctx.close().catch(() => {});
+        let voiceSum = 0;
+        let voiceCount = 0;
+        for (let i = 4; i < lowBin; i++) {
+          voiceSum += bins[i];
+          voiceCount++;
         }
+        const voiceAvg = voiceCount > 0 ? voiceSum / voiceCount : 0;
+
+        let highSum = 0;
+        let highMax = 0;
+        for (let i = lowBin; i <= highBin; i++) {
+          const v = bins[i];
+          highSum += v;
+          if (v > highMax) highMax = v;
+        }
+        const highAvg = highBin >= lowBin ? highSum / (highBin - lowBin + 1) : 0;
+
+        // Narrowband high-Q acoustic feedback howl signature (dominant tonal peak >> surrounding band)
+        const remoteActive = !this.speakerMuted && document.querySelectorAll('#stageVideos audio').length > 0;
+        const isResonance = remoteActive && highMax > 158 && highMax - highAvg > 58;
+        howlStreak = isResonance ? howlStreak + 1 : Math.max(0, howlStreak - 1);
+
+        const now = Date.now();
+        if (howlStreak >= 4 && now > suppressUntil) {
+          suppressUntil = now + 850;
+          howlStreak = 0;
+          this.duckFactor = 0.12;
+          this.rebalanceRemoteVolumes();
+          rawTrack.enabled = false;
+          window.setTimeout(() => {
+            if (rawTrack.readyState === 'live') rawTrack.enabled = true;
+            this.duckFactor = 0.65;
+            this.rebalanceRemoteVolumes();
+          }, 650);
+          return;
+        }
+
+        if (now < suppressUntil) return;
+        const localSpeaking = voiceAvg > 28 && rawTrack.enabled;
+        const targetDuck = localSpeaking && remoteActive ? 0.42 : 1.0;
+        if (Math.abs(targetDuck - this.duckFactor) > 0.05) {
+          this.duckFactor = this.duckFactor + (targetDuck - this.duckFactor) * 0.5;
+          this.rebalanceRemoteVolumes();
+        }
+      }, 80);
+
+      return () => {
+        if (this.acousticTimer) {
+          clearInterval(this.acousticTimer);
+          this.acousticTimer = null;
+        }
+        this.duckFactor = 1;
+        this.rebalanceRemoteVolumes();
+        rawTrack.stop();
+        void ctx.close().catch(() => {});
       };
     } catch {
-      return { track: rawTrack, cleanup: () => rawTrack.stop() };
+      return () => rawTrack.stop();
     }
   }
 
@@ -282,7 +336,15 @@ class LiveRoomClient {
   private async consume(producerId: string) {
     if (!this.recvTransport) return;
     const data = await this.rpc('consume', { producerId }).catch(() => null);
-    if (!data) return;
+    if (!data || data.peerId === this.peerId) return;
+
+    const stage = document.getElementById('stageVideos');
+    if (!stage) return;
+    if (data.kind === 'video' && data.mediaTag !== 'screen') {
+      const remoteVideos = stage.querySelectorAll('video[data-media-tag="camera"]:not([data-producer-id^="local-"])');
+      if (remoteVideos.length >= 8) return;
+    }
+
     const consumer = await this.recvTransport.consume({
       id: data.consumerId,
       producerId: data.producerId,
@@ -292,17 +354,23 @@ class LiveRoomClient {
     this.consumers.set(consumer.id, consumer);
     await this.rpc('resumeConsumer', { consumerId: consumer.id });
 
-    const stage = document.getElementById('stageVideos');
-    if (!stage) return;
-
     const stream = new MediaStream([consumer.track]);
     if (consumer.kind === 'audio') {
       const audio = document.createElement('audio');
       audio.autoplay = true;
+      (audio as any).playsInline = true;
       audio.muted = this.speakerMuted;
       audio.dataset.producerId = producerId;
       audio.srcObject = stream;
       stage.appendChild(audio);
+      this.rebalanceRemoteVolumes();
+      audio.play().catch(() => {
+        const unlock = () => {
+          audio.play().catch(() => {});
+          document.removeEventListener('click', unlock);
+        };
+        document.addEventListener('click', unlock, { once: true });
+      });
     } else {
       const video = document.createElement('video');
       video.autoplay = true;
@@ -317,6 +385,7 @@ class LiveRoomClient {
 
   private removeMediaElement(producerId: string) {
     document.querySelectorAll(`[data-producer-id="${producerId}"]`).forEach((el) => el.remove());
+    this.rebalanceRemoteVolumes();
     this.syncStageLayout();
   }
 
@@ -337,18 +406,40 @@ class LiveRoomClient {
     await this.setupSendTransport();
     const rawStream = await navigator.mediaDevices.getUserMedia({
       audio: {
-        echoCancellation: { exact: true },
-        noiseSuppression: { exact: true },
-        autoGainControl: { exact: true },
+        echoCancellation: { ideal: true },
+        noiseSuppression: { ideal: true },
+        autoGainControl: { ideal: true },
         channelCount: 1,
-        sampleRate: 48000
+        sampleRate: 48000,
+        ...({
+          googEchoCancellation: true,
+          googExperimentalEchoCancellation: true,
+          googAutoGainControl: true,
+          googNoiseSuppression: true,
+          googExperimentalNoiseSuppression: true,
+          googHighpassFilter: true,
+          googTypingNoiseDetection: true,
+          googAudioMirroring: false
+        } as unknown as MediaTrackConstraints)
       }
     }).catch(() => navigator.mediaDevices.getUserMedia({
       audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
     }));
 
-    const { track, cleanup } = await this.processMicAudio(rawStream);
-    const prod = await this.sendTransport!.produce({ track, appData: { mediaTag: 'mic' } });
+    const rawTrack = rawStream.getAudioTracks()[0];
+    const cleanup = await this.startAcousticGuard(rawStream, rawTrack);
+    const prod = await this.sendTransport!.produce({
+      track: rawTrack,
+      codecOptions: {
+        opusStereo: false,
+        opusFec: true,
+        opusDtx: true,
+        opusMaxAverageBitrate: 32000,
+        opusMaxPlaybackRate: 48000,
+        opusPtime: 20
+      },
+      appData: { mediaTag: 'mic' }
+    });
     this.producers.set('mic', { prod, cleanup });
     this.syncMediaButtons();
   }
@@ -488,9 +579,7 @@ class LiveRoomClient {
 
   public toggleSpeakerMute() {
     this.speakerMuted = !this.speakerMuted;
-    document.querySelectorAll<HTMLAudioElement>('#stageVideos audio').forEach((a) => {
-      a.muted = this.speakerMuted;
-    });
+    this.rebalanceRemoteVolumes();
     const btn = document.getElementById('btnMuteSpeaker');
     if (btn) {
       btn.classList.toggle('is-danger', this.speakerMuted);
@@ -591,6 +680,7 @@ class LiveRoomClient {
 
   private cleanup() {
     if (this.hbTimer) clearInterval(this.hbTimer);
+    if (this.acousticTimer) clearInterval(this.acousticTimer);
     for (const entry of this.producers.values()) {
       try { entry.cleanup(); entry.prod.close(); } catch {}
     }

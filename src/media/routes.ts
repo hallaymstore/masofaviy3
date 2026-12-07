@@ -471,7 +471,7 @@ export async function registerMediaRoutes(app: FastifyInstance): Promise<void> {
             roomId,
             ws,
             profile,
-            micPermitted: isHost,
+            micPermitted: true,
             cameraPermitted: isHost,
             handRaised: false,
             producers: new Map(),
@@ -544,9 +544,12 @@ export async function registerMediaRoutes(app: FastifyInstance): Promise<void> {
           });
           joinedPeer.producers.set(producer.id, producer);
           if (producer.kind === 'audio' && mediaTag === 'mic') {
+            room.activeAudioProducers.set(producer.id, Date.now());
             await room.activeSpeakerObserver.addProducer({ producerId: producer.id }).catch(() => {});
+            await room.audioLevelObserver.addProducer({ producerId: producer.id }).catch(() => {});
           }
           producer.on('transportclose', () => {
+            room.activeAudioProducers.delete(producer.id);
             joinedPeer?.producers.delete(producer.id);
           });
 
@@ -585,7 +588,16 @@ export async function registerMediaRoutes(app: FastifyInstance): Promise<void> {
 
         if (action === 'resumeConsumer') {
           const c = joinedPeer.consumers.get(String(msg.consumerId || ''));
-          if (c) await c.resume();
+          if (c) {
+            const shouldGateSilent =
+              c.kind === 'audio' &&
+              room.peers.size > 8 &&
+              !c.appData?.ownerIsHost &&
+              !room.activeAudioProducers.has(c.producerId);
+            if (!shouldGateSilent) {
+              await c.resume();
+            }
+          }
           return replyOk();
         }
 

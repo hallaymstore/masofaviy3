@@ -32,6 +32,14 @@ server {
     ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
     client_max_body_size 200m;
 
+    location = /v3 {
+        return 301 /;
+    }
+
+    location ^~ /v3/ {
+        rewrite ^/v3/?(.*)$ /$1 permanent;
+    }
+
     location /ws {
         proxy_pass http://127.0.0.1:3200/ws;
         proxy_http_version 1.1;
