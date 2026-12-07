@@ -19,6 +19,7 @@ server {
     listen 80;
     listen [::]:80;
     server_name hallaym.kstu.uz;
+    absolute_redirect off;
     client_max_body_size 200m;
 
     location = /v3 {
