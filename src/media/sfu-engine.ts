@@ -98,6 +98,7 @@ class SfuEngine {
   private mediasoupMod: typeof import('mediasoup') | null = null;
   private workers: WorkerSlot[] = [];
   private rooms = new Map<string, RoomState>();
+  private roomLocks = new Map<string, Promise<RoomState>>();
   private initialized = false;
   private rebalanceTimer: NodeJS.Timeout | null = null;
   private activeFfmpegCount = 0;
@@ -219,6 +220,19 @@ class SfuEngine {
   }
 
   public async getOrCreateRoom(roomId: string): Promise<RoomState> {
+    const existing = this.rooms.get(roomId);
+    if (existing) return existing;
+    const inflight = this.roomLocks.get(roomId);
+    if (inflight) return inflight;
+
+    const p = this.createRoomLocked(roomId).finally(() => {
+      this.roomLocks.delete(roomId);
+    });
+    this.roomLocks.set(roomId, p);
+    return p;
+  }
+
+  private async createRoomLocked(roomId: string): Promise<RoomState> {
     const existing = this.rooms.get(roomId);
     if (existing) return existing;
 
