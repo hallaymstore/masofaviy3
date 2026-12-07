@@ -287,16 +287,24 @@ export async function registerMediaRoutes(app: FastifyInstance): Promise<void> {
     const room = await sfuEngine.getOrCreateRoom(req.params.id).catch(() => null);
     if (!room) return reply.code(404).send({ ok: false, message: 'Xona faol emas' });
 
-    const body = (req.body || {}) as { imageBase64?: string };
+    const body = (req.body || {}) as { imageBase64?: string; legacyFallback?: boolean };
     const b64 = String(body.imageBase64 || '').replace(/^data:image\/(jpeg|jpg|png|webp);base64,/, '');
     if (!b64 || b64.length > 400_000) return reply.code(400).send({ ok: false, message: 'Rasm hajmi katta yoki bo‘sh' });
 
+    const isFallback = Boolean(body.legacyFallback);
+    if (isFallback && room.latestSnapshot && !room.latestSnapshot.isFallback) {
+      return { ok: true, skippedOverExplicitSlide: true };
+    }
     room.latestSnapshot = {
       data: Buffer.from(b64, 'base64'),
       mime: 'image/jpeg',
-      updatedAt: new Date().toISOString()
+      updatedAt: new Date().toISOString(),
+      isFallback
     };
-    sfuEngine.broadcastRoom(room, { type: 'slideUpdated', updatedAt: room.latestSnapshot.updatedAt });
+    sfuEngine.broadcastRoom(room, {
+      type: isFallback ? 'legacySnapshotUpdated' : 'slideUpdated',
+      updatedAt: room.latestSnapshot.updatedAt
+    });
     return { ok: true, updatedAt: room.latestSnapshot.updatedAt };
   });
 
@@ -528,7 +536,7 @@ export async function registerMediaRoutes(app: FastifyInstance): Promise<void> {
             isHost,
             routerRtpCapabilities: room.router.rtpCapabilities,
             iceServers,
-            hasSlide: Boolean(room.latestSnapshot),
+            hasSlide: Boolean(room.latestSnapshot && !room.latestSnapshot.isFallback),
             groupRoster: rosterRes.rows.map((r) => ({
               userId: Number(r.user_id),
               fullName: r.full_name,
@@ -645,6 +653,10 @@ export async function registerMediaRoutes(app: FastifyInstance): Promise<void> {
               !room.activeAudioProducers.has(c.producerId);
             if (!shouldGateSilent) {
               await c.resume();
+              if (c.kind === 'video') {
+                await c.requestKeyFrame().catch(() => {});
+                setTimeout(() => { if (!c.closed) void c.requestKeyFrame().catch(() => {}); }, 350).unref();
+              }
             }
           }
           return replyOk();
@@ -666,6 +678,7 @@ export async function registerMediaRoutes(app: FastifyInstance): Promise<void> {
                   if (c.type === 'simulcast') {
                     await c.setPreferredLayers({ spatialLayer: cfg.spatialLayer, temporalLayer: cfg.temporalLayer }).catch(() => {});
                   }
+                  await c.requestKeyFrame().catch(() => {});
                 }
               }
             }

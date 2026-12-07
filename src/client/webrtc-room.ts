@@ -107,8 +107,11 @@ class LiveRoomClient {
       (slideBox && !slideBox.classList.contains('hidden')) ||
       (boardBar && !boardBar.classList.contains('hidden'))
     );
-    const hasCamera = Boolean(stage.querySelector('video[data-media-tag="camera"]'));
+    const cams = stage.querySelectorAll('video[data-media-tag="camera"]');
+    const hasCamera = cams.length > 0;
     stage.classList.toggle('has-screen', hasScreen);
+    stage.classList.toggle('single-video', !hasScreen && !hasBoard && cams.length === 1);
+    stage.classList.toggle('multi-video', !hasScreen && !hasBoard && cams.length > 1);
     if (stageBox) {
       stageBox.classList.toggle('has-screen', hasScreen);
       stageBox.classList.toggle('has-board', hasBoard);
@@ -258,11 +261,37 @@ class LiveRoomClient {
           ? [{ urls: joinRes.iceServers.urls, username: joinRes.iceServers.username || undefined, credential: joinRes.iceServers.credential || undefined }]
           : [];
 
-        await this.device.load({ routerRtpCapabilities: joinRes.routerRtpCapabilities as RtpCapabilities });
+        this.consumers.clear();
+        try { this.recvTransport?.close(); } catch {}
+        this.recvTransport = null;
+        try { this.sendTransport?.close(); } catch {}
+        this.sendTransport = null;
+        document.querySelectorAll('#stageVideos video:not([data-producer-id^="local-"]), #stageVideos audio').forEach((el) => el.remove());
+
+        if (!this.device.loaded) {
+          await this.device.load({ routerRtpCapabilities: joinRes.routerRtpCapabilities as RtpCapabilities });
+        }
         await this.rpc('setRtpCapabilities', { rtpCapabilities: this.device.rtpCapabilities });
         await this.setupRecvTransport();
         if (this.cfg.isHost) {
           await this.setupSendTransport();
+        }
+        // Re-publish any still-live local tracks across WS reconnects
+        for (const [key, entry] of Array.from(this.producers.entries())) {
+          const track = entry?.prod?.track as MediaStreamTrack | undefined;
+          if (track && track.readyState === 'live') {
+            await this.setupSendTransport();
+            const rep = await this.sendTransport!.produce({
+              track,
+              appData: { mediaTag: key === 'mic' ? 'mic' : key === 'screen' ? 'screen' : 'camera' }
+            }).catch(() => null);
+            if (rep) {
+              try { entry.prod.close(); } catch {}
+              entry.prod = rep;
+            }
+          } else {
+            this.producers.delete(key);
+          }
         }
         for (const pr of joinRes.existingProducers || []) {
           await this.consume(pr.producerId);
@@ -325,6 +354,8 @@ class LiveRoomClient {
         this.syncMediaButtons();
       } else if (msg.type === 'slideUpdated') {
         this.showRemoteSlide();
+      } else if (msg.type === 'legacySnapshotUpdated') {
+        if (this.audioOnly) this.showRemoteSlide();
       } else if (msg.type === 'slideCleared') {
         this.hideRemoteSlide();
       } else if (msg.type === 'roomClosed') {
@@ -370,6 +401,13 @@ class LiveRoomClient {
       this.rpc('produce', { kind, rtpParameters, mediaTag: appData?.mediaTag || kind })
         .then((r) => cb({ id: r.producerId }))
         .catch(eb);
+    });
+    this.sendTransport.on('connectionstatechange', (state) => {
+      if (state === 'failed') {
+        this.rpc('restartIce', { direction: 'send' }).then((r) => {
+          this.sendTransport?.restartIce({ iceParameters: r.iceParameters });
+        }).catch(() => {});
+      }
     });
   }
 
@@ -420,6 +458,7 @@ class LiveRoomClient {
       stage.querySelectorAll(`video[data-producer-id="${producerId}"], video[data-owner-user-id="${ownerKey}"][data-media-tag="${mediaTag}"]`).forEach((el) => el.remove());
       const video = document.createElement('video');
       video.autoplay = true;
+      video.muted = true;
       video.playsInline = true;
       video.dataset.producerId = producerId;
       video.dataset.mediaTag = mediaTag;
@@ -427,6 +466,7 @@ class LiveRoomClient {
       video.dataset.ownerRole = data.ownerIsHost ? 'host' : 'student';
       video.srcObject = stream;
       stage.appendChild(video);
+      video.play().catch(() => {});
       this.syncStageLayout();
     }
   }
@@ -512,14 +552,14 @@ class LiveRoomClient {
     }
     await this.setupSendTransport();
     const stream = await navigator.mediaDevices.getUserMedia({
-      video: { width: { ideal: 854 }, height: { ideal: 480 }, frameRate: { max: 24 } }
+      video: { width: { ideal: 854 }, height: { ideal: 480 }, frameRate: { ideal: 24, max: 30 } }
     });
     const track = stream.getVideoTracks()[0];
     const prod = await this.sendTransport!.produce({
       track,
       encodings: [
-        { maxBitrate: 180_000, scaleResolutionDownBy: 2 },
-        { maxBitrate: 600_000, scaleResolutionDownBy: 1 }
+        { maxBitrate: 250_000, scaleResolutionDownBy: 2 },
+        { maxBitrate: 900_000, scaleResolutionDownBy: 1 }
       ],
       appData: { mediaTag: 'camera' }
     });
@@ -539,6 +579,7 @@ class LiveRoomClient {
       v.dataset.ownerRole = this.cfg.isHost ? 'host' : 'student';
       v.srcObject = stream;
       stage.appendChild(v);
+      v.play().catch(() => {});
       this.syncStageLayout();
     }
     this.syncMediaButtons();
@@ -660,6 +701,7 @@ class LiveRoomClient {
 
   public async sendSnapshotFallback() {
     if (!this.cfg.isHost) return;
+    if (!this.producers.has('screen') && !this.producers.has('camera')) return;
     const vid = (document.querySelector('#stageVideos video[data-media-tag="screen"]') ||
       document.querySelector('#stageVideos video')) as HTMLVideoElement | null;
     if (!vid || vid.videoWidth === 0) return;
@@ -673,7 +715,7 @@ class LiveRoomClient {
     await fetch(`${this.cfg.basePath}/api/rooms/${this.cfg.roomId}/snapshot`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': this.cfg.csrfToken },
-      body: JSON.stringify({ imageBase64: b64 })
+      body: JSON.stringify({ imageBase64: b64, legacyFallback: true })
     }).catch(() => {});
   }
 
@@ -807,16 +849,21 @@ class LiveRoomClient {
         avWrap.appendChild(indRow);
         tile.appendChild(avWrap);
 
+        const info = document.createElement('div');
+        info.className = 'roster-info';
+
         const nm = document.createElement('div');
         nm.className = 'roster-name';
         nm.textContent = p.fullName || 'Talaba';
         nm.title = p.fullName || '';
-        tile.appendChild(nm);
+        info.appendChild(nm);
 
         const meta = document.createElement('div');
         meta.className = 'roster-meta';
-        meta.textContent = p.isHost ? 'O‘qituvchi · Jonli' : p.online ? (p.handRaised ? '✋ Qo‘l ko‘tardi' : 'Jonli darsda') : 'Offlayn';
-        tile.appendChild(meta);
+        meta.textContent = p.isHost ? 'O‘qituvchi · Jonli' : p.online ? (p.handRaised ? '✋ Qo‘l ko‘tardi' : 'Jonli darsda') : 'Offlayn · Kirmagan';
+        info.appendChild(meta);
+
+        tile.appendChild(info);
 
         grid.appendChild(tile);
       }

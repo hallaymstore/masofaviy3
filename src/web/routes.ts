@@ -940,7 +940,7 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
     }
 
     const bodyHtml = `
-      <div id="webrtcRoomRoot"
+      <div id="webrtcRoomRoot" class="room-shell"
            data-room-id="${esc(room.id)}"
            data-ws-url="${esc(wsUrl)}"
            data-base-path="${esc(bp)}"
@@ -948,7 +948,7 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
            data-is-host="${isHost ? '1' : '0'}"
            data-user-id="${user.id}"
            data-user-name="${esc(user.fullName)}">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">
           <div>
             <b>${esc(room.title)}</b> · <span class="badge">${esc(room.room_code)}</span>
             <span id="rtcStatusBadge" class="badge badge-warn">Tayyorlanmoqda...</span>
@@ -1010,16 +1010,16 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
             </div>
           </div>
 
-          <div>
+          <div class="room-side">
             <div class="card">
               <div class="section-head"><h3>Qatnashchilar</h3><span id="participantsRaisedBadge" class="badge badge-teal">0</span></div>
-              <div id="participantsList" style="max-height:180px;overflow-y:auto"><small style="color:var(--muted)">Yuklanmoqda...</small></div>
+              <div id="participantsList" style="max-height:150px;overflow-y:auto"><small style="color:var(--muted)">Yuklanmoqda...</small></div>
             </div>
             <div class="card">
               <div class="section-head"><h3>Jonli davomat (Avto)</h3><a class="btn btn-sm" href="${bp}/attendance">Jurnal</a></div>
-              <div id="roomAttendanceBox" style="max-height:130px;overflow-y:auto"><small style="color:var(--muted)">Yuklanmoqda...</small></div>
+              <div id="roomAttendanceBox" style="max-height:96px;overflow-y:auto"><small style="color:var(--muted)">Yuklanmoqda...</small></div>
             </div>
-            <div class="card">
+            <div class="card card-chat">
               <div class="section-head"><h3>Chat va Savol-javob</h3></div>
               <div id="roomChatLog" class="chat-log"></div>
               <form id="roomChatForm" style="display:flex;gap:6px;flex-direction:column">

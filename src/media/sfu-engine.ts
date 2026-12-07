@@ -81,7 +81,7 @@ export interface RoomState {
   audioLevelObserver: mediasoup.types.AudioLevelObserver;
   activeAudioProducers: Map<string, number>;
   peers: Map<string, PeerState>;
-  latestSnapshot?: { data: Buffer; mime: string; updatedAt: string };
+  latestSnapshot?: { data: Buffer; mime: string; updatedAt: string; isFallback?: boolean };
   recording?: {
     recordingId: string;
     fileId: string;
