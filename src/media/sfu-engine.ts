@@ -80,6 +80,8 @@ export interface RoomState {
   activeSpeakerObserver: mediasoup.types.ActiveSpeakerObserver;
   audioLevelObserver: mediasoup.types.AudioLevelObserver;
   activeAudioProducers: Map<string, number>;
+  activeAudioVolumes: Map<string, number>;
+  hostSpeakingUntil?: number;
   peers: Map<string, PeerState>;
   latestSnapshot?: { data: Buffer; mime: string; updatedAt: string; isFallback?: boolean };
   recording?: {
@@ -248,9 +250,9 @@ class SfuEngine {
     const router = await slot.worker.createRouter({ mediaCodecs: MEDIA_CODECS });
     const activeSpeakerObserver = await router.createActiveSpeakerObserver({ interval: 400 });
     const audioLevelObserver = await router.createAudioLevelObserver({
-      maxEntries: 4,
-      threshold: -48,
-      interval: 120
+      maxEntries: 3,
+      threshold: -44,
+      interval: 100
     });
     const room: RoomState = {
       roomId,
@@ -259,6 +261,7 @@ class SfuEngine {
       activeSpeakerObserver,
       audioLevelObserver,
       activeAudioProducers: new Map(),
+      activeAudioVolumes: new Map(),
       peers: new Map(),
       createdAt: Date.now()
     };
@@ -267,10 +270,24 @@ class SfuEngine {
       const now = Date.now();
       for (const item of volumes) {
         const pid = item.producer.id;
+        let isHostOwner = false;
+        for (const p of room.peers.values()) {
+          if (p.producers.has(pid)) {
+            isHostOwner = p.isHost;
+            break;
+          }
+        }
+        if (isHostOwner) {
+          room.hostSpeakingUntil = now + 850;
+        }
         const wasIdle = !room.activeAudioProducers.has(pid);
         room.activeAudioProducers.set(pid, now);
+        room.activeAudioVolumes.set(pid, item.volume);
         if (wasIdle) {
-          void this.resumeProducerAudioConsumers(room, pid);
+          const allowUnpause = isHostOwner || !room.hostSpeakingUntil || now >= room.hostSpeakingUntil || item.volume > -28;
+          if (allowUnpause) {
+            void this.resumeProducerAudioConsumers(room, pid);
+          }
         }
       }
     });
@@ -543,18 +560,21 @@ class SfuEngine {
     const now = Date.now();
 
     for (const room of this.rooms.values()) {
-      // Top-N smart audio gating for open-mic classrooms (2..50+ peers):
-      // Keep Host + up to 4 active/recent non-host speakers unpaused; mute idle background hiss/feedback.
+      // Top-N smart audio gating for open-mic & same-desk classrooms:
+      // Keep Host always clear; while Host speaks, suppress non-host echo bounce unless loud barge-in (> -28 dBov).
       const gateIdleAudio = room.peers.size >= 2;
+      const hostActiveNow = Boolean(room.hostSpeakingUntil && now < room.hostSpeakingUntil);
       for (const [pid, ts] of room.activeAudioProducers.entries()) {
-        if (now - ts > 1400) {
+        if (now - ts > 950) {
           room.activeAudioProducers.delete(pid);
+          room.activeAudioVolumes.delete(pid);
         }
       }
       const allowedNonHostAudio = new Set(
         [...room.activeAudioProducers.entries()]
-          .sort((a, b) => b[1] - a[1])
-          .slice(0, 4)
+          .filter(([pid]) => !hostActiveNow || (room.activeAudioVolumes.get(pid) ?? -99) > -28)
+          .sort((a, b) => (room.activeAudioVolumes.get(b[0]) ?? -99) - (room.activeAudioVolumes.get(a[0]) ?? -99))
+          .slice(0, 2)
           .map(([pid]) => pid)
       );
 

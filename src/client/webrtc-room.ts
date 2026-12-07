@@ -42,6 +42,9 @@ class LiveRoomClient {
   private producers = new Map<string, any>();
   private consumers = new Map<string, any>();
   private rawStreams = new Map<string, MediaStream>();
+  private remoteAudioStreams = new Map<string, MediaStream>();
+  private remoteSources = new Map<string, MediaStreamAudioSourceNode>();
+  private remoteAnalyser: AnalyserNode | null = null;
   private audioCtx: AudioContext | null = null;
   private duckFactor = 1;
   private acousticTimer: number | null = null;
@@ -123,18 +126,42 @@ class LiveRoomClient {
     const audios = Array.from(document.querySelectorAll<HTMLAudioElement>('#stageVideos audio'));
     const count = Math.max(1, audios.length);
     const mixNorm = 1 / Math.sqrt(Math.min(6, count));
-    const vol = Math.max(0.08, Math.min(1, mixNorm * this.duckFactor));
+    const vol = Math.max(0, Math.min(1, mixNorm * this.duckFactor));
     for (const a of audios) {
-      a.muted = this.speakerMuted;
+      a.muted = this.speakerMuted || vol <= 0.001;
       a.volume = vol;
     }
   }
 
+  private attachRemoteAudioMonitor(producerId: string, stream: MediaStream) {
+    this.remoteAudioStreams.set(producerId, stream);
+    if (!this.audioCtx || !this.remoteAnalyser) return;
+    this.detachRemoteAudioMonitor(producerId, true);
+    try {
+      const src = this.audioCtx.createMediaStreamSource(stream);
+      src.connect(this.remoteAnalyser);
+      this.remoteSources.set(producerId, src);
+    } catch {}
+  }
+
+  private detachRemoteAudioMonitor(producerId: string, keepStream = false) {
+    const src = this.remoteSources.get(producerId);
+    if (src) {
+      try { src.disconnect(); } catch {}
+      this.remoteSources.delete(producerId);
+    }
+    if (!keepStream) {
+      this.remoteAudioStreams.delete(producerId);
+    }
+  }
+
   /**
-   * Studio voice DSP + acoustic feedback guard:
-   * - Keeps browser hardware AEC3 & NS on capture stream without forcing sample-rate mismatch
-   * - Filters sub-95Hz rumble & >6.8kHz high-pitched squeal (chiyillash)
-   * - Smooth clickless noise gate + fast (<80ms) narrowband howl killer & half-duplex ducking
+   * Studio voice DSP + Half-Duplex Remote-Audio Echo Lock:
+   * - Removes DynamicsCompressor makeup-gain amplification (which boosts quiet speaker echo)
+   * - Filters <120Hz boom & >5.8kHz high-pitched squeal (chiyillash)
+   * - Monitors remote playback level (read-only tap, keeps native <audio> AEC3 reference intact)
+   *   and smoothly closes local mic (0.0) while nearby speakers are playing loud remote audio
+   * - Kills any tonal howl spike within 1 frame (<30ms) with true 0% speaker cut
    */
   private async startAcousticGuard(rawStream: MediaStream, rawTrack: MediaStreamTrack): Promise<{ cleanTrack: MediaStreamTrack; cleanup: () => void }> {
     if (this.acousticTimer) {
@@ -153,27 +180,28 @@ class LiveRoomClient {
       const src = ctx.createMediaStreamSource(rawStream);
       const hp = ctx.createBiquadFilter();
       hp.type = 'highpass';
-      hp.frequency.value = 95;
+      hp.frequency.value = 120;
       hp.Q.value = 0.7;
 
       const lp = ctx.createBiquadFilter();
       lp.type = 'lowpass';
-      lp.frequency.value = 6800;
+      lp.frequency.value = 5800;
       lp.Q.value = 0.7;
-
-      const comp = ctx.createDynamicsCompressor();
-      comp.threshold.value = -24;
-      comp.knee.value = 18;
-      comp.ratio.value = 3.5;
-      comp.attack.value = 0.005;
-      comp.release.value = 0.14;
 
       const gateGain = ctx.createGain();
       gateGain.gain.value = 1;
 
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 512;
-      analyser.smoothingTimeConstant = 0.35;
+      analyser.smoothingTimeConstant = 0.3;
+
+      const remoteAnalyser = ctx.createAnalyser();
+      remoteAnalyser.fftSize = 512;
+      remoteAnalyser.smoothingTimeConstant = 0.25;
+      this.remoteAnalyser = remoteAnalyser;
+      for (const [pid, st] of this.remoteAudioStreams.entries()) {
+        this.attachRemoteAudioMonitor(pid, st);
+      }
 
       const dest = ctx.createMediaStreamDestination();
       try {
@@ -183,9 +211,8 @@ class LiveRoomClient {
 
       src.connect(hp);
       hp.connect(lp);
-      lp.connect(comp);
-      comp.connect(analyser);
-      comp.connect(gateGain);
+      lp.connect(analyser);
+      lp.connect(gateGain);
       gateGain.connect(dest);
 
       const cleanTrack = dest.stream.getAudioTracks()[0] || rawTrack;
@@ -194,15 +221,17 @@ class LiveRoomClient {
       } catch {}
 
       const bins = new Uint8Array(analyser.frequencyBinCount);
+      const remBins = new Uint8Array(remoteAnalyser.frequencyBinCount);
       const binHz = ctx.sampleRate / analyser.fftSize;
       const voiceStartBin = Math.max(2, Math.floor(180 / binHz));
-      const voiceEndBin = Math.max(voiceStartBin + 2, Math.floor(1400 / binHz));
-      const howlStartBin = voiceEndBin;
-      const howlEndBin = Math.min(bins.length - 1, Math.ceil(6800 / binHz));
+      const voiceEndBin = Math.max(voiceStartBin + 3, Math.floor(3400 / binHz));
+      const howlStartBin = Math.max(2, Math.floor(600 / binHz));
+      const howlEndBin = Math.min(bins.length - 1, Math.ceil(5800 / binHz));
+      const remEndBin = Math.min(remBins.length - 1, Math.ceil(4000 / binHz));
 
-      let howlStreak = 0;
       let suppressUntil = 0;
       let lastVoiceTs = Date.now();
+      let lastRemoteAudioTs = 0;
 
       this.acousticTimer = window.setInterval(() => {
         if (rawTrack.readyState === 'ended') return;
@@ -210,7 +239,7 @@ class LiveRoomClient {
 
         let voiceSum = 0;
         let voiceCount = 0;
-        for (let i = voiceStartBin; i < voiceEndBin; i++) {
+        for (let i = voiceStartBin; i <= voiceEndBin; i++) {
           voiceSum += bins[i];
           voiceCount++;
         }
@@ -225,22 +254,33 @@ class LiveRoomClient {
         }
         const highAvg = howlEndBin >= howlStartBin ? highSum / (howlEndBin - howlStartBin + 1) : 0;
 
-        const remoteActive = !this.speakerMuted && document.querySelectorAll('#stageVideos audio').length > 0;
-        const isResonance = remoteActive && highMax > 142 && highMax - highAvg > 48;
-        howlStreak = isResonance ? howlStreak + 1 : Math.max(0, howlStreak - 1);
+        const remoteActive = !this.speakerMuted && this.remoteSources.size > 0;
+        let remoteLevel = 0;
+        if (remoteActive) {
+          remoteAnalyser.getByteFrequencyData(remBins);
+          let remSum = 0;
+          let remCnt = 0;
+          for (let i = voiceStartBin; i <= remEndBin; i++) {
+            remSum += remBins[i];
+            remCnt++;
+          }
+          remoteLevel = remCnt > 0 ? remSum / remCnt : 0;
+        }
 
         const now = Date.now();
-        if (howlStreak >= 2 && now > suppressUntil) {
+        if (remoteLevel > 7) {
+          lastRemoteAudioTs = now;
+        }
+
+        // Single-frame (<30ms) high-Q tonal howl killer + instant speaker cut
+        const isResonance = remoteActive && highMax > 128 && highMax - highAvg > 38;
+        if (isResonance && now > suppressUntil) {
           suppressUntil = now + 1100;
-          howlStreak = 0;
-          this.duckFactor = 0.03;
+          this.duckFactor = 0;
           this.rebalanceRemoteVolumes();
-          gateGain.gain.setTargetAtTime(0, ctx.currentTime, 0.008);
+          gateGain.gain.setTargetAtTime(0, ctx.currentTime, 0.005);
           window.setTimeout(() => {
-            if (rawTrack.readyState === 'live') {
-              gateGain.gain.setTargetAtTime(0.85, ctx.currentTime, 0.04);
-            }
-            this.duckFactor = 0.55;
+            this.duckFactor = 0.7;
             this.rebalanceRemoteVolumes();
           }, 950);
           return;
@@ -248,22 +288,32 @@ class LiveRoomClient {
 
         if (now < suppressUntil) return;
 
-        // Smooth noise-gate: cut idle room hiss (-26dB) after 450ms silence, snap open in 10ms on speech
-        if (voiceAvg >= 12) {
-          lastVoiceTs = now;
-          gateGain.gain.setTargetAtTime(1.0, ctx.currentTime, 0.01);
-        } else if (now - lastVoiceTs > 450) {
-          gateGain.gain.setTargetAtTime(0.05, ctx.currentTime, 0.05);
+        // Half-duplex echo lock when remote speaker plays loudly (prevents touching-device 100% feedback)
+        const remoteRecentlyPlaying = remoteActive && now - lastRemoteAudioTs < 280;
+        const bargeInSpeech = voiceAvg >= Math.max(46, remoteLevel * 1.45 + 16);
+        if (remoteRecentlyPlaying && !bargeInSpeech) {
+          gateGain.gain.setTargetAtTime(0, ctx.currentTime, 0.008);
+          if (Math.abs(this.duckFactor - 1.0) > 0.05) {
+            this.duckFactor = 1.0;
+            this.rebalanceRemoteVolumes();
+          }
+          return;
         }
 
-        // Half-duplex echo ducking for nearby devices on loudspeaker
-        const localSpeaking = voiceAvg > 22;
-        const targetDuck = localSpeaking && remoteActive ? 0.14 : 1.0;
+        // Clean zero-floor noise-gate when idle; snap open in 8ms on real voice
+        if (voiceAvg >= 14) {
+          lastVoiceTs = now;
+          gateGain.gain.setTargetAtTime(1.0, ctx.currentTime, 0.008);
+        } else if (now - lastVoiceTs > 260) {
+          gateGain.gain.setTargetAtTime(0, ctx.currentTime, 0.015);
+        }
+
+        const targetDuck = bargeInSpeech && remoteActive ? 0.04 : 1.0;
         if (Math.abs(targetDuck - this.duckFactor) > 0.04) {
-          this.duckFactor = this.duckFactor + (targetDuck - this.duckFactor) * 0.6;
+          this.duckFactor = targetDuck;
           this.rebalanceRemoteVolumes();
         }
-      }, 40);
+      }, 30);
 
       return {
         cleanTrack,
@@ -272,6 +322,11 @@ class LiveRoomClient {
             clearInterval(this.acousticTimer);
             this.acousticTimer = null;
           }
+          for (const pid of [...this.remoteSources.keys()]) {
+            this.detachRemoteAudioMonitor(pid, true);
+          }
+          this.remoteAnalyser = null;
+          this.audioCtx = null;
           this.duckFactor = 1;
           this.rebalanceRemoteVolumes();
           try { cleanTrack.stop(); } catch {}
@@ -319,6 +374,9 @@ class LiveRoomClient {
           : [];
 
         this.consumers.clear();
+        for (const pid of [...this.remoteAudioStreams.keys()]) {
+          this.detachRemoteAudioMonitor(pid);
+        }
         try { this.recvTransport?.close(); } catch {}
         this.recvTransport = null;
         try { this.sendTransport?.close(); } catch {}
@@ -503,6 +561,7 @@ class LiveRoomClient {
       audio.dataset.ownerUserId = ownerKey;
       audio.srcObject = stream;
       stage.appendChild(audio);
+      this.attachRemoteAudioMonitor(producerId, stream);
       this.rebalanceRemoteVolumes();
       audio.play().catch(() => {
         const unlock = () => {
@@ -529,6 +588,7 @@ class LiveRoomClient {
   }
 
   private removeMediaElement(producerId: string) {
+    this.detachRemoteAudioMonitor(producerId);
     document.querySelectorAll(`[data-producer-id="${producerId}"]`).forEach((el) => el.remove());
     this.rebalanceRemoteVolumes();
     this.syncStageLayout();
@@ -1010,6 +1070,9 @@ class LiveRoomClient {
       try { entry.cleanup(); entry.prod.close(); } catch {}
     }
     this.rawStreams.clear();
+    for (const pid of [...this.remoteAudioStreams.keys()]) {
+      this.detachRemoteAudioMonitor(pid);
+    }
     this.sendTransport?.close();
     this.recvTransport?.close();
   }
