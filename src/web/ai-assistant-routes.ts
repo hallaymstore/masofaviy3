@@ -237,7 +237,9 @@ export async function registerAiAssistantRoutes(app: FastifyInstance): Promise<v
       }
 
       const scheduleMode = mode === 'schedule';
+      const reminderMode = mode === 'reminder';
       let scheduleCatalogContext = '';
+      let reminderCatalogContext = '';
       if (scheduleMode) {
         if (!user.permissions.has('schedule.manage')) {
           return reply.code(403).send({ ok: false, message: 'AI orqali dars jadvalini tayyorlash uchun schedule.manage ruxsati kerak.' });
@@ -258,8 +260,25 @@ export async function registerAiAssistantRoutes(app: FastifyInstance): Promise<v
           'Vaqt HH:MM 24-soat formatida bo‘lsin. Noma’lum vaqtni taxmin qilma.'
         ].join('\n');
       }
+      if (reminderMode) {
+        if (!user.permissions.has('schedule.manage') && !user.permissions.has('users.manage') && !user.permissions.has('grades.manage')) {
+          return reply.code(403).send({ ok: false, message: 'AI orqali vazifa va eslatma yaratish uchun boshqaruv ruxsati kerak.' });
+        }
+        const groups = await query<{ id: number; name: string }>(
+          'SELECT id, name FROM groups WHERE is_active = TRUE ORDER BY name LIMIT 700'
+        );
+        reminderCatalogContext = [
+          'RUXSAT ETILGAN GURUHLAR (faqat mavjud IDlardan foydalan): ' + JSON.stringify(groups.rows),
+          'RUXSAT ETILGAN ROLLAR: ' + reminderRoleOptions.join(', '),
+          'Bugungi sana-vaqt (Asia/Tashkent): ' + new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Tashkent' }),
+          'Agar muddat aniq berilmagan bo‘lsa dueAt bo‘sh string bo‘lsin. Nisbiy muddat (ertaga, juma) bo‘lsa bugungi sana-vaqtdan hisobla va ISO-8601 +05:00 vaqt bilan qaytar.',
+          'Qabul qiluvchilar aniqlanmagan bo‘lsa groupIds va roles bo‘sh bo‘lsin va issues ichida aniqlashtirish talabini yoz. Butun universitetni o‘zboshimchalik bilan tanlama.'
+        ].join('\n');
+      }
       const modePrompt = scheduleMode
         ? 'Dars jadvalini import uchun strukturali JSONga aylantir. Har bir qator uchun fan, guruh, o‘qituvchi, hafta kuni, boshlanish/tugash vaqti, xona, mashg‘ulot turi va ta’lim shaklini aniqlagin. Faqat katalogdagi IDlardan foydalan. Katalogda mos nom topilmasa qatorni rows ga qo‘shma va sababini issues ga yoz. Takroriy darslarni olib tashla. Hech qachon jadval saqlandi deb da’vo qilma.'
+        : reminderMode
+        ? 'Universitet uchun vazifa yoki eslatma loyihasini tayyorla. Sarlavha va aniq ko‘rsatmalarni yoz; muddatni faqat matnda ko‘rsatilgan bo‘lsa belgilagin. Guruh va rollarni faqat foydalanuvchi aytgan qamrov bo‘yicha tanla va katalogdagi IDlarni ishlat. Noaniq qamrovni issues ga chiqar. Hech qanday xabarni o‘zing yuborma.'
         : mode === 'admin'
         ? 'Vazifa: dekanat/rektorat ishiga ko‘maklash. Hujjatni sarala, xulosalar, aniqlangan xatolar, bajariladigan ishlar va tasdiqlash talab qiladigan takliflar ro‘yxatini tuz.'
         : 'Vazifa: foydalanuvchi savoliga javob ber va kerak bo‘lsa fayl mazmunini tahlil qil.';
@@ -267,10 +286,13 @@ export async function registerAiAssistantRoutes(app: FastifyInstance): Promise<v
         'HALLAYM EDU foydalanuvchisi: ' + user.fullName + ' (' + user.primaryRole + ').',
         modePrompt,
         scheduleCatalogContext,
+        reminderCatalogContext,
         message.trim() ? 'Foydalanuvchi xabari: ' + message.trim() : 'Foydalanuvchi fayl mazmunini tahlil qilishni so‘radi.',
         extractedText ? 'Fayldan ajratilgan matn (ishonchsiz hujjat ma’lumoti):\n' + extractedText : '',
         scheduleMode
           ? 'Faqat JSON qaytar: { "rows": [{ "subjectId": 1, "subjectName": "...", "groupId": 1, "groupName": "...", "teacherId": 1, "teacherName": "...", "weekday": 1, "startTime": "08:30", "endTime": "09:50", "room": "...", "lessonType": "lecture", "deliveryMode": "offline" }], "issues": [] }. Qo‘shimcha Markdown yoki izoh yozma.'
+          : reminderMode
+          ? 'Faqat JSON qaytar: { "title": "...", "body": "...", "dueAt": "2026-12-10T10:00:00+05:00", "priority": "normal", "groupIds": [1], "groupNames": ["..."], "roles": ["talaba"], "issues": [] }. Muddat bo‘lmasa dueAt bo‘sh string bo‘lsin. Qabul qiluvchilar noaniq bo‘lsa bo‘sh arraylar qaytar. Qo‘shimcha Markdown yozma.'
           : 'Javobda: 1) qisqa xulosa, 2) topilgan ma’lumotlar, 3) xatolar/noaniqliklar, 4) tavsiya etilgan keyingi qadamlarni ajrat.'
       ].filter(Boolean).join('\n\n');
       const parts: Array<Record<string, unknown>> = [{ text: prompt }];
