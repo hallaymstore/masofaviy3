@@ -25,6 +25,7 @@ import { startTelegramBotPoller, stopTelegramBotPoller } from './notifications/t
 import { registerDocPreviewRoutes } from './storage/doc-preview.js';
 import { registerFileRoutes } from './storage/file-store.js';
 import { registerClassroomRoutes } from './web/classroom-routes.js';
+import { registerAiAssistantRoutes } from './web/ai-assistant-routes.js';
 import { registerInteractiveLessonRoutes } from './web/interactive-lesson-routes.js';
 import { registerPortalExtraRoutes } from './web/portal-extras.js';
 import { registerWebRoutes } from './web/routes.js';
@@ -120,6 +121,7 @@ export async function buildApp() {
   await registerPortalExtraRoutes(app);
   await registerClassroomRoutes(app);
   await registerInteractiveLessonRoutes(app);
+  await registerAiAssistantRoutes(app);
 
   return app;
 }
