@@ -693,7 +693,7 @@ export async function registerAiAssistantRoutes(app: FastifyInstance): Promise<v
     }).join('');
     const bodyHtml = '<div class="hero-banner"><div><h2>Vazifalar va eslatmalar</h2><p class="section-sub">Sizga biriktirilgan yoki siz yaratgan vazifalar.</p></div></div>' +
       '<div class="reminder-list">' + (cards || '<div class="card">Hozircha vazifalar yo‘q.</div>') + '</div>' +
-      '<script src="' + config.basePath + '/public/js/reminders.js?v=20261209a" defer></script>';
+      '<script src="' + config.basePath + '/public/js/reminders.js?v=20261209a" data-endpoint="' + config.basePath + '/api/reminders" data-csrf="' + esc(user.csrfToken) + '" defer></script>';
     reply.type('text/html; charset=utf-8');
     return renderAppShell({ user, activeKey: 'reminders', title: 'Vazifalar va eslatmalar', bodyHtml });
   });
