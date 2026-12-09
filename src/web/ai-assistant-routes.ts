@@ -159,12 +159,12 @@ export async function registerAiAssistantRoutes(app: FastifyInstance): Promise<v
     }
     if (!message.trim() && !file) return reply.code(400).send({ ok: false, message: 'Savol yozing yoki tahlil uchun fayl biriktiring' });
 
-    let history: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> = [];
+    let history: Array<{ role: 'user' | 'model'; parts: Array<Record<string, unknown>> }> = [];
     try {
       const parsed = JSON.parse(historyRaw);
       if (Array.isArray(parsed)) {
         history = parsed.slice(-8).map((item) => ({
-          role: item && item.role === 'model' ? 'model' : 'user',
+          role: (item && item.role === 'model' ? 'model' : 'user') as 'user' | 'model',
           parts: [{ text: String(item && item.text || '').slice(0, 2500) }]
         })).filter((item) => item.parts[0].text.trim());
       }
@@ -202,7 +202,7 @@ export async function registerAiAssistantRoutes(app: FastifyInstance): Promise<v
       ].filter(Boolean).join('\n\n');
       const parts: Array<Record<string, unknown>> = [{ text: prompt }];
       if (remoteFile) parts.push({ file_data: { mime_type: remoteFile.mimeType, file_uri: remoteFile.uri } });
-      const contents = history.concat([{ role: 'user', parts: parts as Array<{ text: string }> }]);
+      const contents = history.concat([{ role: 'user', parts }]);
       const apiResponse = await fetch(
         'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(config.geminiModel) + ':generateContent',
         {
