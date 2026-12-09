@@ -1444,3 +1444,14 @@ th { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.03em; color
   .camera-manage-row { align-items:flex-start; flex-wrap:wrap; }
 }
 
+/* AI reminder proposal and personal task inbox */
+.ai-reminder-proposal h4 { margin:8px 0 4px; font-size:13px; color:var(--text); }
+.ai-reminder-proposal > p { margin:6px 0; color:var(--muted); font-size:11px; line-height:1.45; }
+.reminder-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)); gap:10px; }
+.reminder-card { display:flex; flex-direction:column; align-items:flex-start; gap:7px; padding:12px; }
+.reminder-card p { margin:0; color:var(--text); font-size:13px; line-height:1.55; white-space:pre-wrap; overflow-wrap:anywhere; }
+.reminder-card small { display:block; font-size:10.5px; }
+.reminder-card-top { width:100%; display:flex; justify-content:space-between; align-items:flex-start; gap:8px; }
+.reminder-card.is-complete { opacity:.72; }
+.reminder-card.is-complete p { text-decoration:line-through; }
+
