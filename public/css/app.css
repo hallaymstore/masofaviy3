@@ -1113,3 +1113,173 @@ th { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.03em; color
   height: calc(100vh - 110px) !important;
   width: 98vw !important;
 }
+
+/* MASOFAVIY 3 live focus: teacher is the default 16:9 stage; sustained speaker / local pin can take focus. */
+.stage-videos.has-stage-focus {
+  display: block;
+  position: relative;
+  min-height: 0;
+  padding: 0;
+  isolation: isolate;
+}
+.stage-videos.has-stage-focus video.is-stage-main {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  max-height: 100%;
+  border-radius: 0;
+  object-fit: contain;
+}
+.stage-videos.has-stage-focus video.is-stage-thumb {
+  position: absolute;
+  z-index: 5;
+  left: calc(10px + (var(--stage-thumb-index, 0) * 92px));
+  bottom: 10px;
+  width: 84px;
+  height: 58px;
+  max-height: 58px;
+  border: 2px solid rgba(255,255,255,.9);
+  border-radius: 7px;
+  object-fit: cover;
+  box-shadow: 0 5px 16px rgba(0,0,0,.55);
+}
+.roster-pin-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 7px;
+  margin-top: 5px;
+  border: 1px solid #475569;
+  border-radius: 5px;
+  background: #1e293b;
+  color: #e2e8f0;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.roster-pin-btn[aria-pressed="true"] {
+  background: #0f766e;
+  border-color: #2dd4bf;
+  color: #fff;
+}
+.stage-videos.has-stage-focus video.is-stage-main[data-owner-role="host"] {
+  object-fit: contain;
+}
+@media (max-width: 920px) {
+  .room-shell {
+    height: calc(100dvh - 118px);
+    min-height: 430px;
+    max-height: 900px;
+  }
+  .room-layout {
+    min-height: 0;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) 138px;
+    gap: 6px;
+    overflow: hidden;
+  }
+  .stage-box {
+    min-height: 0;
+    height: 100%;
+  }
+  .stage-videos {
+    min-height: 0;
+    padding: 3px;
+  }
+  .stage-roster-grid {
+    max-height: 68px;
+    padding: 4px 6px;
+    gap: 5px;
+  }
+  .stage-box.has-videos .stage-roster-grid,
+  .stage-box.has-screen .stage-roster-grid,
+  .stage-box.has-board .stage-roster-grid {
+    max-height: 68px;
+    padding: 4px 6px;
+  }
+  .stage-box.has-videos .roster-tile,
+  .stage-box.has-screen .roster-tile,
+  .stage-box.has-board .roster-tile {
+    flex: 0 0 145px;
+    min-width: 145px;
+    padding: 3px 5px;
+  }
+  .stage-box.has-videos .roster-avatar-wrap,
+  .stage-box.has-screen .roster-avatar-wrap,
+  .stage-box.has-board .roster-avatar-wrap {
+    width: 32px;
+    height: 32px;
+  }
+  .stage-controls {
+    gap: 4px;
+    padding: 5px 6px;
+  }
+  .ico-btn {
+    padding: 4px 6px;
+    font-size: 10.5px;
+  }
+  .room-side {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(205px, 1fr));
+    grid-auto-flow: column;
+    gap: 6px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    min-height: 0;
+    padding-bottom: 2px;
+  }
+  .room-side .card,
+  .room-side .card-chat {
+    min-height: 0;
+    height: 100%;
+    max-height: 136px;
+    padding: 7px 8px;
+    overflow: hidden;
+  }
+  .room-side .card-chat .chat-log {
+    min-height: 28px;
+    max-height: 52px;
+    margin-bottom: 4px;
+  }
+  .room-side #participantsList,
+  .room-side #roomAttendanceBox {
+    max-height: 78px !important;
+    overflow-y: auto;
+  }
+  .stage-videos.has-stage-focus video.is-stage-thumb {
+    left: calc(6px + (var(--stage-thumb-index, 0) * 72px));
+    bottom: 6px;
+    width: 66px;
+    height: 46px;
+    max-height: 46px;
+  }
+}
+@media (max-width: 480px) {
+  .room-shell {
+    height: calc(100dvh - 112px);
+    min-height: 400px;
+  }
+  .room-layout {
+    grid-template-rows: minmax(0, 1fr) 126px;
+  }
+  .room-side {
+    grid-template-columns: repeat(3, minmax(190px, 1fr));
+  }
+  .stage-controls {
+    justify-content: flex-start;
+  }
+  .ico-btn {
+    font-size: 10px;
+    padding: 4px 5px;
+  }
+  .stage-box.has-videos .roster-tile,
+  .stage-box.has-screen .roster-tile,
+  .stage-box.has-board .roster-tile {
+    flex-basis: 128px;
+    min-width: 128px;
+  }
+}
+
