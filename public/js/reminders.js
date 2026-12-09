@@ -1,14 +1,17 @@
 (function () {
   'use strict';
+  var script = document.querySelector('script[src*="reminders.js"]');
+  var endpoint = script ? script.getAttribute('data-endpoint') || '/api/reminders' : '/api/reminders';
+  var csrf = script ? script.getAttribute('data-csrf') || '' : '';
   document.querySelectorAll('[data-reminder-complete]').forEach(function (button) {
     button.addEventListener('click', function () {
       var id = button.getAttribute('data-reminder-complete');
       if (!id) return;
       button.disabled = true;
       button.textContent = 'Saqlanmoqda...';
-      fetch((document.querySelector('script[src*="reminders.js"]') || {}).src.split('/public/')[0] + '/api/reminders/' + encodeURIComponent(id) + '/complete', {
+      fetch(endpoint + '/' + encodeURIComponent(id) + '/complete', {
         method: 'POST',
-        headers: { 'X-CSRF-Token': (document.querySelector('meta[name="csrf-token"]') || {}).content || '' },
+        headers: { 'X-CSRF-Token': csrf },
         credentials: 'same-origin'
       }).then(function (response) {
         return response.json().then(function (data) {
