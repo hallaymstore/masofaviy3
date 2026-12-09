@@ -268,6 +268,12 @@ export function buildNavGroups(user: AuthUser): NavGroup[] {
   if (isStudent || isTeacher || user.permissions.has('library.view') || user.permissions.has('live.join') || user.permissions.has('live.host')) {
     learningItems.push({ href: '/interactive-lessons', label: 'Interaktiv ma’ruzalar', ico: '✧', key: 'interactive-lessons' });
   }
+  if (isStudent || isTeacher || user.permissions.has('attendance.view') || user.permissions.has('schedule.manage')) {
+    learningItems.push({ href: '/classroom-streams', label: 'Auditoriya kameralari', ico: '◉', key: 'classroom-streams' });
+  }
+  if (user.permissions.has('schedule.manage')) {
+    learningItems.push({ href: '/manage-classroom-cameras', label: 'Kamera sozlamalari', ico: '⚙', key: 'manage-classroom-cameras' });
+  }
   if (user.permissions.has('live.join') || user.permissions.has('live.host')) {
     learningItems.unshift({ href: '/live', label: 'Jonli darslar', ico: '◉', key: 'live' });
   }
