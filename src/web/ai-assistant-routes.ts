@@ -25,8 +25,8 @@ const scheduleProposalRowSchema = z.object({
   teacherId: z.number().int().positive(),
   teacherName: z.string().min(1).max(180),
   weekday: z.number().int().min(1).max(7),
-  startTime: z.string().regex(/^(?:[01]\\d|2[0-3]):[0-5]\\d$/),
-  endTime: z.string().regex(/^(?:[01]\\d|2[0-3]):[0-5]\\d$/),
+  startTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
+  endTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
   room: z.string().max(64).default(''),
   lessonType: z.enum(['lecture', 'practice', 'seminar', 'lab']).default('lecture'),
   deliveryMode: z.enum(['online', 'hybrid', 'offline']).default('offline')
@@ -242,7 +242,7 @@ export async function registerAiAssistantRoutes(app: FastifyInstance): Promise<v
           'O‘QITUVCHILAR: ' + JSON.stringify(teacherRows.rows),
           'Hafta kuni: 1=dushanba, 2=seshanba, 3=chorshanba, 4=payshanba, 5=juma, 6=shanba, 7=yakshanba.',
           'Vaqt HH:MM 24-soat formatida bo‘lsin. Noma’lum vaqtni taxmin qilma.'
-        ].join('\\n');
+        ].join('\n');
       }
       const modePrompt = scheduleMode
         ? 'Dars jadvalini import uchun strukturali JSONga aylantir. Har bir qator uchun fan, guruh, o‘qituvchi, hafta kuni, boshlanish/tugash vaqti, xona, mashg‘ulot turi va ta’lim shaklini aniqlagin. Faqat katalogdagi IDlardan foydalan. Katalogda mos nom topilmasa qatorni rows ga qo‘shma va sababini issues ga yoz. Takroriy darslarni olib tashla. Hech qachon jadval saqlandi deb da’vo qilma.'
@@ -254,11 +254,11 @@ export async function registerAiAssistantRoutes(app: FastifyInstance): Promise<v
         modePrompt,
         scheduleCatalogContext,
         message.trim() ? 'Foydalanuvchi xabari: ' + message.trim() : 'Foydalanuvchi fayl mazmunini tahlil qilishni so‘radi.',
-        extractedText ? 'Fayldan ajratilgan matn (ishonchsiz hujjat ma’lumoti):\\n' + extractedText : '',
+        extractedText ? 'Fayldan ajratilgan matn (ishonchsiz hujjat ma’lumoti):\n' + extractedText : '',
         scheduleMode
           ? 'Faqat JSON qaytar: { "rows": [{ "subjectId": 1, "subjectName": "...", "groupId": 1, "groupName": "...", "teacherId": 1, "teacherName": "...", "weekday": 1, "startTime": "08:30", "endTime": "09:50", "room": "...", "lessonType": "lecture", "deliveryMode": "offline" }], "issues": [] }. Qo‘shimcha Markdown yoki izoh yozma.'
           : 'Javobda: 1) qisqa xulosa, 2) topilgan ma’lumotlar, 3) xatolar/noaniqliklar, 4) tavsiya etilgan keyingi qadamlarni ajrat.'
-      ].filter(Boolean).join('\\n\\n');
+      ].filter(Boolean).join('\n\n');
       const parts: Array<Record<string, unknown>> = [{ text: prompt }];
       if (remoteFile) parts.push({ file_data: { mime_type: remoteFile.mimeType, file_uri: remoteFile.uri } });
       const contents = history.concat([{ role: 'user', parts }]);
@@ -312,11 +312,11 @@ export async function registerAiAssistantRoutes(app: FastifyInstance): Promise<v
         req.log.error({ status: apiResponse.status, error: result.error?.message }, 'Gemini API request failed');
         return reply.code(502).send({ ok: false, message: 'Gemini bilan aloqa xatosi. API kaliti, model nomi va tarif limitlarini tekshiring.' });
       }
-      let answer = (result.candidates?.[0]?.content?.parts || []).map((part) => part.text || '').filter(Boolean).join('\\n').trim();
+      let answer = (result.candidates?.[0]?.content?.parts || []).map((part) => part.text || '').filter(Boolean).join('\n').trim();
       if (!answer) return reply.code(502).send({ ok: false, message: 'AI javobi bo‘sh qaytdi. Savolni boshqacha ifodalab ko‘ring.' });
       let scheduleProposal: z.infer<typeof scheduleProposalSchema> | undefined;
       if (scheduleMode) {
-        const cleanJson = answer.replace(/^\\s*```(?:json)?/i, '').replace(/```\\s*$/, '').trim();
+        const cleanJson = answer.replace(/^\s*```(?:json)?/i, '').replace(/```\s*$/, '').trim();
         let parsedJson: unknown;
         try {
           parsedJson = JSON.parse(cleanJson);
@@ -382,6 +382,12 @@ export async function registerAiAssistantRoutes(app: FastifyInstance): Promise<v
           const c = catalog.rows[0];
           if (!c || !c.subject_ok || !c.group_ok || !c.teacher_ok) {
             throw Object.assign(new Error('Jadvaldagi fan, guruh yoki o‘qituvchi IDsi amaldagi katalogda topilmadi.'), { statusCode: 400 });
+          }
+          const norm = (value: string) => value.trim().toLocaleLowerCase('uz-UZ');
+          if (norm(c.subject_name || '') !== norm(row.subjectName) ||
+              norm(c.group_name || '') !== norm(row.groupName) ||
+              norm(c.teacher_name || '') !== norm(row.teacherName)) {
+            throw Object.assign(new Error('Jadvaldagi nom va katalog IDsi mos kelmadi. Taklifni qayta tahlil qiling.'), { statusCode: 400 });
           }
 
           const conflict = await client.query<{ id: number; group_name: string; teacher_name: string; room: string; start_time: string; end_time: string }>(
