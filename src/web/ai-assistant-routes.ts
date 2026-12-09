@@ -3,9 +3,43 @@ import ExcelJS from 'exceljs';
 import type { FastifyInstance } from 'fastify';
 import { requireAuth, verifyCsrf } from '../auth/session.js';
 import { config } from '../config.js';
+import { query, withTransaction } from '../db/pool.js';
 import { writeAuditLog } from '../security/audit.js';
+import { z } from 'zod';
 
 type UploadFile = { buffer: Buffer; name: string; mimeType: string };
+type ScheduleProposalRow = {
+  subjectId: number; subjectName: string;
+  groupId: number; groupName: string;
+  teacherId: number; teacherName: string;
+  weekday: number; startTime: string; endTime: string;
+  room: string; lessonType: 'lecture' | 'practice' | 'seminar' | 'lab';
+  deliveryMode: 'online' | 'hybrid' | 'offline';
+};
+
+const scheduleProposalRowSchema = z.object({
+  subjectId: z.number().int().positive(),
+  subjectName: z.string().min(1).max(180),
+  groupId: z.number().int().positive(),
+  groupName: z.string().min(1).max(180),
+  teacherId: z.number().int().positive(),
+  teacherName: z.string().min(1).max(180),
+  weekday: z.number().int().min(1).max(7),
+  startTime: z.string().regex(/^(?:[01]\\d|2[0-3]):[0-5]\\d$/),
+  endTime: z.string().regex(/^(?:[01]\\d|2[0-3]):[0-5]\\d$/),
+  room: z.string().max(64).default(''),
+  lessonType: z.enum(['lecture', 'practice', 'seminar', 'lab']).default('lecture'),
+  deliveryMode: z.enum(['online', 'hybrid', 'offline']).default('offline')
+}).refine((row) => row.endTime > row.startTime, { message: 'Tugash vaqti boshlanish vaqtidan keyin bo‘lishi kerak' });
+
+const scheduleProposalSchema = z.object({
+  rows: z.array(scheduleProposalRowSchema).max(500),
+  issues: z.array(z.string().max(500)).max(100).default([])
+});
+const scheduleImportSchema = z.object({
+  rows: z.array(scheduleProposalRowSchema).min(1).max(500)
+});
+
 
 function safeFileName(raw: string): string {
   return String(raw || 'upload').replace(/[^\w.\- ]/g, '_').slice(0, 100);
