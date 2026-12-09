@@ -81,6 +81,7 @@ export interface RoomState {
   audioLevelObserver: mediasoup.types.AudioLevelObserver;
   activeAudioProducers: Map<string, number>;
   activeAudioVolumes: Map<string, number>;
+  lastSpeakerActivityAt: Map<string, number>;
   hostSpeakingUntil?: number;
   peers: Map<string, PeerState>;
   latestSnapshot?: { data: Buffer; mime: string; updatedAt: string; isFallback?: boolean };
@@ -262,6 +263,7 @@ class SfuEngine {
       audioLevelObserver,
       activeAudioProducers: new Map(),
       activeAudioVolumes: new Map(),
+      lastSpeakerActivityAt: new Map(),
       peers: new Map(),
       createdAt: Date.now()
     };
@@ -271,10 +273,19 @@ class SfuEngine {
       for (const item of volumes) {
         const pid = item.producer.id;
         let isHostOwner = false;
+        let speakerPeerId = '';
         for (const p of room.peers.values()) {
           if (p.producers.has(pid)) {
             isHostOwner = p.isHost;
+            speakerPeerId = p.peerId;
             break;
+          }
+        }
+        if (speakerPeerId) {
+          const lastBroadcast = room.lastSpeakerActivityAt.get(speakerPeerId) || 0;
+          if (now - lastBroadcast >= 700) {
+            room.lastSpeakerActivityAt.set(speakerPeerId, now);
+            this.broadcastRoom(room, { type: 'speakerActivity', peerId: speakerPeerId });
           }
         }
         if (isHostOwner) {
