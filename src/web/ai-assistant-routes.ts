@@ -335,6 +335,26 @@ export async function registerAiAssistantRoutes(app: FastifyInstance): Promise<v
                     required: ['rows', 'issues']
                   }
                 }
+              : reminderMode
+              ? {
+                  temperature: 0.1,
+                  maxOutputTokens: 3500,
+                  responseMimeType: 'application/json',
+                  responseSchema: {
+                    type: 'OBJECT',
+                    properties: {
+                      title: { type: 'STRING' },
+                      body: { type: 'STRING' },
+                      dueAt: { type: 'STRING' },
+                      priority: { type: 'STRING', enum: ['normal', 'important', 'urgent'] },
+                      groupIds: { type: 'ARRAY', items: { type: 'INTEGER' } },
+                      groupNames: { type: 'ARRAY', items: { type: 'STRING' } },
+                      roles: { type: 'ARRAY', items: { type: 'STRING', enum: [...reminderRoleOptions] } },
+                      issues: { type: 'ARRAY', items: { type: 'STRING' } }
+                    },
+                    required: ['title', 'body', 'dueAt', 'priority', 'groupIds', 'groupNames', 'roles', 'issues']
+                  }
+                }
               : { temperature: 0.25, maxOutputTokens: 2200 }
           }),
           signal: AbortSignal.timeout(config.geminiTimeoutMs)
@@ -351,6 +371,7 @@ export async function registerAiAssistantRoutes(app: FastifyInstance): Promise<v
       let answer = (result.candidates?.[0]?.content?.parts || []).map((part) => part.text || '').filter(Boolean).join('\n').trim();
       if (!answer) return reply.code(502).send({ ok: false, message: 'AI javobi bo‘sh qaytdi. Savolni boshqacha ifodalab ko‘ring.' });
       let scheduleProposal: z.infer<typeof scheduleProposalSchema> | undefined;
+      let reminderProposal: z.infer<typeof reminderProposalSchema> | undefined;
       if (scheduleMode) {
         const cleanJson = answer.replace(/^\s*```(?:json)?/i, '').replace(/```\s*$/, '').trim();
         let parsedJson: unknown;
@@ -367,14 +388,57 @@ export async function registerAiAssistantRoutes(app: FastifyInstance): Promise<v
         scheduleProposal = validated.data;
         answer = 'Jadval tahlili yakunlandi. ' + scheduleProposal.rows.length + ' ta dars qatori taklif qilindi; ' +
           scheduleProposal.issues.length + ' ta ogohlantirish yoki aniqlashtirish bor. Jadvalni tekshirib, tasdiqlasangiz joylashtiring.';
+      } else if (reminderMode) {
+        const cleanJson = answer.replace(/^\s*```(?:json)?/i, '').replace(/```\s*$/, '').trim();
+        let parsedJson: unknown;
+        try { parsedJson = JSON.parse(cleanJson); }
+        catch { return reply.code(502).send({ ok: false, message: 'AI vazifa/eslatmani JSON shaklida qaytarmadi. So‘rovni aniqroq yozing.' }); }
+        const validated = reminderProposalSchema.safeParse(parsedJson);
+        if (!validated.success) {
+          req.log.warn({ issues: validated.error.issues.slice(0, 8) }, 'AI reminder proposal failed schema validation');
+          return reply.code(502).send({ ok: false, message: 'Vazifa taklifi sxema talablariga mos kelmadi.' });
+        }
+        const proposal = validated.data;
+        const groups = await query<{ id: number; name: string }>(
+          'SELECT id, name FROM groups WHERE is_active = TRUE AND id = ANY($1::bigint[])',
+          [proposal.groupIds]
+        );
+        const groupMap = new Map(groups.rows.map((g) => [Number(g.id), g.name]));
+        const validGroups = proposal.groupIds.filter((id, index) =>
+          groupMap.has(id) && String(groupMap.get(id)).trim().toLocaleLowerCase('uz-UZ') ===
+          String(proposal.groupNames[index] || '').trim().toLocaleLowerCase('uz-UZ')
+        );
+        const issues = [...proposal.issues];
+        if (validGroups.length !== proposal.groupIds.length) {
+          issues.push('Ayrim guruh nomlari yoki IDlari faol guruhlar katalogiga mos kelmadi; ular tarqatishdan chiqarildi.');
+        }
+        let dueAt = proposal.dueAt.trim();
+        if (dueAt && !Number.isFinite(Date.parse(dueAt))) {
+          issues.push('Vazifa muddati aniq ISO-8601 sana/vaqt shaklida aniqlanmadi.');
+          dueAt = '';
+        }
+        reminderProposal = {
+          ...proposal,
+          dueAt,
+          groupIds: validGroups,
+          groupNames: validGroups.map((id) => groupMap.get(id) || ''),
+          issues
+        };
+        answer = 'Vazifa/eslatma loyihasi tayyorlandi. ' + reminderProposal.groupIds.length +
+          ' ta guruh va ' + reminderProposal.roles.length + ' ta rol bo‘yicha auditoriya taklifi bor. ' +
+          reminderProposal.issues.length + ' ta aniqlashtirish/ogohlantirish mavjud. Tasdiqlamaguningizcha hech kimga yuborilmaydi.';
       }
       await writeAuditLog({
         actorUserId: user.id,
         action: 'AI_ASSISTANT_REQUEST',
         entityType: 'ai_assistant',
-        details: { mode, fileName: file?.name || '', fileBytes: file?.buffer.length || 0, proposedRows: scheduleProposal?.rows.length || 0 }
+        details: { mode, fileName: file?.name || '', fileBytes: file?.buffer.length || 0, proposedRows: scheduleProposal?.rows.length || 0, reminderGroups: reminderProposal?.groupIds.length || 0 }
       }).catch(() => {});
-      return { ok: true, answer, model: config.geminiModel, ...(scheduleProposal ? { scheduleProposal } : {}) };
+      return {
+        ok: true, answer, model: config.geminiModel,
+        ...(scheduleProposal ? { scheduleProposal } : {}),
+        ...(reminderProposal ? { reminderProposal } : {})
+      };
     } catch (error) {
       req.log.error({ error }, 'AI assistant processing failed');
       return reply.code(502).send({ ok: false, message: error instanceof Error ? error.message : 'AI so‘rovini bajarishda xatolik yuz berdi' });
