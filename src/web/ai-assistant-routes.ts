@@ -5,6 +5,7 @@ import { requireAuth, verifyCsrf } from '../auth/session.js';
 import { config } from '../config.js';
 import { query, withTransaction } from '../db/pool.js';
 import { writeAuditLog } from '../security/audit.js';
+import { esc, renderAppShell } from './ui-renderer.js';
 import { z } from 'zod';
 
 type UploadFile = { buffer: Buffer; name: string; mimeType: string };
