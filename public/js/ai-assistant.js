@@ -42,6 +42,91 @@
     log.appendChild(item);
     scrollLog();
   }
+  function renderScheduleProposal(proposal) {
+    if (!proposal || !Array.isArray(proposal.rows)) return;
+    var card = document.createElement('section');
+    card.className = 'ai-proposal';
+    var heading = document.createElement('b');
+    heading.textContent = 'Dars jadvali bo‘yicha taklif · ' + proposal.rows.length + ' ta qator';
+    card.appendChild(heading);
+    var intro = document.createElement('p');
+    intro.textContent = 'Quyidagi ma’lumotlarni tekshiring. Tasdiqlashdan oldin jadval ma’lumotlar bazasiga yozilmaydi.';
+    card.appendChild(intro);
+    var tableWrap = document.createElement('div');
+    tableWrap.className = 'ai-proposal-table-wrap';
+    var table = document.createElement('table');
+    var head = document.createElement('thead');
+    var headerRow = document.createElement('tr');
+    ['Kun / vaqt', 'Guruh', 'Fan', 'O‘qituvchi', 'Xona'].forEach(function (label) {
+      var th = document.createElement('th'); th.textContent = label; headerRow.appendChild(th);
+    });
+    head.appendChild(headerRow); table.appendChild(head);
+    var body = document.createElement('tbody');
+    var dayNames = ['','Dushanba','Seshanba','Chorshanba','Payshanba','Juma','Shanba','Yakshanba'];
+    proposal.rows.slice(0, 100).forEach(function (row) {
+      var tr = document.createElement('tr');
+      [
+        (dayNames[Number(row.weekday)] || 'Kun?') + ' · ' + String(row.startTime || '') + '–' + String(row.endTime || ''),
+        row.groupName, row.subjectName, row.teacherName, row.room || '—'
+      ].forEach(function (value) {
+        var td = document.createElement('td'); td.textContent = String(value || '—'); tr.appendChild(td);
+      });
+      body.appendChild(tr);
+    });
+    table.appendChild(body); tableWrap.appendChild(table); card.appendChild(tableWrap);
+    if (proposal.rows.length > 100) {
+      var more = document.createElement('small');
+      more.textContent = 'Jadvalda yana ' + (proposal.rows.length - 100) + ' ta qator bor. Tasdiqlash barcha qatorlarga taalluqli.';
+      card.appendChild(more);
+    }
+    if (Array.isArray(proposal.issues) && proposal.issues.length) {
+      var issueTitle = document.createElement('b'); issueTitle.className = 'ai-proposal-issues-title'; issueTitle.textContent = 'Aniqlashtirish va ogohlantirishlar';
+      card.appendChild(issueTitle);
+      var issueList = document.createElement('ul');
+      proposal.issues.slice(0, 30).forEach(function (issue) {
+        var li = document.createElement('li'); li.textContent = String(issue); issueList.appendChild(li);
+      });
+      card.appendChild(issueList);
+    }
+    var approve = document.createElement('button');
+    approve.type = 'button';
+    approve.className = 'ai-proposal-approve';
+    approve.textContent = '✓ Jadvalni tasdiqlab joylashtirish (' + proposal.rows.length + ')';
+    var status = document.createElement('div');
+    status.className = 'ai-proposal-status';
+    status.setAttribute('aria-live', 'polite');
+    approve.addEventListener('click', function () {
+      if (approve.disabled) return;
+      if (!window.confirm(proposal.rows.length + ' ta jadval qatorini bazaga joylashtirishni tasdiqlaysizmi? Avval mavjud jadval bilan to‘qnashuvlar tekshiriladi.')) return;
+      approve.disabled = true;
+      approve.textContent = 'Tekshirilmoqda...';
+      status.textContent = 'Jadval to‘qnashuvlari tekshirilmoqda.';
+      fetch(endpoint + '/apply-schedule', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+        credentials: 'same-origin',
+        body: JSON.stringify({ rows: proposal.rows })
+      }).then(function (response) {
+        return response.json().then(function (data) {
+          if (!response.ok || !data.ok) throw new Error(data.message || 'Jadval joylashtirilmadi.');
+          return data;
+        });
+      }).then(function (data) {
+        status.textContent = data.message || (data.imported + ' ta qator joylashtirildi.');
+        status.classList.add('is-success');
+        approve.textContent = '✓ Joylashtirildi';
+      }).catch(function (error) {
+        status.textContent = error && error.message ? error.message : 'Jadvalni joylashtirishda xatolik.';
+        status.classList.add('is-error');
+        approve.disabled = false;
+        approve.textContent = 'Qayta tekshirish / tasdiqlash';
+      });
+    });
+    card.appendChild(approve); card.appendChild(status);
+    log.appendChild(card);
+    scrollLog();
+  }
+
   function setOpen(open) {
     panel.classList.toggle('is-hidden', !open);
     launcher.classList.toggle('is-hidden', open);
@@ -87,6 +172,7 @@
     }).then(function (data) {
       var answer = String(data.answer || 'Javob qaytmadi.');
       addMessage('model', answer);
+      if (data.scheduleProposal) renderScheduleProposal(data.scheduleProposal);
       if (message) history.push({ role: 'user', text: message });
       if (file) history.push({ role: 'user', text: 'Fayl tahlili: ' + file.name });
       history.push({ role: 'model', text: answer.slice(0, 5000) });
