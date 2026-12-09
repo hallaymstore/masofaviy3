@@ -18,7 +18,7 @@
   panel.setAttribute('aria-label', 'HALLAYM AI yordamchi oynasi');
   panel.innerHTML =
     '<header class="ai-panel-head"><div><b>HALLAYM AI</b><small>Universitet yordamchisi</small></div><button type="button" class="ai-close" aria-label="Yopish">×</button></header>' +
-    '<div class="ai-mode-row"><label for="ai-mode">Vazifa turi</label><select id="ai-mode"><option value="general">Umumiy yordam</option><option value="schedule">Dars jadvalini tahlil qilish</option><option value="admin">Dekanat / rektorat vazifasi</option></select></div>' +
+    '<div class="ai-mode-row"><label for="ai-mode">Vazifa turi</label><select id="ai-mode"><option value="general">Umumiy yordam</option><option value="schedule">Dars jadvalini tahlil qilish</option><option value="reminder">Vazifa / eslatma tayyorlash</option><option value="admin">Dekanat / rektorat vazifasi</option></select></div>' +
     '<div class="ai-chat-log" id="ai-chat-log"><div class="ai-welcome">Assalomu alaykum! Savol bering yoki PDF, Word, Excel, CSV yoxud rasm biriktirib tahlil qildiring.</div></div>' +
     '<form class="ai-compose" id="ai-compose"><textarea id="ai-message" rows="2" maxlength="6000" placeholder="Savolingizni yozing..." aria-label="AI yordamchiga xabar"></textarea>' +
     '<div class="ai-compose-bottom"><label class="ai-file-label">＋ Fayl<input id="ai-file" type="file" accept=".pdf,.docx,.xlsx,.csv,.txt,.png,.jpg,.jpeg,.webp" hidden></label><span class="ai-file-name" id="ai-file-name">8 MB gacha</span><button type="submit" id="ai-send">Yuborish ↑</button></div></form>' +
@@ -127,6 +127,85 @@
     scrollLog();
   }
 
+  function renderReminderProposal(proposal) {
+    if (!proposal) return;
+    var card = document.createElement('section');
+    card.className = 'ai-proposal ai-reminder-proposal';
+    var heading = document.createElement('b');
+    heading.textContent = 'Vazifa / eslatma loyihasi';
+    card.appendChild(heading);
+    var title = document.createElement('h4');
+    title.textContent = String(proposal.title || 'Sarlavha belgilanmagan');
+    card.appendChild(title);
+    var body = document.createElement('p');
+    body.textContent = String(proposal.body || '');
+    card.appendChild(body);
+    var meta = document.createElement('small');
+    meta.textContent = 'Muddat: ' + (proposal.dueAt ? String(proposal.dueAt) : 'Belgilanmagan') +
+      ' · Muhimlik: ' + String(proposal.priority || 'normal');
+    card.appendChild(meta);
+    var audience = document.createElement('p');
+    audience.textContent = 'Guruhlar: ' + ((proposal.groupNames || []).join(', ') || 'Tanlanmagan') +
+      ' · Rollar: ' + ((proposal.roles || []).join(', ') || 'Tanlanmagan');
+    card.appendChild(audience);
+    if (Array.isArray(proposal.issues) && proposal.issues.length) {
+      var list = document.createElement('ul');
+      proposal.issues.slice(0, 20).forEach(function (issue) {
+        var li = document.createElement('li'); li.textContent = String(issue); list.appendChild(li);
+      });
+      card.appendChild(list);
+    }
+    var hasAudience = (proposal.groupIds || []).length > 0 || (proposal.roles || []).length > 0;
+    if (!hasAudience) {
+      var notice = document.createElement('div');
+      notice.className = 'ai-proposal-status is-error';
+      notice.textContent = 'Qabul qiluvchilar aniqlanmagan. Guruh yoki rolni xabarda aniq ko‘rsating va qayta tahlil qiling.';
+      card.appendChild(notice);
+      log.appendChild(card);
+      scrollLog();
+      return;
+    }
+    var approve = document.createElement('button');
+    approve.type = 'button';
+    approve.className = 'ai-proposal-approve';
+    approve.textContent = '✓ Tasdiqlab ' + ((proposal.groupIds || []).length + (proposal.roles || []).length) + ' ta auditoriyaga yuborish';
+    var status = document.createElement('div');
+    status.className = 'ai-proposal-status';
+    status.setAttribute('aria-live', 'polite');
+    approve.addEventListener('click', function () {
+      if (approve.disabled) return;
+      var audienceText = ((proposal.groupNames || []).join(', ') || '') + ' ' + ((proposal.roles || []).join(', ') || '');
+      if (!window.confirm('Ushbu vazifani quyidagi auditoriyaga yuborishni tasdiqlaysizmi?\n' + audienceText)) return;
+      approve.disabled = true;
+      approve.textContent = 'Yuborilmoqda...';
+      status.textContent = 'Qabul qiluvchilar tekshirilmoqda va kabinet bildirishnomalari yaratilmoqda.';
+      fetch(endpoint + '/apply-reminder', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
+        credentials: 'same-origin',
+        body: JSON.stringify(proposal)
+      }).then(function (response) {
+        return response.json().then(function (data) {
+          if (!response.ok || !data.ok) throw new Error(data.message || 'Vazifa tarqatilmadi.');
+          return data;
+        });
+      }).then(function (data) {
+        status.textContent = data.message || 'Vazifa yuborildi.';
+        status.classList.add('is-success');
+        approve.textContent = '✓ Yuborildi';
+      }).catch(function (error) {
+        status.textContent = error && error.message ? error.message : 'Vazifa tarqatilmadi.';
+        status.classList.add('is-error');
+        approve.disabled = false;
+        approve.textContent = 'Qayta tekshirish / tasdiqlash';
+      });
+    });
+    card.appendChild(approve);
+    card.appendChild(status);
+    log.appendChild(card);
+    scrollLog();
+  }
+
   function setOpen(open) {
     panel.classList.toggle('is-hidden', !open);
     launcher.classList.toggle('is-hidden', open);
@@ -173,6 +252,7 @@
       var answer = String(data.answer || 'Javob qaytmadi.');
       addMessage('model', answer);
       if (data.scheduleProposal) renderScheduleProposal(data.scheduleProposal);
+      if (data.reminderProposal) renderReminderProposal(data.reminderProposal);
       if (message) history.push({ role: 'user', text: message });
       if (file) history.push({ role: 'user', text: 'Fayl tahlili: ' + file.name });
       history.push({ role: 'model', text: answer.slice(0, 5000) });
