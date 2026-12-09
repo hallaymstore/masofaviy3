@@ -60,7 +60,7 @@ export async function registerClassroomCameraRoutes(app: FastifyInstance): Promi
       schedule_id: number; weekday: number; start_time: string; end_time: string;
       subject_name: string; group_name: string; teacher_name: string;
     }>(
-      \`SELECT c.id, c.camera_code, c.name, c.building, c.room, c.stream_type, c.stream_url_enc,
+      `SELECT c.id, c.camera_code, c.name, c.building, c.room, c.stream_type, c.stream_url_enc,
               sc.id AS schedule_id, sc.weekday,
               to_char(sc.start_time, 'HH24:MI') AS start_time,
               to_char(sc.end_time, 'HH24:MI') AS end_time,
@@ -72,8 +72,8 @@ export async function registerClassroomCameraRoutes(app: FastifyInstance): Promi
        JOIN groups g ON g.id = sc.group_id
        JOIN teachers t ON t.id = sc.teacher_id
        JOIN users u ON u.id = t.user_id
-       WHERE \${clauses.join(' AND ')}
-       ORDER BY c.building, c.room, sc.weekday, sc.start_time\`,
+       WHERE ${clauses.join(' AND ')}
+       ORDER BY c.building, c.room, sc.weekday, sc.start_time`,
       params
     );
 
@@ -140,19 +140,19 @@ export async function registerClassroomCameraRoutes(app: FastifyInstance): Promi
 
     const [scheduleRows, cameraRows] = await Promise.all([
       query<{ id: number; weekday: number; start_time: string; end_time: string; subject_name: string; group_name: string; teacher_name: string }>(
-        \`SELECT sc.id, sc.weekday, to_char(sc.start_time,'HH24:MI') AS start_time,
+        `SELECT sc.id, sc.weekday, to_char(sc.start_time,'HH24:MI') AS start_time,
                 to_char(sc.end_time,'HH24:MI') AS end_time, sub.name AS subject_name,
                 g.name AS group_name, u.full_name AS teacher_name
          FROM schedules sc JOIN subjects sub ON sub.id = sc.subject_id
          JOIN groups g ON g.id = sc.group_id JOIN teachers t ON t.id = sc.teacher_id
          JOIN users u ON u.id = t.user_id
-         WHERE sc.is_active = TRUE ORDER BY g.name, sc.weekday, sc.start_time LIMIT 1500\`
+         WHERE sc.is_active = TRUE ORDER BY g.name, sc.weekday, sc.start_time LIMIT 1500`
       ),
       query<{ id: number; camera_code: string; name: string; building: string; room: string; stream_type: string; is_active: boolean; schedule_count: number }>(
-        \`SELECT c.id, c.camera_code, c.name, c.building, c.room, c.stream_type, c.is_active,
+        `SELECT c.id, c.camera_code, c.name, c.building, c.room, c.stream_type, c.is_active,
                 COUNT(ccs.schedule_id)::int AS schedule_count
          FROM classroom_cameras c LEFT JOIN classroom_camera_schedules ccs ON ccs.camera_id = c.id
-         GROUP BY c.id ORDER BY c.is_active DESC, c.building, c.room\`
+         GROUP BY c.id ORDER BY c.is_active DESC, c.building, c.room`
       )
     ]);
 
@@ -210,9 +210,9 @@ export async function registerClassroomCameraRoutes(app: FastifyInstance): Promi
           throw Object.assign(new Error('Tanlangan dars jadvalidan ayrimlari topilmadi yoki faol emas.'), { statusCode: 400 });
         }
         const ins = await client.query<{ id: number }>(
-          \`INSERT INTO classroom_cameras
+          `INSERT INTO classroom_cameras
              (camera_code, name, building, room, stream_type, stream_url_enc, notes, created_by)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id\`,
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
           [parsed.data.code, parsed.data.name, parsed.data.building, parsed.data.room,
             parsed.data.streamType, encryptMfaSecret(streamUrl), parsed.data.notes, user.id]
         );
