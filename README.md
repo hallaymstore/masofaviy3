@@ -27,3 +27,27 @@ npm start
 - `npm run backup` / `npm run restore` — PostgreSQL zaxira nusxa olish va tiklash (`deploy/backup-pg.sh`, `deploy/restore-pg.sh`).
 - `node scripts/load-test.mjs` — Bosqichma-bosqich HTTP yuklama testi (`25 -> 50 -> 100 -> 200 -> 500 -> 990`).
 - `node scripts/sfu-rtp-benchmark.mjs` — Haqiqiy Mediasoup SFU + RTP trafik sig‘im testi.
+
+
+## New learning modules (feature/university-learning-ecosystem)
+
+- **Authenticated interactive lessons**: `/interactive-lessons` — physics chapter 25, Young double-slit and diffraction-grating Canvas simulators, L6 CD/DVD wavelength calculator, worked problems and quick quiz.
+- **Gemini assistant**: floating portal assistant with PDF/image (Gemini Files API), XLSX, DOCX, CSV and TXT analysis. Timetable mode compares parsed entries with active subject/group/teacher catalogs and produces a structured proposal. Only a user with `schedule.manage` may approve it; the server revalidates IDs and checks group, teacher and room overlaps in a single transaction before saving.
+- **Offline classroom cameras**: `/manage-classroom-cameras` allows an authorized schedule manager to register an HTTPS HLS or WebRTC player and associate it with one or more schedules. Students see only cameras connected to their group schedules; teachers see their own scheduled classes. Stream URLs are encrypted at rest. RTSP cameras require a separate RTSP-to-WebRTC/HLS ingest gateway; RTSP URLs are not played directly by browsers.
+- **Live room focus**: teacher camera is the default stage, a sustained active speaker can take the stage after 3.5 seconds, and a per-user participant pin is persisted locally. Camera thumbnails remain compact under the main stage.
+
+### Gemini environment
+
+Set these on the server/Render environment only (never in browser JavaScript or committed files):
+
+```env
+GEMINI_API_KEY=your_rotated_google_ai_studio_key
+GEMINI_MODEL=gemini-3.8-flash
+GEMINI_TIMEOUT_MS=90000
+```
+
+The previously exposed key must be revoked and replaced before enabling the assistant. Gemini is optional; without a key, the portal and all non-AI modules continue to work and the assistant endpoint returns a configuration message.
+
+### Camera source requirements
+
+Use university-authorized HTTPS HLS playlist URLs or a university-approved WebRTC player URL. HLS playback support varies by browser; for Android/desktop classrooms, prefer a WebRTC player or configure a dedicated RTSP ingest gateway. Camera URLs must be HTTPS and are only returned to authenticated users authorized for the linked schedule.
