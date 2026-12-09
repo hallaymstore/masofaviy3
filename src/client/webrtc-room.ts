@@ -460,7 +460,7 @@ class LiveRoomClient {
         if (msg.consumerId) this.consumers.delete(msg.consumerId);
       } else if (msg.type === 'peerJoined' || msg.type === 'peerLeft' || msg.type === 'participantsUpdated') {
         this.renderParticipants(msg.participants || []);
-      } else if (msg.type === 'activeSpeaker') {
+      } else if (msg.type === 'activeSpeaker' || msg.type === 'speakerActivity') {
         const nextSpeakerPeerId = String(msg.peerId || '');
         const now = Date.now();
         const speakerWasIdle = now - this.activeSpeakerLastSeenAt > 1500;
