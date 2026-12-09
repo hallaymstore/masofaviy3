@@ -114,5 +114,5 @@ export const config = {
   // Gemini key must remain server-side; never expose it to browser assets.
   geminiApiKey: String(process.env.GEMINI_API_KEY || '').trim(),
   geminiModel: String(process.env.GEMINI_MODEL || 'gemini-3.8-flash').trim(),
-  geminiTimeoutMs: num(process.env.GEMINI_TIMEOUT_MS, 45000, 5000, 120000)
+  geminiTimeoutMs: num(process.env.GEMINI_TIMEOUT_MS, 90000, 5000, 180000)
 };
