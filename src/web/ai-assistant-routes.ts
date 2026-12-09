@@ -260,7 +260,7 @@ export async function registerAiAssistantRoutes(app: FastifyInstance): Promise<v
           : 'Javobda: 1) qisqa xulosa, 2) topilgan ma’lumotlar, 3) xatolar/noaniqliklar, 4) tavsiya etilgan keyingi qadamlarni ajrat.'
       ].filter(Boolean).join('\n\n');
       const parts: Array<Record<string, unknown>> = [{ text: prompt }];
-      if (remoteFile) parts.push({ file_data: { mime_type: remoteFile.mimeType, file_uri: remoteFile.uri } });
+      if (remoteFile) parts.push({ fileData: { mimeType: remoteFile.mimeType, fileUri: remoteFile.uri } });
       const contents = history.concat([{ role: 'user', parts }]);
       const apiResponse = await fetch(
         'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(config.geminiModel) + ':generateContent',
