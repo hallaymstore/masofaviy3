@@ -1040,7 +1040,7 @@ class LiveRoomClient {
 
         tile.appendChild(info);
 
-        if (p.online && p.peerId && (p.camOn || this.pinnedPeerId === String(p.userId))) {
+        if ((p.online && p.camOn && p.peerId) || this.pinnedPeerId === String(p.userId)) {
           const pin = document.createElement('button');
           pin.type = 'button';
           pin.className = 'roster-pin-btn';
