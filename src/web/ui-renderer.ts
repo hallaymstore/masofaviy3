@@ -477,6 +477,7 @@ button,.btn{display:inline-block;font:inherit;font-weight:700;padding:7px 12px;b
   </div>
 </div>
 <script src="${bp}/public/js/app.js?v=${ASSET_VER}" defer></script>
+<script src="${bp}/public/js/ai-assistant.js?v=20261209a" data-endpoint="${bp}/api/ai/assistant" data-csrf="${esc(opts.user.csrfToken)}" defer></script>
 </body>
 </html>`;
 }
