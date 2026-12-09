@@ -14,3 +14,7 @@ backups/
 .DS_Store
 public/js/webrtc-room.bundle.js
 public/js/webrtc-room.bundle.js.map
+
+# Keep application source modules; only runtime storage data is ignored.
+!src/storage/
+!src/storage/**
