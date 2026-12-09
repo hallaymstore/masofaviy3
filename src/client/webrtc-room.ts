@@ -463,7 +463,8 @@ class LiveRoomClient {
       } else if (msg.type === 'activeSpeaker') {
         const nextSpeakerPeerId = String(msg.peerId || '');
         const now = Date.now();
-        if (nextSpeakerPeerId && nextSpeakerPeerId !== this.activeSpeakerCandidatePeerId) {
+        const speakerWasIdle = now - this.activeSpeakerLastSeenAt > 1500;
+        if (nextSpeakerPeerId && (nextSpeakerPeerId !== this.activeSpeakerCandidatePeerId || speakerWasIdle)) {
           this.activeSpeakerCandidatePeerId = nextSpeakerPeerId;
           this.activeSpeakerCandidateSince = now;
         }
@@ -877,7 +878,7 @@ class LiveRoomClient {
     if (!stage) return;
     const videos = Array.from(stage.querySelectorAll<HTMLVideoElement>('video[data-media-tag="camera"]'));
     if (!videos.length) return;
-    const findPeerVideo = (peerId: string) => videos.find((v) => v.dataset.ownerPeerId === peerId);
+    const findPeerVideo = (userId: string) => videos.find((v) => v.dataset.ownerUserId === userId);
     const hostVideo = videos.find((v) => v.dataset.ownerRole === 'host');
     const hasScreen = Boolean(stage.querySelector('video[data-media-tag="screen"]'));
     const slideBox = document.getElementById('stageSlideBox');
@@ -1039,15 +1040,15 @@ class LiveRoomClient {
 
         tile.appendChild(info);
 
-        if (p.online && p.camOn && p.peerId) {
+        if (p.online && p.peerId && (p.camOn || this.pinnedPeerId === String(p.userId))) {
           const pin = document.createElement('button');
           pin.type = 'button';
           pin.className = 'roster-pin-btn';
-          pin.textContent = this.pinnedPeerId === p.peerId ? '📌 Qadab qo‘yilgan' : '📌 Pin';
-          pin.setAttribute('aria-pressed', this.pinnedPeerId === p.peerId ? 'true' : 'false');
+          pin.textContent = this.pinnedPeerId === String(p.userId) ? '📌 Qadab qo‘yilgan' : '📌 Pin';
+          pin.setAttribute('aria-pressed', this.pinnedPeerId === String(p.userId) ? 'true' : 'false');
           pin.addEventListener('click', (event) => {
             event.stopPropagation();
-            this.togglePin(String(p.peerId));
+            this.togglePin(String(p.userId));
           });
           tile.appendChild(pin);
         }
