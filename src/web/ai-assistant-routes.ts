@@ -312,15 +312,33 @@ export async function registerAiAssistantRoutes(app: FastifyInstance): Promise<v
         req.log.error({ status: apiResponse.status, error: result.error?.message }, 'Gemini API request failed');
         return reply.code(502).send({ ok: false, message: 'Gemini bilan aloqa xatosi. API kaliti, model nomi va tarif limitlarini tekshiring.' });
       }
-      const answer = (result.candidates?.[0]?.content?.parts || []).map((part) => part.text || '').filter(Boolean).join('\n').trim();
+      let answer = (result.candidates?.[0]?.content?.parts || []).map((part) => part.text || '').filter(Boolean).join('\\n').trim();
       if (!answer) return reply.code(502).send({ ok: false, message: 'AI javobi bo‘sh qaytdi. Savolni boshqacha ifodalab ko‘ring.' });
+      let scheduleProposal: z.infer<typeof scheduleProposalSchema> | undefined;
+      if (scheduleMode) {
+        const cleanJson = answer.replace(/^\\s*```(?:json)?/i, '').replace(/```\\s*$/, '').trim();
+        let parsedJson: unknown;
+        try {
+          parsedJson = JSON.parse(cleanJson);
+        } catch {
+          return reply.code(502).send({ ok: false, message: 'AI jadvalni JSON shaklida qaytarmadi. Faylni aniqroq shaklda yuboring.' });
+        }
+        const validated = scheduleProposalSchema.safeParse(parsedJson);
+        if (!validated.success) {
+          req.log.warn({ issues: validated.error.issues.slice(0, 8) }, 'AI schedule proposal failed schema validation');
+          return reply.code(502).send({ ok: false, message: 'Jadval taklifi sxema talablariga mos emas. Faylni qayta tahlil qiling.' });
+        }
+        scheduleProposal = validated.data;
+        answer = 'Jadval tahlili yakunlandi. ' + scheduleProposal.rows.length + ' ta dars qatori taklif qilindi; ' +
+          scheduleProposal.issues.length + ' ta ogohlantirish yoki aniqlashtirish bor. Jadvalni tekshirib, tasdiqlasangiz joylashtiring.';
+      }
       await writeAuditLog({
         actorUserId: user.id,
         action: 'AI_ASSISTANT_REQUEST',
         entityType: 'ai_assistant',
-        details: { mode, fileName: file?.name || '', fileBytes: file?.buffer.length || 0 }
+        details: { mode, fileName: file?.name || '', fileBytes: file?.buffer.length || 0, proposedRows: scheduleProposal?.rows.length || 0 }
       }).catch(() => {});
-      return { ok: true, answer, model: config.geminiModel };
+      return { ok: true, answer, model: config.geminiModel, ...(scheduleProposal ? { scheduleProposal } : {}) };
     } catch (error) {
       req.log.error({ error }, 'AI assistant processing failed');
       return reply.code(502).send({ ok: false, message: error instanceof Error ? error.message : 'AI so‘rovini bajarishda xatolik yuz berdi' });
