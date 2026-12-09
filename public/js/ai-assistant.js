@@ -1,0 +1,113 @@
+(function () {
+  'use strict';
+  var script = document.querySelector('script[src*="ai-assistant.js"]');
+  if (!script) return;
+  var endpoint = script.getAttribute('data-endpoint') || '/api/ai/assistant';
+  var csrf = script.getAttribute('data-csrf') || '';
+  var history = [];
+  var pending = false;
+
+  var launcher = document.createElement('button');
+  launcher.type = 'button';
+  launcher.className = 'ai-launcher';
+  launcher.setAttribute('aria-label', 'HALLAYM AI yordamchini ochish');
+  launcher.innerHTML = '<span class="ai-launcher-mark">✦</span><span>AI yordamchi</span>';
+
+  var panel = document.createElement('section');
+  panel.className = 'ai-panel is-hidden';
+  panel.setAttribute('aria-label', 'HALLAYM AI yordamchi oynasi');
+  panel.innerHTML =
+    '<header class="ai-panel-head"><div><b>HALLAYM AI</b><small>Universitet yordamchisi</small></div><button type="button" class="ai-close" aria-label="Yopish">×</button></header>' +
+    '<div class="ai-mode-row"><label for="ai-mode">Vazifa turi</label><select id="ai-mode"><option value="general">Umumiy yordam</option><option value="schedule">Dars jadvalini tahlil qilish</option><option value="admin">Dekanat / rektorat vazifasi</option></select></div>' +
+    '<div class="ai-chat-log" id="ai-chat-log"><div class="ai-welcome">Assalomu alaykum! Savol bering yoki PDF, Word, Excel, CSV yoxud rasm biriktirib tahlil qildiring.</div></div>' +
+    '<form class="ai-compose" id="ai-compose"><textarea id="ai-message" rows="2" maxlength="6000" placeholder="Savolingizni yozing..." aria-label="AI yordamchiga xabar"></textarea>' +
+    '<div class="ai-compose-bottom"><label class="ai-file-label">＋ Fayl<input id="ai-file" type="file" accept=".pdf,.docx,.xlsx,.csv,.txt,.png,.jpg,.jpeg,.webp" hidden></label><span class="ai-file-name" id="ai-file-name">8 MB gacha</span><button type="submit" id="ai-send">Yuborish ↑</button></div></form>' +
+    '<div class="ai-privacy">Fayl tahlili Google Gemini API orqali amalga oshadi. Maxfiy ma’lumotlarni yuborishdan oldin tekshiring.</div>';
+  document.body.appendChild(launcher);
+  document.body.appendChild(panel);
+
+  var closeButton = panel.querySelector('.ai-close');
+  var form = panel.querySelector('#ai-compose');
+  var input = panel.querySelector('#ai-message');
+  var fileInput = panel.querySelector('#ai-file');
+  var fileName = panel.querySelector('#ai-file-name');
+  var sendButton = panel.querySelector('#ai-send');
+  var log = panel.querySelector('#ai-chat-log');
+
+  function scrollLog() { log.scrollTop = log.scrollHeight; }
+  function addMessage(role, text) {
+    var item = document.createElement('div');
+    item.className = 'ai-message ' + (role === 'user' ? 'ai-user' : 'ai-model');
+    item.textContent = text;
+    log.appendChild(item);
+    scrollLog();
+  }
+  function setOpen(open) {
+    panel.classList.toggle('is-hidden', !open);
+    launcher.classList.toggle('is-hidden', open);
+    if (open) input.focus();
+  }
+  launcher.addEventListener('click', function () { setOpen(true); });
+  closeButton.addEventListener('click', function () { setOpen(false); });
+  fileInput.addEventListener('change', function () {
+    var file = fileInput.files && fileInput.files[0];
+    fileName.textContent = file ? file.name + ' · ' + Math.ceil(file.size / 1024) + ' KB' : '8 MB gacha';
+  });
+
+  form.addEventListener('submit', function (event) {
+    event.preventDefault();
+    if (pending) return;
+    var message = String(input.value || '').trim();
+    var file = fileInput.files && fileInput.files[0];
+    if (!message && !file) return;
+    if (file && file.size > 8 * 1024 * 1024) {
+      addMessage('model', 'Fayl hajmi 8 MB dan oshmasligi kerak.');
+      return;
+    }
+    pending = true;
+    sendButton.disabled = true;
+    sendButton.textContent = 'Tahlil...';
+    if (message) addMessage('user', message);
+    if (file) addMessage('user', 'Biriktirilgan fayl: ' + file.name);
+    var formData = new FormData();
+    formData.append('message', message);
+    formData.append('mode', panel.querySelector('#ai-mode').value);
+    formData.append('history', JSON.stringify(history.slice(-8)));
+    if (file) formData.append('file', file, file.name);
+    fetch(endpoint, {
+      method: 'POST',
+      headers: { 'X-CSRF-Token': csrf },
+      body: formData,
+      credentials: 'same-origin'
+    }).then(function (response) {
+      return response.json().then(function (data) {
+        if (!response.ok || !data.ok) throw new Error(data.message || 'AI so‘rovini bajarib bo‘lmadi');
+        return data;
+      });
+    }).then(function (data) {
+      var answer = String(data.answer || 'Javob qaytmadi.');
+      addMessage('model', answer);
+      if (message) history.push({ role: 'user', text: message });
+      if (file) history.push({ role: 'user', text: 'Fayl tahlili: ' + file.name });
+      history.push({ role: 'model', text: answer.slice(0, 5000) });
+      history = history.slice(-8);
+      input.value = '';
+      fileInput.value = '';
+      fileName.textContent = '8 MB gacha';
+    }).catch(function (error) {
+      addMessage('model', error && error.message ? error.message : 'Ulanishda xatolik yuz berdi.');
+    }).then(function () {
+      pending = false;
+      sendButton.disabled = false;
+      sendButton.textContent = 'Yuborish ↑';
+      input.focus();
+    });
+  });
+
+  input.addEventListener('keydown', function (event) {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    }
+  });
+})();
