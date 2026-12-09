@@ -660,12 +660,13 @@ export async function registerAiAssistantRoutes(app: FastifyInstance): Promise<v
     if (!user) return;
     const rows = await query<{
       id: number; title: string; body: string; priority: string; due_at: Date | null;
-      created_at: Date; author_name: string; is_completed: boolean;
+      created_at: Date; author_name: string; is_completed: boolean; is_recipient: boolean;
       group_names: string[]; target_roles: string[];
     }>(
       `SELECT a.id, a.title, a.body, a.priority, a.due_at, a.created_at,
               u.full_name AS author_name,
               COALESCE(rr.is_completed, FALSE) AS is_completed,
+              (rr.user_id IS NOT NULL) AS is_recipient,
               ARRAY(SELECT g.name FROM groups g WHERE g.id = ANY(a.target_group_ids) ORDER BY g.name) AS group_names,
               a.target_roles
        FROM announcements a
@@ -689,7 +690,9 @@ export async function registerAiAssistantRoutes(app: FastifyInstance): Promise<v
         (audience ? '<small class="section-sub">Auditoriya: ' + esc(audience) + '</small>' : '') +
         (item.is_completed
           ? '<span class="badge badge-ok">Bajarilgan</span>'
-          : '<button type="button" class="btn btn-sm btn-teal" data-reminder-complete="' + item.id + '">✓ Bajarildi</button>') +
+          : item.is_recipient
+            ? '<button type="button" class="btn btn-sm btn-teal" data-reminder-complete="' + item.id + '">✓ Bajarildi</button>'
+            : '<span class="badge badge-blue">Tarqatilgan vazifa</span>') +
         '</article>';
     }).join('');
     const bodyHtml = '<div class="hero-banner"><div><h2>Vazifalar va eslatmalar</h2><p class="section-sub">Sizga biriktirilgan yoki siz yaratgan vazifalar.</p></div></div>' +
