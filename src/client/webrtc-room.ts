@@ -60,11 +60,20 @@ class LiveRoomClient {
   private lastParticipants: any[] = [];
   private activeSpeakerPeerId = '';
   private activeSpeakerTimer: number | null = null;
+  private activeSpeakerCandidatePeerId = '';
+  private activeSpeakerCandidateSince = 0;
+  private activeSpeakerLastSeenAt = 0;
+  private stageFocusTimer: number | null = null;
+  private pinnedPeerId = '';
 
   constructor(cfg: RoomConfig) {
     this.cfg = cfg;
     this.micPermitted = true;
     this.cameraPermitted = cfg.isHost;
+    try {
+      this.pinnedPeerId = window.localStorage.getItem('hallaym:room-pin:' + cfg.roomId) || '';
+    } catch {}
+    this.stageFocusTimer = window.setInterval(() => this.updateStageFocus(), 350);
   }
 
   private setStatus(text: string) {
@@ -124,12 +133,13 @@ class LiveRoomClient {
 
   private rebalanceRemoteVolumes() {
     const audios = Array.from(document.querySelectorAll<HTMLAudioElement>('#stageVideos audio'));
-    const count = Math.max(1, audios.length);
-    const mixNorm = 1 / Math.sqrt(Math.min(6, count));
-    const vol = Math.max(0, Math.min(1, mixNorm * this.duckFactor));
+    const studentCount = Math.max(1, audios.filter((a) => a.dataset.ownerRole !== 'host').length);
+    const studentMix = Math.min(0.72, 0.9 / Math.sqrt(Math.min(6, studentCount)));
     for (const a of audios) {
+      const isHostVoice = a.dataset.ownerRole === 'host';
+      const vol = isHostVoice ? 0.96 : studentMix * this.duckFactor;
       a.muted = this.speakerMuted || vol <= 0.001;
-      a.volume = vol;
+      a.volume = Math.max(0, Math.min(1, vol));
     }
   }
 
@@ -451,7 +461,14 @@ class LiveRoomClient {
       } else if (msg.type === 'peerJoined' || msg.type === 'peerLeft' || msg.type === 'participantsUpdated') {
         this.renderParticipants(msg.participants || []);
       } else if (msg.type === 'activeSpeaker') {
-        this.activeSpeakerPeerId = String(msg.peerId || '');
+        const nextSpeakerPeerId = String(msg.peerId || '');
+        const now = Date.now();
+        if (nextSpeakerPeerId && nextSpeakerPeerId !== this.activeSpeakerCandidatePeerId) {
+          this.activeSpeakerCandidatePeerId = nextSpeakerPeerId;
+          this.activeSpeakerCandidateSince = now;
+        }
+        this.activeSpeakerLastSeenAt = now;
+        this.activeSpeakerPeerId = nextSpeakerPeerId;
         if (this.activeSpeakerTimer) clearTimeout(this.activeSpeakerTimer);
         this.activeSpeakerTimer = window.setTimeout(() => {
           this.activeSpeakerPeerId = '';
@@ -559,6 +576,7 @@ class LiveRoomClient {
       audio.muted = this.speakerMuted;
       audio.dataset.producerId = producerId;
       audio.dataset.ownerUserId = ownerKey;
+      audio.dataset.ownerRole = data.ownerIsHost ? 'host' : 'student';
       audio.srcObject = stream;
       stage.appendChild(audio);
       this.attachRemoteAudioMonitor(producerId, stream);
@@ -579,6 +597,7 @@ class LiveRoomClient {
       video.dataset.producerId = producerId;
       video.dataset.mediaTag = mediaTag;
       video.dataset.ownerUserId = ownerKey;
+      video.dataset.ownerPeerId = String(data.peerId || '');
       video.dataset.ownerRole = data.ownerIsHost ? 'host' : 'student';
       video.srcObject = stream;
       stage.appendChild(video);
@@ -691,6 +710,7 @@ class LiveRoomClient {
       v.dataset.producerId = 'local-cam';
       v.dataset.mediaTag = 'camera';
       v.dataset.ownerUserId = ownerKey;
+      v.dataset.ownerPeerId = this.peerId;
       v.dataset.ownerRole = this.cfg.isHost ? 'host' : 'student';
       v.srcObject = stream;
       stage.appendChild(v);
@@ -842,6 +862,45 @@ class LiveRoomClient {
     });
   }
 
+  private togglePin(peerId: string) {
+    this.pinnedPeerId = this.pinnedPeerId === peerId ? '' : peerId;
+    try {
+      if (this.pinnedPeerId) window.localStorage.setItem('hallaym:room-pin:' + this.cfg.roomId, this.pinnedPeerId);
+      else window.localStorage.removeItem('hallaym:room-pin:' + this.cfg.roomId);
+    } catch {}
+    this.updateStageFocus();
+    this.renderParticipants(this.lastParticipants);
+  }
+
+  private updateStageFocus() {
+    const stage = document.getElementById('stageVideos');
+    if (!stage) return;
+    const videos = Array.from(stage.querySelectorAll<HTMLVideoElement>('video[data-media-tag="camera"]'));
+    if (!videos.length) return;
+    const findPeerVideo = (peerId: string) => videos.find((v) => v.dataset.ownerPeerId === peerId);
+    const hostVideo = videos.find((v) => v.dataset.ownerRole === 'host');
+    const hasScreen = Boolean(stage.querySelector('video[data-media-tag="screen"]'));
+    const slideBox = document.getElementById('stageSlideBox');
+    const hasBoard = Boolean(slideBox && !slideBox.classList.contains('hidden'));
+    let mainVideo = this.pinnedPeerId ? findPeerVideo(this.pinnedPeerId) : undefined;
+    if (!mainVideo && !this.pinnedPeerId &&
+        this.activeSpeakerCandidatePeerId &&
+        Date.now() - this.activeSpeakerLastSeenAt < 1500 &&
+        Date.now() - this.activeSpeakerCandidateSince >= 3500) {
+      mainVideo = findPeerVideo(this.activeSpeakerCandidatePeerId);
+    }
+    if (!mainVideo) mainVideo = hostVideo || videos[0];
+    if (hasScreen || hasBoard) mainVideo = hostVideo || videos[0];
+    stage.classList.toggle('has-stage-focus', videos.length > 1 && !hasScreen && !hasBoard);
+    for (let i = 0; i < videos.length; i++) {
+      const video = videos[i];
+      const isMain = video === mainVideo;
+      video.classList.toggle('is-stage-main', isMain);
+      video.classList.toggle('is-stage-thumb', !isMain);
+      video.style.setProperty('--stage-thumb-index', String(i));
+    }
+  }
+
   private makeIndPill(kind: 'mic' | 'cam', on: boolean): HTMLElement {
     const pill = document.createElement('span');
     pill.className = `ind-pill ${on ? 'is-on' : 'is-off'}`;
@@ -980,6 +1039,19 @@ class LiveRoomClient {
 
         tile.appendChild(info);
 
+        if (p.online && p.camOn && p.peerId) {
+          const pin = document.createElement('button');
+          pin.type = 'button';
+          pin.className = 'roster-pin-btn';
+          pin.textContent = this.pinnedPeerId === p.peerId ? '📌 Qadab qo‘yilgan' : '📌 Pin';
+          pin.setAttribute('aria-pressed', this.pinnedPeerId === p.peerId ? 'true' : 'false');
+          pin.addEventListener('click', (event) => {
+            event.stopPropagation();
+            this.togglePin(String(p.peerId));
+          });
+          tile.appendChild(pin);
+        }
+
         grid.appendChild(tile);
       }
     }
@@ -1040,6 +1112,7 @@ class LiveRoomClient {
       box.appendChild(row);
     }
     void this.refreshLiveAttendance();
+    this.updateStageFocus();
   }
 
   private syncMediaButtons() {
@@ -1066,6 +1139,8 @@ class LiveRoomClient {
   private cleanup() {
     if (this.hbTimer) clearInterval(this.hbTimer);
     if (this.acousticTimer) clearInterval(this.acousticTimer);
+    if (this.stageFocusTimer) clearInterval(this.stageFocusTimer);
+    this.stageFocusTimer = null;
     for (const entry of this.producers.values()) {
       try { entry.cleanup(); entry.prod.close(); } catch {}
     }
