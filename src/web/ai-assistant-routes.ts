@@ -40,6 +40,20 @@ const scheduleImportSchema = z.object({
   rows: z.array(scheduleProposalRowSchema).min(1).max(500)
 });
 
+const reminderRoleOptions = ['talaba', 'oqituvchi', 'tyutor', 'dekan', 'dekan_orinbosari', 'kafedra_mudiri', 'rektor', 'prorektor'] as const;
+const reminderProposalSchema = z.object({
+  title: z.string().min(2).max(180),
+  body: z.string().min(2).max(3000),
+  dueAt: z.string().datetime({ offset: true }).nullable(),
+  priority: z.enum(['normal', 'important', 'urgent']),
+  groupIds: z.array(z.number().int().positive()).max(500),
+  groupNames: z.array(z.string().min(1).max(180)).max(500),
+  roles: z.array(z.enum(reminderRoleOptions)).max(20),
+  issues: z.array(z.string().max(500)).max(50).default([])
+}).refine((item) => item.groupIds.length > 0 || item.roles.length > 0, {
+  message: 'Kamida bitta guruh yoki rol tanlanishi kerak.'
+});
+
 
 function safeFileName(raw: string): string {
   return String(raw || 'upload').replace(/[^\w.\- ]/g, '_').slice(0, 100);
