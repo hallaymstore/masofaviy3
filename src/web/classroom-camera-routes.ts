@@ -100,6 +100,18 @@ export async function registerClassroomCameraRoutes(app: FastifyInstance): Promi
       });
     }
 
+    const cameraOrigins = Array.from(new Set(Array.from(grouped.values())
+      .map((camera) => camera.streamUrl ? new URL(camera.streamUrl).origin : '')
+      .filter(Boolean)));
+    const sourceOrigins = cameraOrigins.join(' ');
+    reply.header(
+      'Content-Security-Policy',
+      "default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; frame-ancestors 'self'; " +
+      "script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://hemis.kstu.uz https://student.kstu.uz; " +
+      "media-src 'self' blob: " + sourceOrigins + "; frame-src 'self' " + sourceOrigins + "; " +
+      "connect-src 'self' ws: wss: " + sourceOrigins + "; font-src 'self' data:"
+    );
+
     const cards = Array.from(grouped.values()).map((camera) => {
       const schedules = camera.schedules.map((s) =>
         '<li>' + esc(WEEKDAYS[s.weekday]) + ' · ' + esc(s.start) + '–' + esc(s.end) +
