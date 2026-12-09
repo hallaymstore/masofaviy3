@@ -274,6 +274,9 @@ export function buildNavGroups(user: AuthUser): NavGroup[] {
   if (user.permissions.has('schedule.manage')) {
     learningItems.push({ href: '/manage-classroom-cameras', label: 'Kamera sozlamalari', ico: '⚙', key: 'manage-classroom-cameras' });
   }
+  if (isStudent || isTeacher || user.permissions.has('schedule.manage') || user.permissions.has('users.manage') || user.permissions.has('grades.manage')) {
+    learningItems.push({ href: '/reminders', label: 'Vazifalar va eslatmalar', ico: '◷', key: 'reminders' });
+  }
   if (user.permissions.has('live.join') || user.permissions.has('live.host')) {
     learningItems.unshift({ href: '/live', label: 'Jonli darslar', ico: '◉', key: 'live' });
   }
