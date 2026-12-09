@@ -878,12 +878,13 @@ class LiveRoomClient {
     if (!stage) return;
     const videos = Array.from(stage.querySelectorAll<HTMLVideoElement>('video[data-media-tag="camera"]'));
     if (!videos.length) return;
-    const findPeerVideo = (userId: string) => videos.find((v) => v.dataset.ownerUserId === userId);
+    const findUserVideo = (userId: string) => videos.find((v) => v.dataset.ownerUserId === userId);
+    const findPeerVideo = (peerId: string) => videos.find((v) => v.dataset.ownerPeerId === peerId);
     const hostVideo = videos.find((v) => v.dataset.ownerRole === 'host');
     const hasScreen = Boolean(stage.querySelector('video[data-media-tag="screen"]'));
     const slideBox = document.getElementById('stageSlideBox');
     const hasBoard = Boolean(slideBox && !slideBox.classList.contains('hidden'));
-    let mainVideo = this.pinnedPeerId ? findPeerVideo(this.pinnedPeerId) : undefined;
+    let mainVideo = this.pinnedPeerId ? findUserVideo(this.pinnedPeerId) : undefined;
     if (!mainVideo && !this.pinnedPeerId &&
         this.activeSpeakerCandidatePeerId &&
         Date.now() - this.activeSpeakerLastSeenAt < 1500 &&
