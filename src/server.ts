@@ -26,6 +26,7 @@ import { registerDocPreviewRoutes } from './storage/doc-preview.js';
 import { registerFileRoutes } from './storage/file-store.js';
 import { registerClassroomRoutes } from './web/classroom-routes.js';
 import { registerAiAssistantRoutes } from './web/ai-assistant-routes.js';
+import { registerClassroomCameraRoutes } from './web/classroom-camera-routes.js';
 import { registerInteractiveLessonRoutes } from './web/interactive-lesson-routes.js';
 import { registerPortalExtraRoutes } from './web/portal-extras.js';
 import { registerWebRoutes } from './web/routes.js';
@@ -122,6 +123,7 @@ export async function buildApp() {
   await registerClassroomRoutes(app);
   await registerInteractiveLessonRoutes(app);
   await registerAiAssistantRoutes(app);
+  await registerClassroomCameraRoutes(app);
 
   return app;
 }
