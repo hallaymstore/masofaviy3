@@ -351,4 +351,88 @@ export async function registerAiAssistantRoutes(app: FastifyInstance): Promise<v
       }
     }
   });
+
+  app.post('/api/ai/assistant/apply-schedule', async (req, reply) => {
+    const user = await requireAuth(req, reply);
+    if (!user) return;
+    if (!verifyCsrf(req, user)) return reply.code(403).send({ ok: false, message: 'CSRF tekshiruvi muvaffaqiyatsiz' });
+    if (!user.permissions.has('schedule.manage')) {
+      return reply.code(403).send({ ok: false, message: 'Dars jadvalini joylashtirish uchun schedule.manage ruxsati kerak.' });
+    }
+    const parsed = scheduleImportSchema.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ ok: false, message: 'Tasdiqlangan jadval qatorlari formati noto‘g‘ri.' });
+
+    try {
+      const insertedIds = await withTransaction(async (client) => {
+        const ids: number[] = [];
+        for (const row of parsed.data.rows) {
+          const catalog = await client.query<{
+            subject_ok: boolean; group_ok: boolean; teacher_ok: boolean;
+            subject_name: string | null; group_name: string | null; teacher_name: string | null;
+          }>(
+            `SELECT
+               EXISTS(SELECT 1 FROM subjects WHERE id = $1) AS subject_ok,
+               EXISTS(SELECT 1 FROM groups WHERE id = $2 AND is_active = TRUE) AS group_ok,
+               EXISTS(SELECT 1 FROM teachers t JOIN users u ON u.id = t.user_id WHERE t.id = $3 AND u.is_active = TRUE) AS teacher_ok,
+               (SELECT name FROM subjects WHERE id = $1) AS subject_name,
+               (SELECT name FROM groups WHERE id = $2) AS group_name,
+               (SELECT u.full_name FROM teachers t JOIN users u ON u.id = t.user_id WHERE t.id = $3) AS teacher_name`,
+            [row.subjectId, row.groupId, row.teacherId]
+          );
+          const c = catalog.rows[0];
+          if (!c || !c.subject_ok || !c.group_ok || !c.teacher_ok) {
+            throw Object.assign(new Error('Jadvaldagi fan, guruh yoki o‘qituvchi IDsi amaldagi katalogda topilmadi.'), { statusCode: 400 });
+          }
+
+          const conflict = await client.query<{ id: number; group_name: string; teacher_name: string; room: string; start_time: string; end_time: string }>(
+            `SELECT s.id, g.name AS group_name, u.full_name AS teacher_name, s.room,
+                    to_char(s.start_time, 'HH24:MI') AS start_time,
+                    to_char(s.end_time, 'HH24:MI') AS end_time
+             FROM schedules s
+             JOIN groups g ON g.id = s.group_id
+             JOIN teachers t ON t.id = s.teacher_id
+             JOIN users u ON u.id = t.user_id
+             WHERE s.is_active = TRUE
+               AND s.weekday = $1
+               AND (s.group_id = $2 OR s.teacher_id = $3 OR ($4 <> '' AND s.room = $4))
+               AND s.start_time < $6::time
+               AND s.end_time > $5::time
+             LIMIT 1`,
+            [row.weekday, row.groupId, row.teacherId, row.room, row.startTime, row.endTime]
+          );
+          if (conflict.rows[0]) {
+            const x = conflict.rows[0];
+            throw Object.assign(
+              new Error('Jadval to‘qnashuvi: ' + x.group_name + ' / ' + x.teacher_name + ' / ' + (x.room || 'xona belgilanmagan') + ' (' + x.start_time + '–' + x.end_time + '). Hech bir qator saqlanmadi.'),
+              { statusCode: 409 }
+            );
+          }
+
+          const inserted = await client.query<{ id: number }>(
+            `INSERT INTO schedules
+               (subject_id, group_id, teacher_id, weekday, start_time, end_time, room, lesson_type, delivery_mode, source)
+             VALUES ($1, $2, $3, $4, $5::time, $6::time, $7, $8, $9, 'ai_approved')
+             RETURNING id`,
+            [row.subjectId, row.groupId, row.teacherId, row.weekday, row.startTime, row.endTime, row.room, row.lessonType, row.deliveryMode]
+          );
+          ids.push(inserted.rows[0].id);
+        }
+        return ids;
+      });
+
+      await writeAuditLog({
+        actorUserId: user.id,
+        action: 'AI_SCHEDULE_IMPORT_APPROVED',
+        entityType: 'schedules',
+        details: { imported: insertedIds.length, scheduleIds: insertedIds.slice(0, 100) }
+      });
+      return { ok: true, imported: insertedIds.length, message: insertedIds.length + ' ta dars jadvali qatori tasdiqlanib joylashtirildi.' };
+    } catch (error) {
+      const statusCode = Number((error as { statusCode?: number })?.statusCode || 500);
+      if (statusCode < 500) return reply.code(statusCode).send({ ok: false, message: error instanceof Error ? error.message : 'Jadvalni joylashtirish rad etildi.' });
+      req.log.error({ error }, 'AI timetable approval failed');
+      return reply.code(500).send({ ok: false, message: 'Jadval joylashtirilmadi. Ma’lumotlar bazasi xatosi.' });
+    }
+  });
+
 }
