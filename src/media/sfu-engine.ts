@@ -82,6 +82,7 @@ export interface RoomState {
   activeAudioProducers: Map<string, number>;
   activeAudioVolumes: Map<string, number>;
   lastSpeakerActivityAt: Map<string, number>;
+  dominantSpeakerPeerId: string;
   hostSpeakingUntil?: number;
   peers: Map<string, PeerState>;
   latestSnapshot?: { data: Buffer; mime: string; updatedAt: string; isFallback?: boolean };
@@ -264,6 +265,7 @@ class SfuEngine {
       activeAudioProducers: new Map(),
       activeAudioVolumes: new Map(),
       lastSpeakerActivityAt: new Map(),
+      dominantSpeakerPeerId: '',
       peers: new Map(),
       createdAt: Date.now()
     };
@@ -281,7 +283,7 @@ class SfuEngine {
             break;
           }
         }
-        if (speakerPeerId) {
+        if (speakerPeerId && speakerPeerId === room.dominantSpeakerPeerId) {
           const lastBroadcast = room.lastSpeakerActivityAt.get(speakerPeerId) || 0;
           if (now - lastBroadcast >= 700) {
             room.lastSpeakerActivityAt.set(speakerPeerId, now);
@@ -313,6 +315,8 @@ class SfuEngine {
         }
       }
       if (speakerPeerId) {
+        room.dominantSpeakerPeerId = speakerPeerId;
+        room.lastSpeakerActivityAt.set(speakerPeerId, Date.now());
         this.broadcastRoom(room, { type: 'activeSpeaker', peerId: speakerPeerId, producerId });
       }
     });
