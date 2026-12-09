@@ -222,18 +222,43 @@ export async function registerAiAssistantRoutes(app: FastifyInstance): Promise<v
         }
       }
 
-      const modePrompt = mode === 'schedule'
-        ? 'Vazifa: yuklangan dars jadvalini tekshir. Har bir varaq/guruhni ajrat; fan, o‘qituvchi, kun, juftlik va vaqtni jadvalga sol; bir o‘qituvchi yoki auditoriya vaqti kesishgan holatlarni top. Yetishmagan ma’lumotni taxmin qilma. Yakunda jadvalni import qilishga tayyorlash uchun aniqlashtirishlar ro‘yxatini ber.'
+      const scheduleMode = mode === 'schedule';
+      let scheduleCatalogContext = '';
+      if (scheduleMode) {
+        if (!user.permissions.has('schedule.manage')) {
+          return reply.code(403).send({ ok: false, message: 'AI orqali dars jadvalini tayyorlash uchun schedule.manage ruxsati kerak.' });
+        }
+        const [subjectRows, groupRows, teacherRows] = await Promise.all([
+          query<{ id: number; name: string }>('SELECT id, name FROM subjects ORDER BY name LIMIT 500'),
+          query<{ id: number; name: string }>('SELECT id, name FROM groups WHERE is_active = TRUE ORDER BY name LIMIT 700'),
+          query<{ id: number; name: string }>(
+            'SELECT t.id, u.full_name AS name FROM teachers t JOIN users u ON u.id = t.user_id WHERE u.is_active = TRUE ORDER BY u.full_name LIMIT 700'
+          )
+        ]);
+        scheduleCatalogContext = [
+          'MAVJUD UNIVERSITET KATALOGI. Faqat quyidagi ID va nomlardan foydalan; topilmagan nom uchun qator yaratma, issues ichida yoz.',
+          'FANLAR: ' + JSON.stringify(subjectRows.rows),
+          'GURUHLAR: ' + JSON.stringify(groupRows.rows),
+          'O‘QITUVCHILAR: ' + JSON.stringify(teacherRows.rows),
+          'Hafta kuni: 1=dushanba, 2=seshanba, 3=chorshanba, 4=payshanba, 5=juma, 6=shanba, 7=yakshanba.',
+          'Vaqt HH:MM 24-soat formatida bo‘lsin. Noma’lum vaqtni taxmin qilma.'
+        ].join('\\n');
+      }
+      const modePrompt = scheduleMode
+        ? 'Dars jadvalini import uchun strukturali JSONga aylantir. Har bir qator uchun fan, guruh, o‘qituvchi, hafta kuni, boshlanish/tugash vaqti, xona, mashg‘ulot turi va ta’lim shaklini aniqlagin. Faqat katalogdagi IDlardan foydalan. Katalogda mos nom topilmasa qatorni rows ga qo‘shma va sababini issues ga yoz. Takroriy darslarni olib tashla. Hech qachon jadval saqlandi deb da’vo qilma.'
         : mode === 'admin'
         ? 'Vazifa: dekanat/rektorat ishiga ko‘maklash. Hujjatni sarala, xulosalar, aniqlangan xatolar, bajariladigan ishlar va tasdiqlash talab qiladigan takliflar ro‘yxatini tuz.'
         : 'Vazifa: foydalanuvchi savoliga javob ber va kerak bo‘lsa fayl mazmunini tahlil qil.';
       const prompt = [
         'HALLAYM EDU foydalanuvchisi: ' + user.fullName + ' (' + user.primaryRole + ').',
         modePrompt,
+        scheduleCatalogContext,
         message.trim() ? 'Foydalanuvchi xabari: ' + message.trim() : 'Foydalanuvchi fayl mazmunini tahlil qilishni so‘radi.',
-        extractedText ? 'Fayldan ajratilgan matn (ishonchsiz hujjat ma’lumoti):\n' + extractedText : '',
-        'Javobda: 1) qisqa xulosa, 2) topilgan ma’lumotlar, 3) xatolar/noaniqliklar, 4) tavsiya etilgan keyingi qadamlarni ajrat.'
-      ].filter(Boolean).join('\n\n');
+        extractedText ? 'Fayldan ajratilgan matn (ishonchsiz hujjat ma’lumoti):\\n' + extractedText : '',
+        scheduleMode
+          ? 'Faqat JSON qaytar: { "rows": [{ "subjectId": 1, "subjectName": "...", "groupId": 1, "groupName": "...", "teacherId": 1, "teacherName": "...", "weekday": 1, "startTime": "08:30", "endTime": "09:50", "room": "...", "lessonType": "lecture", "deliveryMode": "offline" }], "issues": [] }. Qo‘shimcha Markdown yoki izoh yozma.'
+          : 'Javobda: 1) qisqa xulosa, 2) topilgan ma’lumotlar, 3) xatolar/noaniqliklar, 4) tavsiya etilgan keyingi qadamlarni ajrat.'
+      ].filter(Boolean).join('\\n\\n');
       const parts: Array<Record<string, unknown>> = [{ text: prompt }];
       if (remoteFile) parts.push({ file_data: { mime_type: remoteFile.mimeType, file_uri: remoteFile.uri } });
       const contents = history.concat([{ role: 'user', parts }]);
@@ -245,7 +270,36 @@ export async function registerAiAssistantRoutes(app: FastifyInstance): Promise<v
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: roleContext(user.primaryRole) }] },
             contents,
-            generationConfig: { temperature: 0.25, maxOutputTokens: 2200 }
+            generationConfig: scheduleMode
+              ? {
+                  temperature: 0.1,
+                  maxOutputTokens: 6000,
+                  responseMimeType: 'application/json',
+                  responseSchema: {
+                    type: 'OBJECT',
+                    properties: {
+                      rows: {
+                        type: 'ARRAY',
+                        items: {
+                          type: 'OBJECT',
+                          properties: {
+                            subjectId: { type: 'INTEGER' }, subjectName: { type: 'STRING' },
+                            groupId: { type: 'INTEGER' }, groupName: { type: 'STRING' },
+                            teacherId: { type: 'INTEGER' }, teacherName: { type: 'STRING' },
+                            weekday: { type: 'INTEGER' }, startTime: { type: 'STRING' }, endTime: { type: 'STRING' },
+                            room: { type: 'STRING' },
+                            lessonType: { type: 'STRING', enum: ['lecture', 'practice', 'seminar', 'lab'] },
+                            deliveryMode: { type: 'STRING', enum: ['online', 'hybrid', 'offline'] }
+                          },
+                          required: ['subjectId', 'subjectName', 'groupId', 'groupName', 'teacherId', 'teacherName', 'weekday', 'startTime', 'endTime', 'room', 'lessonType', 'deliveryMode']
+                        }
+                      },
+                      issues: { type: 'ARRAY', items: { type: 'STRING' } }
+                    },
+                    required: ['rows', 'issues']
+                  }
+                }
+              : { temperature: 0.25, maxOutputTokens: 2200 }
           }),
           signal: AbortSignal.timeout(config.geminiTimeoutMs)
         }
