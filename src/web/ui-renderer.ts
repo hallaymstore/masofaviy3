@@ -265,6 +265,9 @@ export function buildNavGroups(user: AuthUser): NavGroup[] {
     { href: '/subjects', label: 'Mening fanlarim', ico: '▤', key: 'subjects' },
     { href: '/schedule', label: 'Dars jadvali', ico: '▦', key: 'schedule' }
   ];
+  if (isStudent || isTeacher || user.permissions.has('library.view') || user.permissions.has('live.join') || user.permissions.has('live.host')) {
+    learningItems.push({ href: '/interactive-lessons', label: 'Interaktiv ma’ruzalar', ico: '✧', key: 'interactive-lessons' });
+  }
   if (user.permissions.has('live.join') || user.permissions.has('live.host')) {
     learningItems.unshift({ href: '/live', label: 'Jonli darslar', ico: '◉', key: 'live' });
   }
