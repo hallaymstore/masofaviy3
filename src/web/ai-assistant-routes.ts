@@ -541,4 +541,178 @@ export async function registerAiAssistantRoutes(app: FastifyInstance): Promise<v
     }
   });
 
+
+  app.post('/api/ai/assistant/apply-reminder', async (req, reply) => {
+    const user = await requireAuth(req, reply);
+    if (!user) return;
+    if (!verifyCsrf(req, user)) return reply.code(403).send({ ok: false, message: 'CSRF tekshiruvi muvaffaqiyatsiz' });
+    if (!user.permissions.has('schedule.manage') && !user.permissions.has('users.manage') && !user.permissions.has('grades.manage')) {
+      return reply.code(403).send({ ok: false, message: 'Vazifa/eslatmani tarqatish uchun boshqaruv ruxsati kerak.' });
+    }
+    const parsed = reminderProposalSchema.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ ok: false, message: 'Vazifa/eslatma ma’lumotlari noto‘g‘ri.' });
+    const proposal = parsed.data;
+    if (proposal.groupIds.length === 0 && proposal.roles.length === 0) {
+      return reply.code(400).send({ ok: false, message: 'Qabul qiluvchi guruh yoki rolni aniq tanlang.' });
+    }
+    const dueAt = proposal.dueAt.trim() ? new Date(proposal.dueAt) : null;
+    if (proposal.dueAt.trim() && (!dueAt || !Number.isFinite(dueAt.getTime()))) {
+      return reply.code(400).send({ ok: false, message: 'Vazifa muddati noto‘g‘ri sana/vaqt formatida.' });
+    }
+    try {
+      const result = await withTransaction(async (client) => {
+        const groups = await client.query<{ id: number; name: string }>(
+          'SELECT id, name FROM groups WHERE is_active = TRUE AND id = ANY($1::bigint[])',
+          [proposal.groupIds]
+        );
+        if (groups.rows.length !== new Set(proposal.groupIds).size) {
+          throw Object.assign(new Error('Tanlangan guruhlardan ayrimlari faol katalogda topilmadi.'), { statusCode: 400 });
+        }
+        const actualGroupMap = new Map(groups.rows.map((g) => [Number(g.id), g.name.trim().toLocaleLowerCase('uz-UZ')]));
+        for (let i = 0; i < proposal.groupIds.length; i++) {
+          if (actualGroupMap.get(proposal.groupIds[i]) !== proposal.groupNames[i].trim().toLocaleLowerCase('uz-UZ')) {
+            throw Object.assign(new Error('Guruh nomi va IDsi mos kelmadi. AI taklifini qayta tekshiring.'), { statusCode: 400 });
+          }
+        }
+
+        const recipients = await client.query<{ id: number }>(
+          `SELECT DISTINCT u.id
+           FROM users u
+           WHERE u.is_active = TRUE
+             AND (
+               (cardinality($1::bigint[]) > 0 AND EXISTS (
+                 SELECT 1 FROM students st
+                 WHERE st.user_id = u.id AND st.group_id = ANY($1::bigint[])
+               ))
+               OR (
+                 cardinality($2::text[]) > 0
+                 AND u.primary_role = ANY($2::text[])
+                 AND (
+                   u.primary_role <> 'talaba'
+                   OR cardinality($1::bigint[]) = 0
+                   OR EXISTS (
+                     SELECT 1 FROM students st
+                     WHERE st.user_id = u.id AND st.group_id = ANY($1::bigint[])
+                   )
+                 )
+               )
+             )
+           ORDER BY u.id
+           LIMIT 5001`,
+          [proposal.groupIds, proposal.roles]
+        );
+        if (recipients.rows.length === 0) {
+          throw Object.assign(new Error('Tanlangan guruh yoki rollar bo‘yicha faol qabul qiluvchilar topilmadi.'), { statusCode: 400 });
+        }
+        if (recipients.rows.length > 5000) {
+          throw Object.assign(new Error('Qabul qiluvchilar soni 5000 dan oshdi. Tarqatish auditoriyasini kichraytiring.'), { statusCode: 413 });
+        }
+
+        const inserted = await client.query<{ id: number }>(
+          `INSERT INTO announcements
+             (author_user_id, title, body, priority, is_task, due_at, target_group_ids, target_roles)
+           VALUES ($1, $2, $3, $4, TRUE, $5::timestamptz, $6::bigint[], $7::text[])
+           RETURNING id`,
+          [user.id, proposal.title, proposal.body, proposal.priority, dueAt, proposal.groupIds, proposal.roles]
+        );
+        const announcementId = inserted.rows[0].id;
+        const recipientIds = recipients.rows.map((r) => Number(r.id));
+        await client.query(
+          `INSERT INTO announcement_reminder_recipients (announcement_id, user_id)
+           SELECT $1, unnest($2::bigint[])
+           ON CONFLICT (announcement_id, user_id) DO NOTHING`,
+          [announcementId, recipientIds]
+        );
+        await client.query(
+          `INSERT INTO notifications (user_id, kind, title, body, link_url)
+           SELECT rr.user_id, 'task', $1, $2, $3
+           FROM announcement_reminder_recipients rr
+           WHERE rr.announcement_id = $4`,
+          [proposal.title, proposal.body.slice(0, 1000), config.basePath + '/reminders', announcementId]
+        );
+        return { announcementId, recipients: recipientIds.length };
+      });
+
+      await writeAuditLog({
+        actorUserId: user.id,
+        action: 'AI_REMINDER_APPROVED',
+        entityType: 'announcements',
+        entityId: result.announcementId,
+        details: { recipients: result.recipients, groups: proposal.groupIds, roles: proposal.roles, dueAt: dueAt?.toISOString() || null }
+      });
+      return {
+        ok: true,
+        announcementId: result.announcementId,
+        recipients: result.recipients,
+        message: 'Vazifa/eslatma ' + result.recipients + ' nafar foydalanuvchining kabinetiga yuborildi.'
+      };
+    } catch (error) {
+      const statusCode = Number((error as { statusCode?: number })?.statusCode || 500);
+      if (statusCode < 500) return reply.code(statusCode).send({ ok: false, message: error instanceof Error ? error.message : 'Vazifa tarqatilmadi.' });
+      req.log.error({ error }, 'AI reminder approval failed');
+      return reply.code(500).send({ ok: false, message: 'Vazifa tarqatilmadi. Ma’lumotlar bazasi xatosi.' });
+    }
+  });
+
+  app.get('/reminders', async (req, reply) => {
+    const user = await requireAuth(req, reply);
+    if (!user) return;
+    const rows = await query<{
+      id: number; title: string; body: string; priority: string; due_at: Date | null;
+      created_at: Date; author_name: string; is_completed: boolean;
+      group_names: string[]; target_roles: string[];
+    }>(
+      `SELECT a.id, a.title, a.body, a.priority, a.due_at, a.created_at,
+              u.full_name AS author_name,
+              COALESCE(rr.is_completed, FALSE) AS is_completed,
+              ARRAY(SELECT g.name FROM groups g WHERE g.id = ANY(a.target_group_ids) ORDER BY g.name) AS group_names,
+              a.target_roles
+       FROM announcements a
+       JOIN users u ON u.id = a.author_user_id
+       LEFT JOIN announcement_reminder_recipients rr
+         ON rr.announcement_id = a.id AND rr.user_id = $1
+       WHERE a.is_task = TRUE
+         AND (rr.user_id IS NOT NULL OR a.author_user_id = $1)
+       ORDER BY rr.is_completed ASC, a.due_at ASC NULLS LAST, a.created_at DESC
+       LIMIT 100`,
+      [user.id]
+    );
+    const cards = rows.rows.map((item) => {
+      const due = item.due_at ? new Date(item.due_at).toLocaleString('uz-UZ', { timeZone: 'Asia/Tashkent' }) : 'Muddat belgilanmagan';
+      const audience = [...(item.group_names || []), ...(item.target_roles || [])].join(', ');
+      return '<article class="card reminder-card' + (item.is_completed ? ' is-complete' : '') + '">' +
+        '<div class="reminder-card-top"><b>' + esc(item.title) + '</b><span class="badge ' +
+        (item.priority === 'urgent' ? 'badge-danger' : item.priority === 'important' ? 'badge-warn' : 'badge-blue') +
+        '">' + esc(item.priority) + '</span></div><p>' + esc(item.body) + '</p>' +
+        '<small class="section-sub">Muddat: ' + esc(due) + ' · Muallif: ' + esc(item.author_name) + '</small>' +
+        (audience ? '<small class="section-sub">Auditoriya: ' + esc(audience) + '</small>' : '') +
+        (item.is_completed
+          ? '<span class="badge badge-ok">Bajarilgan</span>'
+          : '<button type="button" class="btn btn-sm btn-teal" data-reminder-complete="' + item.id + '">✓ Bajarildi</button>') +
+        '</article>';
+    }).join('');
+    const bodyHtml = '<div class="hero-banner"><div><h2>Vazifalar va eslatmalar</h2><p class="section-sub">Sizga biriktirilgan yoki siz yaratgan vazifalar.</p></div></div>' +
+      '<div class="reminder-list">' + (cards || '<div class="card">Hozircha vazifalar yo‘q.</div>') + '</div>' +
+      '<script src="' + config.basePath + '/public/js/reminders.js?v=20261209a" defer></script>';
+    reply.type('text/html; charset=utf-8');
+    return renderAppShell({ user, activeKey: 'reminders', title: 'Vazifalar va eslatmalar', bodyHtml });
+  });
+
+  app.post<{ Params: { id: string } }>('/api/reminders/:id/complete', async (req, reply) => {
+    const user = await requireAuth(req, reply);
+    if (!user) return;
+    if (!verifyCsrf(req, user)) return reply.code(403).send({ ok: false, message: 'CSRF tekshiruvi muvaffaqiyatsiz' });
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id <= 0) return reply.code(400).send({ ok: false, message: 'Vazifa IDsi noto‘g‘ri' });
+    const updated = await query(
+      `UPDATE announcement_reminder_recipients
+       SET is_completed = TRUE, completed_at = NOW()
+       WHERE announcement_id = $1 AND user_id = $2 AND is_completed = FALSE
+       RETURNING announcement_id`,
+      [id, user.id]
+    );
+    if (!updated.rowCount) return reply.code(404).send({ ok: false, message: 'Sizga biriktirilgan bajarilmagan vazifa topilmadi.' });
+    return { ok: true };
+  });
+
 }
