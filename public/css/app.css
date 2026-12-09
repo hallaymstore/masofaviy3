@@ -1417,3 +1417,30 @@ th { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.03em; color
 .ai-proposal-status.is-success { color:#059669; font-weight:800; }
 .ai-proposal-status.is-error { color:#dc2626; }
 
+/* Scheduled offline classroom camera module */
+.camera-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr)); gap:12px; }
+.camera-card { min-width:0; padding:12px; }
+.camera-card-head { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; }
+.camera-card-head h3 { margin:7px 0 3px; font-size:16px; }
+.camera-video, .camera-embed { display:block; width:100%; aspect-ratio:16/9; min-height:190px; max-height:68vh; border:1px solid var(--border); border-radius:7px; background:#020617; object-fit:contain; }
+.camera-embed { border:0; }
+.camera-card details { margin-top:8px; font-size:12px; }
+.camera-card details ul { padding-left:18px; margin:7px 0; }
+.camera-card details li { margin:4px 0; color:var(--muted); }
+.camera-unavailable { padding:12px; color:var(--muted); }
+.camera-form-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-bottom:12px; }
+.camera-form-grid label { display:flex; flex-direction:column; gap:5px; font-size:12px; font-weight:700; }
+.camera-form-grid input, .camera-form-grid select, .camera-form-grid textarea { width:100%; min-width:0; }
+.camera-schedule-field, .camera-url-field, .camera-notes-field { grid-column:1/-1; }
+.camera-schedule-field select { min-height:145px; }
+.camera-form-grid small { color:var(--muted); font-weight:400; }
+.camera-manage-list { display:flex; flex-direction:column; gap:6px; }
+.camera-manage-row { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 0; border-bottom:1px solid var(--border); }
+.camera-manage-row small { display:block; margin-top:3px; color:var(--muted); font-size:11px; }
+.camera-playback-note { padding:8px 10px; border-radius:6px; background:var(--surface-2); color:var(--muted); font-size:11px; }
+@media(max-width:560px) {
+  .camera-form-grid { grid-template-columns:1fr; }
+  .camera-schedule-field, .camera-url-field, .camera-notes-field { grid-column:auto; }
+  .camera-manage-row { align-items:flex-start; flex-wrap:wrap; }
+}
+
