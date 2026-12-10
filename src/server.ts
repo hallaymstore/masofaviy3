@@ -11,6 +11,7 @@ import fastifyStatic from '@fastify/static';
 import Fastify from 'fastify';
 import { registerAdminAnalyticsRoutes } from './academic/admin-analytics.js';
 import { registerLearningRoutes } from './academic/learning-routes.js';
+import { registerAcademicPeriodRoutes } from './academic/academic-period-routes.js';
 import { startLessonLifecycleScheduler, stopLessonLifecycleScheduler } from './academic/lesson-scheduler.js';
 import { registerStructureRoutes } from './academic/structure-routes.js';
 import { registerAuthRoutes } from './auth/routes.js';
@@ -116,6 +117,7 @@ export async function buildApp() {
   await registerDocPreviewRoutes(app);
   await registerStructureRoutes(app);
   await registerLearningRoutes(app);
+  await registerAcademicPeriodRoutes(app);
   await registerAdminAnalyticsRoutes(app);
   await registerMediaRoutes(app);
   await registerWebRoutes(app);

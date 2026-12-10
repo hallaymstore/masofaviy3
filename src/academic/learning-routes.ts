@@ -1,3 +1,4 @@
+import { isScopeLimitedLeadership } from '../web/leadership-policy.js';
 import ExcelJS from 'exceljs';
 import type { FastifyInstance } from 'fastify';
 import PDFDocument from 'pdfkit';
@@ -479,6 +480,7 @@ export async function registerLearningRoutes(app: FastifyInstance): Promise<void
   app.get('/api/reports/grades.xlsx', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
+    if (isScopeLimitedLeadership(user.primaryRole)) return reply.code(403).send({ ok: false, message: 'Faqat o‘z doirangizdagi hisobotni ko‘ring' });
     if (!user.permissions.has('reports.export')) return reply.code(403).send({ ok: false, message: 'Ruxsat yo‘q' });
 
     const res = await query<{ student_id_number: string; student_name: string; group_name: string | null; subject_name: string; control_type: string; score: string; max_score: string; created_at: Date }>(
@@ -507,6 +509,7 @@ export async function registerLearningRoutes(app: FastifyInstance): Promise<void
   app.get('/api/reports/summary.pdf', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
+    if (isScopeLimitedLeadership(user.primaryRole)) return reply.code(403).send({ ok: false, message: 'Faqat o‘z doirangizdagi hisobotni ko‘ring' });
     if (!user.permissions.has('reports.export')) return reply.code(403).send({ ok: false, message: 'Ruxsat yo‘q' });
 
     const stats = await query<{ students: string; att_total: string; att_present: string; grades_cnt: string }>(

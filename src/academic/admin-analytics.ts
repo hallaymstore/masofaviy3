@@ -1,3 +1,4 @@
+import { isScopeLimitedLeadership } from '../web/leadership-policy.js';
 import type { FastifyInstance } from 'fastify';
 import { requireAuth } from '../auth/session.js';
 import { query } from '../db/pool.js';
@@ -162,6 +163,7 @@ export async function registerAdminAnalyticsRoutes(app: FastifyInstance): Promis
   app.get('/api/admin/analytics', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
+    if (isScopeLimitedLeadership(user.primaryRole)) return reply.code(403).send({ ok: false, message: 'Faqat o‘z doirangizdagi hisobotni ko‘ring' });
     if (!user.permissions.has('admin.dashboard') && !user.permissions.has('monitoring.view')) {
       return reply.code(403).send({ ok: false, message: 'Admin statistikasiga ruxsat yo‘q' });
     }

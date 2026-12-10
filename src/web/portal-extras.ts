@@ -1,3 +1,4 @@
+import { isScopeLimitedLeadership } from './leadership-policy.js';
 import crypto from 'node:crypto';
 import ExcelJS from 'exceljs';
 import type { FastifyInstance } from 'fastify';
@@ -424,6 +425,7 @@ export async function registerPortalExtraRoutes(app: FastifyInstance): Promise<v
   app.get('/api/reports/rector-discipline.xlsx', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
+    if (isScopeLimitedLeadership(user.primaryRole)) return reply.code(403).send('Faqat o‘z doirangizdagi hisobotni ko‘ring');
     if (!user.permissions.has('rector.audit') && !user.permissions.has('reports.export')) {
       return reply.code(403).send('Ruxsat yo‘q');
     }
@@ -466,6 +468,7 @@ export async function registerPortalExtraRoutes(app: FastifyInstance): Promise<v
   app.get('/api/reports/rector-discipline.pdf', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
+    if (isScopeLimitedLeadership(user.primaryRole)) return reply.code(403).send('Faqat o‘z doirangizdagi hisobotni ko‘ring');
     if (!user.permissions.has('rector.audit') && !user.permissions.has('reports.export')) {
       return reply.code(403).send('Ruxsat yo‘q');
     }

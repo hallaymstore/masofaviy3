@@ -1,3 +1,5 @@
+import { academicScope } from '../academic/academic-periods.js';
+import { isScopeLimitedLeadership } from './leadership-policy.js';
 import { config } from '../config.js';
 import type { AuthUser } from '../auth/session.js';
 import { ALL_ROLES } from '../security/rbac.js';
@@ -265,6 +267,7 @@ export function buildNavGroups(user: AuthUser): NavGroup[] {
     { href: '/subjects', label: 'Mening fanlarim', ico: '▤', key: 'subjects' },
     { href: '/schedule', label: 'Dars jadvali', ico: '▦', key: 'schedule' }
   ];
+  if (academicScope(user)) learningItems.push({ href: '/academic-periods', label: 'Semestr va sessiyalar', ico: '◷', key: 'academic-periods' });
   if (isStudent || isTeacher || user.permissions.has('library.view') || user.permissions.has('live.join') || user.permissions.has('live.host')) {
     learningItems.push({ href: '/interactive-lessons', label: 'Interaktiv ma’ruzalar', ico: '✧', key: 'interactive-lessons' });
   }
@@ -304,8 +307,8 @@ export function buildNavGroups(user: AuthUser): NavGroup[] {
   }
 
   const mgmtItems: NavItem[] = [];
-  if (user.permissions.has('admin.dashboard')) mgmtItems.push({ href: '/admin', label: 'Admin statistika', ico: '◫', key: 'admin' });
-  if (user.permissions.has('rector.audit')) mgmtItems.push({ href: '/rector', label: 'Darslar va jadval nazorati', ico: '⚖', key: 'rector' });
+  if (!isScopeLimitedLeadership(user.primaryRole) && user.permissions.has('admin.dashboard')) mgmtItems.push({ href: '/admin', label: 'Admin statistika', ico: '◫', key: 'admin' });
+  if (user.permissions.has('rector.audit')) mgmtItems.push({ href: isScopeLimitedLeadership(user.primaryRole) ? '/academic-overview' : '/rector', label: 'Darslar va jadval nazorati', ico: '⚖', key: 'rector' });
   if (user.permissions.has('employees.view')) mgmtItems.push({ href: '/directory', label: 'Xodimlar va o‘qituvchilar', ico: '♙', key: 'directory' });
   if (user.permissions.has('structure.manage') || user.permissions.has('users.manage') || user.permissions.has('schedule.manage')) {
     mgmtItems.push({ href: '/manage', label: 'Tuzilma va import', ico: '⚙', key: 'manage' });
@@ -389,6 +392,10 @@ button,.btn{display:inline-block;font:inherit;font-weight:700;padding:7px 12px;b
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
       <span>${esc(opts.user.fullName)} (${esc(roleDisplay)})</span>
       <a href="${standardHref}">Standart ko‘rinish →</a>
+      <form method="post" action="${bp}/auth/logout-form" style="margin:0">
+        <input type="hidden" name="_csrf" value="${esc(opts.user.csrfToken)}">
+        <button type="submit" class="btn btn-sm">Chiqish</button>
+      </form>
     </div>
   </div>
 </header>
@@ -399,6 +406,7 @@ button,.btn{display:inline-block;font:inherit;font-weight:700;padding:7px 12px;b
   ${flashHtml}
   ${opts.bodyHtml}
 </main>
+<script src="${bp}/public/js/session-page.js?v=1"></script>
 <script src="${bp}/public/js/legacy-es5.js?v=${ASSET_VER}"></script>
 </body>
 </html>`;
@@ -486,6 +494,7 @@ button,.btn{display:inline-block;font:inherit;font-weight:700;padding:7px 12px;b
   </div>
 </div>
 <script src="${bp}/public/js/app.js?v=${ASSET_VER}" defer></script>
+<script src="${bp}/public/js/session-page.js?v=1" defer></script>
 <script src="${bp}/public/js/ai-assistant.js?v=20261210c" data-endpoint="${bp}/api/ai/assistant" data-csrf="${esc(opts.user.csrfToken)}" defer></script>
 </body>
 </html>`;
