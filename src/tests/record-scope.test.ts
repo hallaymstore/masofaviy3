@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { academicScope, maySearchAccounts, recordScopeSql, requestScopeSql, scopeId } from '../academic/record-scope.js';
+import { academicScope, assessmentStaff, assessmentStudent, studentAssessmentSql, maySearchAccounts, recordScopeSql, requestScopeSql, scopeId } from '../academic/record-scope.js';
 
 function actor(role: string, values: Record<string, unknown> = {}) {
   return { id: 42, actualRole: role, primaryRole: role, isPreviewRole: false,
@@ -45,4 +45,17 @@ test('private request listing and review plus global account search honor role a
   assert.equal(requestScopeSql(actor('admin', { isPreviewRole: true }), []), 'FALSE');
   assert.equal(maySearchAccounts(actor('oqituvchi')), false);
   assert.equal(maySearchAccounts(actor('admin')), true);
+});
+
+test('assessment recipient must be the authenticated learner and published group matches DB enrollment', () => {
+  const student = actor('talaba', { studentId: 9, permissions: new Set(['exams.take','grades.view']) });
+  assert.equal(assessmentStudent(student, 'exams.take'), 9);
+  assert.equal(assessmentStudent(actor('talaba', { permissions: student.permissions }), 'exams.take'), null);
+  assert.equal(assessmentStudent({ ...student, actualRole: 'admin', isPreviewRole: true }, 'exams.take'), null);
+  assert.equal(assessmentStudent({ ...student, permissions: new Set<string>() }, 'exams.take'), null);
+  assert.match(studentAssessmentSql('a'), /a\.is_published = TRUE/);
+  assert.match(studentAssessmentSql('e'), /eligible_student\.user_id = \$2 AND eligible_student\.id = \$3/);
+  assert.match(studentAssessmentSql('e'), /e\.group_id IS NULL OR eligible_student\.group_id = e\.group_id/);
+  assert.deepEqual(assessmentStaff(actor('oqituvchi'), 'grades.manage'), { all: false, owner: 42 });
+  assert.deepEqual(assessmentStaff(actor('admin'), 'grades.manage'), { all: true, owner: 42 });
 });
