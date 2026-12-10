@@ -28,7 +28,7 @@ const scheduleProposalRowSchema = z.object({
   weekday: z.number().int().min(1).max(7),
   startTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
   endTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
-  room: z.string().max(64).default(''),
+  room: z.string().trim().max(64).default(''),
   lessonType: z.enum(['lecture', 'practice', 'seminar', 'lab']).default('lecture'),
   deliveryMode: z.enum(['online', 'hybrid', 'offline']).default('offline')
 }).refine((row) => row.endTime > row.startTime, { message: 'Tugash vaqti boshlanish vaqtidan keyin bo‘lishi kerak' });
@@ -91,7 +91,7 @@ function extractDocxText(buffer: Buffer): string {
       const localExtraLength = buffer.readUInt16LE(localOffset + 28);
       const start = localOffset + 30 + localNameLength + localExtraLength;
       const packed = buffer.subarray(start, start + compressedSize);
-      const xml = method === 0 ? packed : method === 8 ? inflateRawSync(packed) : Buffer.alloc(0);
+      const xml = method === 0 ? packed : method === 8 ? inflateRawSync(packed, { maxOutputLength: 16 * 1024 * 1024 }) : Buffer.alloc(0);
       if (!xml.length) throw new Error('DOCX siqish formati qo‘llab-quvvatlanmaydi');
       const matches = xml.toString('utf8').match(/<w:t(?:\s[^>]*)?>[\s\S]*?<\/w:t>/g) || [];
       return matches.map((tag) => decodeXml(tag.replace(/^<w:t(?:\s[^>]*)?>/, '').replace(/<\/w:t>$/, ''))).join(' ').slice(0, 45000);
@@ -132,57 +132,6 @@ function roleContext(role: string): string {
   ].join('\n');
 }
 
-async function uploadGeminiFile(file: UploadFile): Promise<{ uri: string; name: string; mimeType: string }> {
-  const key = config.geminiApiKey;
-  const base = 'https://generativelanguage.googleapis.com';
-  const init = await fetch(base + '/upload/v1beta/files', {
-    method: 'POST',
-    headers: {
-      'x-goog-api-key': key,
-      'X-Goog-Upload-Protocol': 'resumable',
-      'X-Goog-Upload-Command': 'start',
-      'X-Goog-Upload-Header-Content-Length': String(file.buffer.length),
-      'X-Goog-Upload-Header-Content-Type': file.mimeType,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({ file: { displayName: file.name } })
-  });
-  if (!init.ok) throw new Error('Gemini fayl yuklash sessiyasini ochmadi (' + init.status + ')');
-  const uploadUrl = init.headers.get('x-goog-upload-url');
-  if (!uploadUrl) throw new Error('Gemini yuklash manzili qaytmadi');
-  const uploaded = await fetch(uploadUrl, {
-    method: 'POST',
-    headers: {
-      'x-goog-api-key': key,
-      'Content-Length': String(file.buffer.length),
-      'X-Goog-Upload-Offset': '0',
-      'X-Goog-Upload-Command': 'upload, finalize',
-      'Content-Type': file.mimeType
-    },
-    body: new Uint8Array(file.buffer)
-  });
-  const payload = await uploaded.json() as { file?: { name?: string; uri?: string; mimeType?: string; state?: string } };
-  if (!uploaded.ok || !payload.file?.name || !payload.file.uri) {
-    throw new Error('Gemini faylni qabul qilmadi (' + uploaded.status + ')');
-  }
-  const name = payload.file.name;
-  let state = payload.file.state || 'ACTIVE';
-  for (let i = 0; state === 'PROCESSING' && i < 12; i++) {
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    const check = await fetch(base + '/v1beta/' + name, { headers: { 'x-goog-api-key': key } });
-    if (!check.ok) break;
-    const info = await check.json() as { state?: string; uri?: string; mimeType?: string };
-    state = info.state || state;
-    if (info.uri) payload.file.uri = info.uri;
-    if (info.mimeType) payload.file.mimeType = info.mimeType;
-  }
-  if (state === 'FAILED' || state === 'PROCESSING') {
-    await fetch(base + '/v1beta/' + name, { method: 'DELETE', headers: { 'x-goog-api-key': key } }).catch(() => {});
-    throw new Error('Gemini faylni qayta ishlay olmadi yoki ishlov berish vaqti tugadi');
-  }
-  return { uri: payload.file.uri, name, mimeType: payload.file.mimeType || file.mimeType };
-}
-
 export async function registerAiAssistantRoutes(app: FastifyInstance): Promise<void> {
   app.post('/api/ai/assistant', {
     config: { rateLimit: { max: 16, timeWindow: '1 minute' } }
@@ -197,7 +146,7 @@ export async function registerAiAssistantRoutes(app: FastifyInstance): Promise<v
     let historyRaw = '[]';
     let file: UploadFile | null = null;
     if (!req.isMultipart()) return reply.code(400).send({ ok: false, message: 'So‘rov multipart/form-data bo‘lishi kerak' });
-    for await (const part of req.parts()) {
+    for await (const part of req.parts({ limits: { files: 1, fields: 5, fileSize: 8 * 1024 * 1024 } })) {
       if (part.type === 'file') {
         const buffer = await part.toBuffer();
         if (buffer.length > 8 * 1024 * 1024) return reply.code(413).send({ ok: false, message: 'Fayl 8 MB dan kichik bo‘lishi kerak' });
@@ -219,8 +168,11 @@ export async function registerAiAssistantRoutes(app: FastifyInstance): Promise<v
       }
     } catch {}
 
+    if (mode === 'admin' && !['admin','superadmin','rektor','prorektor','dekan','dekan_orinbosari'].includes(user.primaryRole)
+      && !user.permissions.has('schedule.manage') && !user.permissions.has('users.manage'))
+      return reply.code(403).send({ ok:false, message:'Boshqaruv ruxsati kerak.' });
     let extractedText = '';
-    let remoteFile: { uri: string; name: string; mimeType: string } | null = null;
+    let inlineData: { mimeType: string; data: string } | undefined;
     const baseName = file?.name.toLowerCase() || '';
     try {
       if (file) {
@@ -231,7 +183,10 @@ export async function registerAiAssistantRoutes(app: FastifyInstance): Promise<v
         } else if (baseName.endsWith('.csv') || baseName.endsWith('.txt') || file.mimeType === 'text/csv' || file.mimeType === 'text/plain') {
           extractedText = file.buffer.toString('utf8').slice(0, 45000);
         } else if (baseName.endsWith('.pdf') || file.mimeType.indexOf('image/') === 0) {
-          remoteFile = await uploadGeminiFile(file);
+          const mimeType = baseName.endsWith('.pdf') ? 'application/pdf' : file.mimeType;
+          if (!['application/pdf','image/jpeg','image/png','image/webp','image/heic','image/heif'].includes(mimeType))
+            return reply.code(415).send({ ok:false, message:'PDF, JPG, PNG, WEBP yoki HEIC faylini tanlang.' });
+          inlineData = { mimeType, data: file.buffer.toString('base64') };
         } else {
           return reply.code(415).send({ ok: false, message: 'Hozircha PDF, rasm, XLSX, DOCX, CSV va TXT fayllari qo‘llab-quvvatlanadi.' });
         }
@@ -246,7 +201,7 @@ export async function registerAiAssistantRoutes(app: FastifyInstance): Promise<v
           return reply.code(403).send({ ok: false, message: 'AI orqali dars jadvalini tayyorlash uchun schedule.manage ruxsati kerak.' });
         }
         const [subjectRows, groupRows, teacherRows] = await Promise.all([
-          query<{ id: number; name: string }>('SELECT id, name FROM subjects ORDER BY name LIMIT 500'),
+          query<{ id: number; name: string }>('SELECT id, name FROM subjects WHERE is_active ORDER BY name LIMIT 500'),
           query<{ id: number; name: string }>('SELECT id, name FROM groups WHERE is_active = TRUE ORDER BY name LIMIT 700'),
           query<{ id: number; name: string }>(
             'SELECT t.id, u.full_name AS name FROM teachers t JOIN users u ON u.id = t.user_id WHERE u.is_active = TRUE ORDER BY u.full_name LIMIT 700'
@@ -297,7 +252,7 @@ export async function registerAiAssistantRoutes(app: FastifyInstance): Promise<v
           : 'Javobda: 1) qisqa xulosa, 2) topilgan ma’lumotlar, 3) xatolar/noaniqliklar, 4) tavsiya etilgan keyingi qadamlarni ajrat.'
       ].filter(Boolean).join('\n\n');
       const parts: Array<Record<string, unknown>> = [{ text: prompt }];
-      if (remoteFile) parts.push({ fileData: { mimeType: remoteFile.mimeType, fileUri: remoteFile.uri } });
+      if (inlineData) parts.push({ inlineData });
       const contents = history.concat([{ role: 'user', parts }]);
       const apiResponse = await fetch(
         'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(config.geminiModel) + ':generateContent',
@@ -366,7 +321,7 @@ export async function registerAiAssistantRoutes(app: FastifyInstance): Promise<v
         error?: { message?: string };
       };
       if (!apiResponse.ok) {
-        req.log.error({ status: apiResponse.status, error: result.error?.message }, 'Gemini API request failed');
+        req.log.error({ status: apiResponse.status }, 'Gemini API request failed');
         return reply.code(502).send({ ok: false, message: 'Gemini bilan aloqa xatosi. API kaliti, model nomi va tarif limitlarini tekshiring.' });
       }
       let answer = (result.candidates?.[0]?.content?.parts || []).map((part) => part.text || '').filter(Boolean).join('\n').trim();
@@ -420,6 +375,8 @@ export async function registerAiAssistantRoutes(app: FastifyInstance): Promise<v
         }
         reminderProposal = {
           ...proposal,
+          // An unmatched group must never expand to all students.
+          roles: validGroups.length !== proposal.groupIds.length ? [] : proposal.roles,
           dueAt,
           groupIds: validGroups,
           groupNames: validGroups.map((id) => groupMap.get(id) || ''),
@@ -441,15 +398,8 @@ export async function registerAiAssistantRoutes(app: FastifyInstance): Promise<v
         ...(reminderProposal ? { reminderProposal } : {})
       };
     } catch (error) {
-      req.log.error({ error }, 'AI assistant processing failed');
-      return reply.code(502).send({ ok: false, message: error instanceof Error ? error.message : 'AI so‘rovini bajarishda xatolik yuz berdi' });
-    } finally {
-      if (remoteFile) {
-        await fetch('https://generativelanguage.googleapis.com/v1beta/' + remoteFile.name, {
-          method: 'DELETE',
-          headers: { 'x-goog-api-key': config.geminiApiKey }
-        }).catch(() => {});
-      }
+      req.log.error({ kind: error instanceof Error ? error.name : 'unknown' }, 'AI assistant processing failed');
+      return reply.code(502).send({ ok: false, message: 'AI javobi olinmadi. Fayl formati va server ulanishini tekshiring.' });
     }
   });
 
@@ -465,6 +415,7 @@ export async function registerAiAssistantRoutes(app: FastifyInstance): Promise<v
 
     try {
       const insertedIds = await withTransaction(async (client) => {
+        await client.query('LOCK TABLE schedules IN SHARE ROW EXCLUSIVE MODE');
         const ids: number[] = [];
         for (const row of parsed.data.rows) {
           const catalog = await client.query<{
@@ -472,7 +423,7 @@ export async function registerAiAssistantRoutes(app: FastifyInstance): Promise<v
             subject_name: string | null; group_name: string | null; teacher_name: string | null;
           }>(
             `SELECT
-               EXISTS(SELECT 1 FROM subjects WHERE id = $1) AS subject_ok,
+               EXISTS(SELECT 1 FROM subjects WHERE id = $1 AND is_active) AS subject_ok,
                EXISTS(SELECT 1 FROM groups WHERE id = $2 AND is_active = TRUE) AS group_ok,
                EXISTS(SELECT 1 FROM teachers t JOIN users u ON u.id = t.user_id WHERE t.id = $3 AND u.is_active = TRUE) AS teacher_ok,
                (SELECT name FROM subjects WHERE id = $1) AS subject_name,
@@ -501,7 +452,7 @@ export async function registerAiAssistantRoutes(app: FastifyInstance): Promise<v
              JOIN users u ON u.id = t.user_id
              WHERE s.is_active = TRUE
                AND s.weekday = $1
-               AND (s.group_id = $2 OR s.teacher_id = $3 OR ($4 <> '' AND s.room = $4))
+               AND (s.group_id = $2 OR s.teacher_id = $3 OR ($4 <> '' AND lower(trim(s.room)) = lower(trim($4))))
                AND s.start_time < $6::time
                AND s.end_time > $5::time
              LIMIT 1`,

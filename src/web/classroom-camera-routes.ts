@@ -14,7 +14,7 @@ const cameraSchema = z.object({
   room: z.string().trim().max(64).default(''),
   streamType: z.enum(['hls', 'webrtc_embed']),
   streamUrl: z.string().trim().url().max(2048),
-  scheduleIds: z.array(z.number().int().positive()).min(1).max(100),
+  scheduleIds: z.array(z.number().int().positive()).min(1).max(5000),
   notes: z.string().max(500).default('')
 });
 
@@ -34,8 +34,46 @@ function validateStreamUrl(raw: string): string {
   return u.toString();
 }
 
+// Both the player and its heartbeats use the university clock.
+const localTime = "(now() AT TIME ZONE 'UTC' + " + config.utcOffsetMinutes + " * interval '1 minute')";
+const inClass = `sc.delivery_mode IN ('offline','hybrid')
+  AND g.education_form IN ('kunduzgi','kechki')
+  AND (sc.lesson_date = ${localTime}::date OR
+       (sc.lesson_date IS NULL AND sc.is_recurring AND sc.weekday = extract(isodow FROM ${localTime})))
+  AND ${localTime}::time >= sc.start_time AND ${localTime}::time < sc.end_time`;
+
 export async function registerClassroomCameraRoutes(app: FastifyInstance): Promise<void> {
   const bp = config.basePath;
+
+  app.post('/api/classroom-viewing', async (req, reply) => {
+    const user = await requireAuth(req, reply);
+    if (!user) return;
+    if (!verifyCsrf(req, user) || user.primaryRole !== 'talaba' || !user.studentId)
+      return reply.code(403).send({ ok: false });
+    const data = z.object({ camera: z.number().int().positive(), schedule: z.number().int().positive(),
+      stopped: z.boolean() }).safeParse(req.body);
+    if (!data.success) return reply.code(400).send({ ok: false });
+    // Never credit a missing heartbeat, a paused player or the time between two visits.
+    const delta = `CASE WHEN now() - classroom_viewing.last_seen BETWEEN interval '0 seconds' AND interval '32 seconds'
+      THEN extract(epoch FROM now() - classroom_viewing.last_seen) ELSE 0 END`;
+    const result = await query(
+      `INSERT INTO classroom_viewing (schedule_id, student_id, lesson_date, last_kind)
+       SELECT sc.id, st.id, ${localTime}::date, CASE WHEN $4 THEN 'stopped' ELSE c.stream_type END
+       FROM classroom_camera_schedules link
+       JOIN classroom_cameras c ON c.id=link.camera_id AND c.is_active
+       JOIN schedules sc ON sc.id=link.schedule_id AND sc.is_active
+       JOIN groups g ON g.id=sc.group_id AND g.is_active
+       JOIN students st ON st.group_id=g.id AND st.id=$3
+       WHERE c.id=$1 AND sc.id=$2 AND ${inClass}
+       ON CONFLICT (schedule_id,student_id,lesson_date) DO UPDATE SET
+         played_seconds=classroom_viewing.played_seconds + CASE WHEN classroom_viewing.last_kind='hls' THEN ${delta} ELSE 0 END,
+         embed_open_seconds=classroom_viewing.embed_open_seconds + CASE WHEN classroom_viewing.last_kind='webrtc_embed' THEN ${delta} ELSE 0 END,
+         last_seen=greatest(classroom_viewing.last_seen,now()), last_kind=excluded.last_kind
+       RETURNING played_seconds, embed_open_seconds`,
+      [data.data.camera, data.data.schedule, user.studentId, data.data.stopped]);
+    if (!result.rowCount) return reply.code(403).send({ ok: false });
+    return { ok: true, ...result.rows[0] };
+  });
 
   app.get('/classroom-streams', async (req, reply) => {
     const user = await requireAuth(req, reply);
@@ -45,7 +83,7 @@ export async function registerClassroomCameraRoutes(app: FastifyInstance): Promi
     if (user.primaryRole === 'talaba') {
       if (!user.groupId) return reply.code(403).send('Talaba guruhiga bog‘lanmagan');
       params.push(user.groupId);
-      clauses.push('sc.group_id = $' + params.length);
+      clauses.push('sc.group_id = $' + params.length, 'g.is_active', inClass);
     } else if (user.primaryRole === 'oqituvchi') {
       if (!user.teacherId) return reply.code(403).send('O‘qituvchi profili topilmadi');
       params.push(user.teacherId);
@@ -57,11 +95,11 @@ export async function registerClassroomCameraRoutes(app: FastifyInstance): Promi
     const res = await query<{
       id: number; camera_code: string; name: string; building: string; room: string;
       stream_type: 'hls' | 'webrtc_embed'; stream_url_enc: string;
-      schedule_id: number; weekday: number; start_time: string; end_time: string;
+      remaining: number; schedule_id: number; weekday: number; start_time: string; end_time: string;
       subject_name: string; group_name: string; teacher_name: string;
     }>(
       `SELECT c.id, c.camera_code, c.name, c.building, c.room, c.stream_type, c.stream_url_enc,
-              sc.id AS schedule_id, sc.weekday,
+              extract(epoch FROM (sc.end_time - ${localTime}::time))::int AS remaining, sc.id AS schedule_id, sc.weekday,
               to_char(sc.start_time, 'HH24:MI') AS start_time,
               to_char(sc.end_time, 'HH24:MI') AS end_time,
               sub.name AS subject_name, g.name AS group_name, u.full_name AS teacher_name
@@ -80,7 +118,7 @@ export async function registerClassroomCameraRoutes(app: FastifyInstance): Promi
     const grouped = new Map<number, {
       id: number; code: string; name: string; building: string; room: string;
       streamType: 'hls' | 'webrtc_embed'; streamUrl: string;
-      schedules: Array<{ id: number; weekday: number; start: string; end: string; subject: string; group: string; teacher: string }>;
+      schedules: Array<{ remaining: number; id: number; weekday: number; start: string; end: string; subject: string; group: string; teacher: string }>;
     }>();
     for (const row of res.rows) {
       let item = grouped.get(row.id);
@@ -95,7 +133,7 @@ export async function registerClassroomCameraRoutes(app: FastifyInstance): Promi
         grouped.set(row.id, item);
       }
       item.schedules.push({
-        id: row.schedule_id, weekday: row.weekday, start: row.start_time, end: row.end_time,
+        remaining: row.remaining, id: row.schedule_id, weekday: row.weekday, start: row.start_time, end: row.end_time,
         subject: row.subject_name, group: row.group_name, teacher: row.teacher_name
       });
     }
@@ -117,17 +155,24 @@ export async function registerClassroomCameraRoutes(app: FastifyInstance): Promi
         '<li>' + esc(WEEKDAYS[s.weekday]) + ' · ' + esc(s.start) + '–' + esc(s.end) +
         ' · ' + esc(s.subject) + ' · ' + esc(s.group) + ' · ' + esc(s.teacher) + '</li>'
       ).join('');
+      const registration = user.primaryRole === 'talaba'
+        ? ' data-camera="' + camera.id + '" data-schedule="' + camera.schedules[0].id +
+          '" data-remaining="' + camera.schedules[0].remaining + '"' : '';
       const player = !camera.streamUrl
         ? '<div class="card camera-unavailable">Kamera manzili ochilmadi. Administrator bilan bog‘laning.</div>'
         : camera.streamType === 'hls'
-        ? '<video class="camera-video" controls playsinline preload="none" src="' + esc(camera.streamUrl) + '" aria-label="' + esc(camera.name) + '"></video><p class="section-sub">HLS oqimi. Ayrim brauzerlarda HLS uchun alohida playback yoki WebRTC manbasi kerak bo‘lishi mumkin.</p>'
-        : '<iframe class="camera-embed" src="' + esc(camera.streamUrl) + '" title="' + esc(camera.name) + '" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen loading="lazy" referrerpolicy="no-referrer"></iframe>';
-      return '<article class="card camera-card"><div class="camera-card-head"><div><span class="badge badge-teal">' + esc(camera.code) + '</span><h3>' + esc(camera.name) + '</h3><p class="section-sub">' + esc(camera.building || 'Bino ko‘rsatilmagan') + ' · ' + esc(camera.room || 'Xona ko‘rsatilmagan') + '</p></div><span class="badge">' + (camera.streamType === 'hls' ? 'HLS' : 'WebRTC embed') + '</span></div>' + player + '<details><summary>Biriktirilgan fanlar va darslar</summary><ul>' + schedules + '</ul></details></article>';
+        ? '<video class="camera-video" controls playsinline preload="none" data-url="' + esc(camera.streamUrl) + '" aria-label="' + esc(camera.name) + '"></video>'
+        : '<button type="button" class="btn btn-teal" data-embed="' + esc(camera.streamUrl) + '">Oqimni ochish</button>';
+      return '<article class="card camera-card"' + registration + '><div class="camera-card-head"><div><span class="badge badge-teal">' + esc(camera.code) + '</span><h3>' + esc(camera.name) + '</h3><p class="section-sub">' + esc(camera.building || 'Bino ko‘rsatilmagan') + ' · ' + esc(camera.room || 'Xona ko‘rsatilmagan') + '</p></div><span class="badge">' + (camera.streamType === 'hls' ? 'HLS' : 'WebRTC embed') + '</span></div>' + player + '<p class="camera-status section-sub" aria-live="polite"></p><details><summary>Biriktirilgan fanlar va darslar</summary><ul>' + schedules + '</ul></details></article>';
     }).join('');
 
     const bodyHtml = '<div class="hero-banner"><div><h2>Auditoriya kameralariga ulanish</h2><p class="section-sub">Sizga biriktirilgan jadvaldagi kunduzgi va kechki auditoriya darslari.</p></div>' +
       (authorizedManager(user) ? '<a class="btn btn-sm btn-teal" href="' + bp + '/manage-classroom-cameras">Kameralarni boshqarish</a>' : '') +
-      '</div><div class="camera-grid">' + (cards || '<div class="card"><b>Hozircha sizga biriktirilgan faol auditoriya kamerasi yo‘q.</b><p class="section-sub">Kamera dars jadvaliga bog‘langandan so‘ng shu yerda ko‘rinadi.</p></div>') + '</div>' +
+      '</div><div class="camera-grid">' + (cards || '<div class="card"><b>Hozir auditoriya translyatsiyasi yo‘q.</b><p class="section-sub">Kunduzgi va kechki guruhlarga biriktirilgan kameralar dars vaqtida ko‘rinadi.</p></div>') + '</div>' +
+      '<details class="card camera-card"><summary>Demo · Fizika darsi va ochiq kamera</summary><p>HLS sinovi · Ovozsiz namuna, davomatga kirmaydi.</p>' +
+      '<video controls playsinline loop class="camera-video" preload="none" data-url="' + bp + '/public/demo/optics.m3u8"></video><p class="camera-status"></p>' +
+      '<a href="https://www.nps.gov/media/webcam/view.htm?id=AF555E5C-BE40-FE91-52E98E0EDD833B68" target="_blank" rel="noopener noreferrer">Yellowstone · NPS ochiq kamerasi ↗</a></details>' +
+      '<script src="' + bp + '/public/js/classroom-cameras.js?v=2" data-base="' + bp + '" data-csrf="' + esc(user.csrfToken) + '" defer></script>' +
       '<p class="section-sub">Kamera oqimlari faqat avtorizatsiyadan o‘tgan va tegishli fan/guruh jadvaliga ruxsatli foydalanuvchilarga ko‘rsatiladi. Tomosha qilish va yozib olish universitetning ichki qoidalariga muvofiq amalga oshiriladi.</p>';
     reply.type('text/html; charset=utf-8');
     return renderAppShell({ user, activeKey: 'classroom-streams', title: 'Auditoriya kameralari', bodyHtml });
@@ -146,7 +191,7 @@ export async function registerClassroomCameraRoutes(app: FastifyInstance): Promi
          FROM schedules sc JOIN subjects sub ON sub.id = sc.subject_id
          JOIN groups g ON g.id = sc.group_id JOIN teachers t ON t.id = sc.teacher_id
          JOIN users u ON u.id = t.user_id
-         WHERE sc.is_active = TRUE ORDER BY g.name, sc.weekday, sc.start_time LIMIT 1500`
+         WHERE sc.is_active AND g.is_active AND g.education_form IN ('kunduzgi','kechki') AND sc.delivery_mode IN ('offline','hybrid') ORDER BY g.name, sc.weekday, sc.start_time`
       ),
       query<{ id: number; camera_code: string; name: string; building: string; room: string; stream_type: string; is_active: boolean; schedule_count: number }>(
         `SELECT c.id, c.camera_code, c.name, c.building, c.room, c.stream_type, c.is_active,
@@ -156,6 +201,15 @@ export async function registerClassroomCameraRoutes(app: FastifyInstance): Promi
       )
     ]);
 
+    const recent = await query(`SELECT u.full_name, g.name AS cohort, sub.name AS subject,
+        to_char(v.lesson_date,'DD.MM.YYYY') AS day, round(v.played_seconds/60,1) AS minutes,
+        round(v.embed_open_seconds/60,1) AS opened
+      FROM classroom_viewing v JOIN students st ON st.id=v.student_id
+      JOIN users u ON u.id=st.user_id JOIN schedules sc ON sc.id=v.schedule_id
+      JOIN subjects sub ON sub.id=sc.subject_id JOIN groups g ON g.id=sc.group_id
+      ORDER BY v.last_seen DESC LIMIT 100`);
+    const log = recent.rows.map(r => '<tr>' + [r.day,r.cohort,r.full_name,r.subject,r.minutes,r.opened]
+      .map(value => '<td>' + esc(value) + '</td>').join('') + '</tr>').join('');
     const options = scheduleRows.rows.map((s) =>
       '<option value="' + s.id + '">' + esc(WEEKDAYS[s.weekday]) + ' ' + esc(s.start_time) + '–' + esc(s.end_time) +
       ' · ' + esc(s.group_name) + ' · ' + esc(s.subject_name) + ' · ' + esc(s.teacher_name) + '</option>'
@@ -180,6 +234,7 @@ export async function registerClassroomCameraRoutes(app: FastifyInstance): Promi
       '<label class="camera-notes-field">Izoh<textarea name="notes" rows="2" maxlength="500" placeholder="Kamera yo‘nalishi yoki qo‘shimcha izoh"></textarea></label>' +
       '</div><button type="submit" class="btn btn-primary" id="camera-create-submit">Kamerani saqlash</button><p id="camera-create-status" class="section-sub" aria-live="polite"></p></form>' +
       '<section class="card"><h3>Mavjud kameralar</h3><div class="camera-manage-list">' + (cameras || '<p class="section-sub">Kameralar hali kiritilmagan.</p>') + '</div></section>' +
+      '<section class="card" style="overflow:auto"><h3>Ko‘rish jurnali · oxirgi 100 ta qayd</h3><p>HLS ijrosi va tashqi pleyer ochiq turgan vaqt alohida hisoblanadi. Rasmiy davomat o‘zgarmaydi.</p><table><thead><tr><th>Sana</th><th>Guruh</th><th>Talaba</th><th>Fan</th><th>HLS (daq.)</th><th>Pleyer (daq.)</th></tr></thead><tbody>' + log + '</tbody></table></section>' +
       '<p class="section-sub">Faqat universitet ruxsat bergan va ulanish huquqi sizda mavjud bo‘lgan HTTPS HLS yoki WebRTC player manzillaridan foydalaning. RTSP kameralar brauzerda to‘g‘ridan-to‘g‘ri ishlamaydi; ularni alohida server ingest/WebRTC gateway orqali chiqarish talab etiladi.</p>' +
       '<script src="' + bp + '/public/js/classroom-cameras.js?v=20261209a" defer></script>';
     reply.type('text/html; charset=utf-8');
@@ -203,7 +258,9 @@ export async function registerClassroomCameraRoutes(app: FastifyInstance): Promi
     try {
       const cameraId = await withTransaction(async (client) => {
         const schedules = await client.query<{ id: number }>(
-          'SELECT id FROM schedules WHERE is_active = TRUE AND id = ANY($1::bigint[])',
+          `SELECT sc.id FROM schedules sc JOIN groups g ON g.id=sc.group_id
+           WHERE sc.is_active AND g.is_active AND g.education_form IN ('kunduzgi','kechki')
+           AND sc.delivery_mode IN ('offline','hybrid') AND sc.id = ANY($1::bigint[])`,
           [parsed.data.scheduleIds]
         );
         if (schedules.rows.length !== new Set(parsed.data.scheduleIds).size) {

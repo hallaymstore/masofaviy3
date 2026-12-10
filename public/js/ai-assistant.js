@@ -21,7 +21,7 @@
     '<div class="ai-mode-row"><label for="ai-mode">Vazifa turi</label><select id="ai-mode"><option value="general">Umumiy yordam</option><option value="schedule">Dars jadvalini tahlil qilish</option><option value="reminder">Vazifa / eslatma tayyorlash</option><option value="admin">Dekanat / rektorat vazifasi</option></select></div>' +
     '<div class="ai-chat-log" id="ai-chat-log"><div class="ai-welcome">Assalomu alaykum! Savol bering yoki PDF, Word, Excel, CSV yoxud rasm biriktirib tahlil qildiring.</div></div>' +
     '<form class="ai-compose" id="ai-compose"><textarea id="ai-message" rows="2" maxlength="6000" placeholder="Savolingizni yozing..." aria-label="AI yordamchiga xabar"></textarea>' +
-    '<div class="ai-compose-bottom"><label class="ai-file-label">＋ Fayl<input id="ai-file" type="file" accept=".pdf,.docx,.xlsx,.csv,.txt,.png,.jpg,.jpeg,.webp" hidden></label><span class="ai-file-name" id="ai-file-name">8 MB gacha</span><button type="submit" id="ai-send">Yuborish ↑</button></div></form>' +
+    '<div class="ai-compose-bottom"><label class="ai-file-label">＋ Fayl<input id="ai-file" type="file" accept=".pdf,.docx,.xlsx,.csv,.txt,.png,.jpg,.jpeg,.webp" hidden></label><span class="ai-file-name" id="ai-file-name">8 MB gacha · Fayl Gemini orqali tahlil qilinadi</span><button type="submit" id="ai-send">Yuborish ↑</button></div></form>' +
     '<div class="ai-privacy">Fayl tahlili Google Gemini API orqali amalga oshadi. Maxfiy ma’lumotlarni yuborishdan oldin tekshiring.</div>';
   document.body.appendChild(launcher);
   document.body.appendChild(panel);
@@ -57,33 +57,28 @@
     var table = document.createElement('table');
     var head = document.createElement('thead');
     var headerRow = document.createElement('tr');
-    ['Kun / vaqt', 'Guruh', 'Fan', 'O‘qituvchi', 'Xona'].forEach(function (label) {
+    ['Kun / vaqt', 'Guruh', 'Fan', 'O‘qituvchi', 'Xona', 'Tur', 'Shakl'].forEach(function (label) {
       var th = document.createElement('th'); th.textContent = label; headerRow.appendChild(th);
     });
     head.appendChild(headerRow); table.appendChild(head);
     var body = document.createElement('tbody');
     var dayNames = ['','Dushanba','Seshanba','Chorshanba','Payshanba','Juma','Shanba','Yakshanba'];
-    proposal.rows.slice(0, 100).forEach(function (row) {
+    proposal.rows.forEach(function (row) {
       var tr = document.createElement('tr');
       [
         (dayNames[Number(row.weekday)] || 'Kun?') + ' · ' + String(row.startTime || '') + '–' + String(row.endTime || ''),
-        row.groupName, row.subjectName, row.teacherName, row.room || '—'
+        row.groupName, row.subjectName, row.teacherName, row.room || '—', row.lessonType, row.deliveryMode
       ].forEach(function (value) {
         var td = document.createElement('td'); td.textContent = String(value || '—'); tr.appendChild(td);
       });
       body.appendChild(tr);
     });
     table.appendChild(body); tableWrap.appendChild(table); card.appendChild(tableWrap);
-    if (proposal.rows.length > 100) {
-      var more = document.createElement('small');
-      more.textContent = 'Jadvalda yana ' + (proposal.rows.length - 100) + ' ta qator bor. Tasdiqlash barcha qatorlarga taalluqli.';
-      card.appendChild(more);
-    }
     if (Array.isArray(proposal.issues) && proposal.issues.length) {
       var issueTitle = document.createElement('b'); issueTitle.className = 'ai-proposal-issues-title'; issueTitle.textContent = 'Aniqlashtirish va ogohlantirishlar';
       card.appendChild(issueTitle);
       var issueList = document.createElement('ul');
-      proposal.issues.slice(0, 30).forEach(function (issue) {
+      proposal.issues.forEach(function (issue) {
         var li = document.createElement('li'); li.textContent = String(issue); issueList.appendChild(li);
       });
       card.appendChild(issueList);
@@ -215,7 +210,7 @@
   closeButton.addEventListener('click', function () { setOpen(false); });
   fileInput.addEventListener('change', function () {
     var file = fileInput.files && fileInput.files[0];
-    fileName.textContent = file ? file.name + ' · ' + Math.ceil(file.size / 1024) + ' KB' : '8 MB gacha';
+    fileName.textContent = file ? file.name + ' · ' + Math.ceil(file.size / 1024) + ' KB' : '8 MB gacha · Fayl Gemini orqali tahlil qilinadi';
   });
 
   form.addEventListener('submit', function (event) {
@@ -259,7 +254,7 @@
       history = history.slice(-8);
       input.value = '';
       fileInput.value = '';
-      fileName.textContent = '8 MB gacha';
+      fileName.textContent = '8 MB gacha · Fayl Gemini orqali tahlil qilinadi';
     }).catch(function (error) {
       addMessage('model', error && error.message ? error.message : 'Ulanishda xatolik yuz berdi.');
     }).then(function () {

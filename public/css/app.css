@@ -623,9 +623,7 @@ th { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.03em; color
   justify-content: center;
   padding: 4px;
 }
-.stage-box:not(.has-videos):not(.has-screen):not(.has-board) .stage-videos {
-  display: none;
-}
+
 .stage-videos video {
   width: 100%;
   height: 100%;
@@ -1114,173 +1112,70 @@ th { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.03em; color
   width: 98vw !important;
 }
 
-/* MASOFAVIY 3 live focus: teacher is the default 16:9 stage; sustained speaker / local pin can take focus. */
-.stage-videos.has-stage-focus {
-  display: block;
-  position: relative;
-  min-height: 0;
-  padding: 0;
-  isolation: isolate;
+/* One stage, with a single scrollable roster below it. */
+.stage-box .stage-videos video[data-media-tag="camera"]:not(.is-stage-main) { display:none; }
+.stage-box:not(.has-board):not(.has-screen) .stage-videos {
+  display:flex; align-items:center; justify-content:center; padding:0;
+  background:#060d19; container-type:size;
 }
-.stage-videos.has-stage-focus video.is-stage-main {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  width: 100%;
-  height: 100%;
-  max-height: 100%;
-  border-radius: 0;
-  object-fit: contain;
+.stage-box:not(.has-board):not(.has-screen) .stage-videos video.is-stage-main {
+  aspect-ratio:16/9; width:100%; width:min(100%,177.777cqh); height:auto; object-fit:contain;
 }
-.stage-videos.has-stage-focus video.is-stage-thumb {
-  position: absolute;
-  z-index: 5;
-  left: calc(10px + (var(--stage-thumb-index, 0) * 92px));
-  bottom: 10px;
-  width: 84px;
-  height: 58px;
-  max-height: 58px;
-  border: 2px solid rgba(255,255,255,.9);
-  border-radius: 7px;
-  object-fit: cover;
-  box-shadow: 0 5px 16px rgba(0,0,0,.55);
+.stage-videos.waiting-host::after { content:"O‘qituvchi kamerasi kutilmoqda"; color:#a5b8c9; font-size:13px; }
+#stageBox .stage-roster-grid {
+  display:flex; flex-flow:row nowrap; flex:0 0 auto; gap:6px; padding:6px;
+  overflow:auto hidden; scrollbar-width:thin; background:#101b2b;
 }
-.roster-pin-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 3px 7px;
-  margin-top: 5px;
-  border: 1px solid #475569;
-  border-radius: 5px;
-  background: #1e293b;
-  color: #e2e8f0;
-  font: inherit;
-  font-size: 10px;
-  font-weight: 700;
-  cursor: pointer;
+#stageBox .roster-tile {
+  flex:0 0 136px; min-width:0; padding:3px; display:grid;
+  grid-template-columns:minmax(0,1fr) auto; grid-template-rows:63px 22px; gap:3px; text-align:left;
 }
-.roster-pin-btn[aria-pressed="true"] {
-  background: #0f766e;
-  border-color: #2dd4bf;
-  color: #fff;
+#stageBox .roster-avatar-wrap {
+  grid-column:1/-1; position:relative; width:100%; height:100%; overflow:hidden;
+  display:grid; place-items:center; border-radius:4px; background:#071121;
 }
-.stage-videos.has-stage-focus video.is-stage-main[data-owner-role="host"] {
-  object-fit: contain;
+#stageBox .roster-avatar { width:42px; height:42px; }
+.roster-avatar-wrap video { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+#stageBox .roster-ind-row, #stageBox .roster-hand-badge { z-index:2; }
+#stageBox .roster-ind-row { bottom:2px; }
+#stageBox .roster-info { min-width:0; }
+#stageBox .roster-name { font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#stageBox .roster-meta { display:none; }
+.roster-pin-btn { padding:3px 5px; font-weight:600; font-size:10px; color:#b6ebec; border:1px solid #386172; background:#102d40; border-radius:4px; cursor:pointer; }
+.roster-pin-btn[aria-pressed="true"] { background:#0f766e; color:white; }
+.room-layout { grid-template-columns:minmax(0,1fr) 310px; }
+.content-wrap:has(.room-shell) { padding:8px; max-width:none; }
+#webrtcRoomRoot { height:calc(100vh - 74px); height:calc(100dvh - 74px); min-height:0; }
+@media (max-width:920px) {
+  .app-shell:has(.room-shell) { min-height:100dvh; }
+  .main-col:has(.room-shell) .topbar { height:44px; padding:0 6px; gap:4px; }
+  .main-col:has(.room-shell) .topbar-left { overflow:hidden; white-space:nowrap; }
+  .main-col:has(.room-shell) .topbar-right { flex-shrink:0; }
+  .content-wrap:has(.room-shell) { padding:4px; }
+  #webrtcRoomRoot { height:calc(100vh - 52px); height:calc(100dvh - 52px); }
+  #webrtcRoomRoot > div:first-child { flex-wrap:nowrap !important; font-size:11px; margin-bottom:4px !important; }
+  #webrtcRoomRoot > div:first-child > div:first-child { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  #webrtcRoomRoot label[for="mediaProfileSelect"], #webrtcRoomRoot .badge:not(#rtcStatusBadge) { display:none; }
+  #mediaProfileSelect { max-width:95px; font-size:11px; }
+  .room-layout { flex:1; grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,min(calc(56.25vw + 141px),calc(100dvh - 200px))) minmax(0,1fr); gap:4px; }
+  .stage-box { min-height:0; height:100%; }
+  #stageBox .roster-tile { flex-basis:115px; grid-template-rows:52px 22px; }
+  .stage-controls { justify-content:flex-start; gap:4px; padding:4px; flex-wrap:nowrap; overflow-x:auto; scrollbar-width:thin; }
+  .ico-btn { flex:none; min-height:34px; padding:5px 7px; font-size:11px; }
+  .room-side { display:grid; grid-auto-flow:column; grid-auto-columns:min(85vw,310px); overflow:auto hidden; gap:5px; }
+  .room-side .card, .room-side .card-chat { padding:7px; overflow:auto; height:100%; min-height:0; }
+  .room-side .card-chat .chat-log { min-height:30px; margin-bottom:4px; }
+  .room-side #participantsList,.room-side #roomAttendanceBox { max-height:90px !important; }
+  .slide-board-bar { max-height:50%; overflow:auto; }
+  body:has(.room-shell) .ai-launcher { bottom:auto; top:48px; right:115px; padding:5px; }
+  body:has(.room-shell) .ai-launcher span:last-child { display:none; }
 }
-@media (max-width: 920px) {
-  .room-shell {
-    height: calc(100dvh - 118px);
-    min-height: 430px;
-    max-height: 900px;
-  }
-  .room-layout {
-    min-height: 0;
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) 138px;
-    gap: 6px;
-    overflow: hidden;
-  }
-  .stage-box {
-    min-height: 0;
-    height: 100%;
-  }
-  .stage-videos {
-    min-height: 0;
-    padding: 3px;
-  }
-  .stage-roster-grid {
-    max-height: 68px;
-    padding: 4px 6px;
-    gap: 5px;
-  }
-  .stage-box.has-videos .stage-roster-grid,
-  .stage-box.has-screen .stage-roster-grid,
-  .stage-box.has-board .stage-roster-grid {
-    max-height: 68px;
-    padding: 4px 6px;
-  }
-  .stage-box.has-videos .roster-tile,
-  .stage-box.has-screen .roster-tile,
-  .stage-box.has-board .roster-tile {
-    flex: 0 0 145px;
-    min-width: 145px;
-    padding: 3px 5px;
-  }
-  .stage-box.has-videos .roster-avatar-wrap,
-  .stage-box.has-screen .roster-avatar-wrap,
-  .stage-box.has-board .roster-avatar-wrap {
-    width: 32px;
-    height: 32px;
-  }
-  .stage-controls {
-    gap: 4px;
-    padding: 5px 6px;
-  }
-  .ico-btn {
-    padding: 4px 6px;
-    font-size: 10.5px;
-  }
-  .room-side {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(205px, 1fr));
-    grid-auto-flow: column;
-    gap: 6px;
-    overflow-x: auto;
-    overflow-y: hidden;
-    min-height: 0;
-    padding-bottom: 2px;
-  }
-  .room-side .card,
-  .room-side .card-chat {
-    min-height: 0;
-    height: 100%;
-    max-height: 136px;
-    padding: 7px 8px;
-    overflow: hidden;
-  }
-  .room-side .card-chat .chat-log {
-    min-height: 28px;
-    max-height: 52px;
-    margin-bottom: 4px;
-  }
-  .room-side #participantsList,
-  .room-side #roomAttendanceBox {
-    max-height: 78px !important;
-    overflow-y: auto;
-  }
-  .stage-videos.has-stage-focus video.is-stage-thumb {
-    left: calc(6px + (var(--stage-thumb-index, 0) * 72px));
-    bottom: 6px;
-    width: 66px;
-    height: 46px;
-    max-height: 46px;
-  }
-}
-@media (max-width: 480px) {
-  .room-shell {
-    height: calc(100dvh - 112px);
-    min-height: 400px;
-  }
-  .room-layout {
-    grid-template-rows: minmax(0, 1fr) 126px;
-  }
-  .room-side {
-    grid-template-columns: repeat(3, minmax(190px, 1fr));
-  }
-  .stage-controls {
-    justify-content: flex-start;
-  }
-  .ico-btn {
-    font-size: 10px;
-    padding: 4px 5px;
-  }
-  .stage-box.has-videos .roster-tile,
-  .stage-box.has-screen .roster-tile,
-  .stage-box.has-board .roster-tile {
-    flex-basis: 128px;
-    min-width: 128px;
-  }
+@media (max-height:550px) and (orientation:landscape) {
+  .room-layout { grid-template-columns:minmax(0,1fr) 180px; grid-template-rows:minmax(0,1fr); }
+  .room-side { display:flex; overflow:auto; }
+  .room-side .card { flex:none; height:auto; }
+  #stageBox .roster-tile { grid-template-rows:34px 20px; }
+  #stageBox .roster-avatar { height:30px; width:30px; }
 }
 
 /* Authenticated interactive smartboard lessons */
@@ -1455,3 +1350,49 @@ th { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.03em; color
 .reminder-card.is-complete { opacity:.72; }
 .reminder-card.is-complete p { text-decoration:line-through; }
 
+
+.il-presentation.il-light { --text:#102341; --surface:#fff; --surface-2:#f2f7fb; --muted:#40566c; --border:#d9e5ed; --bg:#f4f7fb; --teal:#08786e; }
+.il-presentation.il-dark { --text:#edf7ff; --bg:#0b1220; --surface:#111c2e; --surface-2:#17233b; --border:#2e405a; --muted:#abc0d6; --teal:#47d4bc; padding:0; }
+.il-presentation { background:var(--bg); }
+.il-tools { align-items:center; position:sticky; top:58px; z-index:305; padding:8px; background:var(--surface); border:1px solid var(--border); border-radius:6px; margin-bottom:12px; }
+.il-brand { display:flex; gap:9px; align-items:center; color:var(--text); font-weight:700; line-height:1.4; margin-right:auto; }
+.il-brand small { display:block; color:var(--teal); }
+.il-tools [aria-pressed=true] { background:#c33046; color:white; }
+.il-toc { top:132px; max-height:calc(100dvh - 150px); }
+.il-toc a.selected { background:#0f766e; color:white; }
+.il-content [id] { scroll-margin-top:150px; }
+.il-content h2 { font-size:clamp(22px,2vw,32px); line-height:1.22; margin:10px 0; max-width:38ch; }
+.il-content .il-topic { font-size:clamp(16px,1.22vw,21px); }
+.il-topic[open] summary { color:var(--teal); }
+.il-formula { overflow-x:auto; font-size:1em; }
+.il-controls input[type=range] { min-height:30px; accent-color:var(--teal); }
+.il-presentation:is(:fullscreen,.il-expanded) { position:fixed; inset:0; z-index:500; overflow:auto; padding:10px 2%; font-size:clamp(18px,1.55vw,28px); }
+.il-presentation:is(:fullscreen,.il-expanded) .il-tools { top:0; }
+.il-presentation:is(:fullscreen,.il-expanded) .il-toc { top:80px; max-height:calc(100dvh - 100px); }
+.il-presentation:is(:fullscreen,.il-expanded) :is(.il-topic,.il-controls label,.il-result,.il-option,.il-content p,.btn) { font-size:inherit; }
+.il-presentation:is(:fullscreen,.il-expanded) .il-toc a { font-size:0.76em; }
+.il-presentation:is(:fullscreen,.il-expanded) .il-layout { grid-template-columns:minmax(220px,21%) minmax(0,1fr); }
+.il-presentation:is(:fullscreen,.il-expanded) .il-content [id] { scroll-margin-top:86px; }
+.camera-card [hidden] { display:none !important; }
+@media(max-width:860px) {
+  .il-presentation:is(:fullscreen,.il-expanded) .il-layout { grid-template-columns:minmax(0,1fr); }
+  .il-presentation .il-toc, .il-presentation:is(:fullscreen,.il-expanded) .il-toc { top:auto; max-height:140px; }
+  .il-tools { gap:4px; padding:5px; }
+  .il-tools .btn { white-space:nowrap; padding:6px; font-size:12px !important; }
+  .il-brand { display:none; }
+  .il-layout, .il-simulator { min-width:0; }
+  .il-check input, .il-option input { width:auto; }
+  .il-content [id] { scroll-margin-top:165px; }
+}
+
+@media(max-width:920px) {
+  .main-col .topbar { min-width:0; gap:4px; padding-inline:6px; }
+  .main-col .topbar-left { min-width:0; overflow:hidden; white-space:nowrap; }
+  .main-col .topbar-right { gap:4px; }
+  .main-col .topbar-right > span { white-space:nowrap; max-width:20vw; overflow:hidden; text-overflow:ellipsis; }
+  .room-side #participantsList,.room-side #roomAttendanceBox { max-height:calc(100% - 45px) !important; }
+  .il-content .card { padding:10px; }
+  .il-content .il-simulator { margin-inline:-6px; }
+  .il-tools .btn { flex:auto; }
+  .il-presentation, .il-content, .il-toc { overflow-wrap:anywhere; }
+}

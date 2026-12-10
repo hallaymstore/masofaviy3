@@ -1,3 +1,4 @@
+import { StagePolicy, voiceGate } from './stage-policy.js';
 import crypto from 'node:crypto';
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs/promises';
@@ -81,7 +82,8 @@ export interface RoomState {
   audioLevelObserver: mediasoup.types.AudioLevelObserver;
   activeAudioProducers: Map<string, number>;
   activeAudioVolumes: Map<string, number>;
-  lastSpeakerActivityAt: Map<string, number>;
+  stage: StagePolicy;
+  stageTimer?: NodeJS.Timeout;
   dominantSpeakerPeerId: string;
   hostSpeakingUntil?: number;
   peers: Map<string, PeerState>;
@@ -253,7 +255,7 @@ class SfuEngine {
     const activeSpeakerObserver = await router.createActiveSpeakerObserver({ interval: 400 });
     const audioLevelObserver = await router.createAudioLevelObserver({
       maxEntries: 3,
-      threshold: -44,
+      threshold: voiceGate.sfuThreshold,
       interval: 100
     });
     const room: RoomState = {
@@ -264,11 +266,22 @@ class SfuEngine {
       audioLevelObserver,
       activeAudioProducers: new Map(),
       activeAudioVolumes: new Map(),
-      lastSpeakerActivityAt: new Map(),
+      stage: new StagePolicy(),
       dominantSpeakerPeerId: '',
       peers: new Map(),
       createdAt: Date.now()
     };
+
+    const publishFocus = (previous: string) => {
+      if (previous !== room.stage.peerId) {
+        this.broadcastRoom(room, { type: 'stageFocus', peerId: room.stage.peerId });
+      }
+    };
+    room.stageTimer = setInterval(() => {
+      const previous = room.stage.peerId;
+      room.stage.expire(Date.now());
+      publishFocus(previous);
+    }, 200).unref();
 
     audioLevelObserver.on('volumes', (volumes) => {
       const now = Date.now();
@@ -284,11 +297,9 @@ class SfuEngine {
           }
         }
         if (speakerPeerId && speakerPeerId === room.dominantSpeakerPeerId) {
-          const lastBroadcast = room.lastSpeakerActivityAt.get(speakerPeerId) || 0;
-          if (now - lastBroadcast >= 700) {
-            room.lastSpeakerActivityAt.set(speakerPeerId, now);
-            this.broadcastRoom(room, { type: 'speakerActivity', peerId: speakerPeerId });
-          }
+          const previous = room.stage.peerId;
+          room.stage.sample(speakerPeerId, now);
+          publishFocus(previous);
         }
         if (isHostOwner) {
           room.hostSpeakingUntil = now + 850;
@@ -316,7 +327,7 @@ class SfuEngine {
       }
       if (speakerPeerId) {
         room.dominantSpeakerPeerId = speakerPeerId;
-        room.lastSpeakerActivityAt.set(speakerPeerId, Date.now());
+
         this.broadcastRoom(room, { type: 'activeSpeaker', peerId: speakerPeerId, producerId });
       }
     });
@@ -333,6 +344,7 @@ class SfuEngine {
   public async closeRoom(roomId: string, reason = 'ended'): Promise<void> {
     const room = this.rooms.get(roomId);
     if (!room) return;
+    clearInterval(room.stageTimer);
     if (room.recording) {
       await this.stopRecording(roomId).catch(() => {});
     }
@@ -391,6 +403,10 @@ class SfuEngine {
     const peer = room.peers.get(peerId);
     if (!peer) return;
 
+    if (room.dominantSpeakerPeerId === peerId || room.stage.peerId === peerId) {
+      room.stage.sample('', Date.now());
+      this.broadcastRoom(room, { type: 'stageFocus', peerId: '' });
+    }
     this.cleanupPeerObjects(peer);
     room.peers.delete(peerId);
     this.broadcastRoom(room, { type: 'peerLeft', peerId, participants: this.serializeParticipants(room) });
@@ -431,13 +447,14 @@ class SfuEngine {
   }
 
   public listRoomProducers(room: RoomState, excludePeerId?: string) {
-    const list: Array<{ producerId: string; peerId: string; userId: number; fullName: string; kind: string; mediaTag: string }> = [];
+    const list: Array<{ producerId: string; peerId: string; userId: number; ownerIsHost: boolean; fullName: string; kind: string; mediaTag: string }> = [];
     for (const p of room.peers.values()) {
       if (p.peerId === excludePeerId) continue;
       for (const prod of p.producers.values()) {
         if (prod.closed) continue;
         list.push({
           producerId: prod.id,
+          ownerIsHost: p.isHost,
           peerId: p.peerId,
           userId: p.userId,
           fullName: p.fullName,
@@ -507,15 +524,18 @@ class SfuEngine {
       return null;
     }
 
-    // Ultra-lite, congested mode, or large >14 peer room: keep Host/screen video prioritized, cap student camera tiles
+    // Reserve separate slots for the teacher and screen. Camera subscriptions
+    // follow the visible roster, with a smaller budget for large groups.
     const mediaTag = String(targetProducer.appData?.mediaTag || targetProducer.kind);
     const snap = resourceEngine.getSnapshot();
-    const skipVideo =
-      targetProducer.kind === 'video' &&
-      (consumerPeer.profile === 'ultra_lite' ||
-        (snap.pauseNonEssentialConsumers && !ownerPeer.isHost) ||
-        (room.peers.size >= 15 && !ownerPeer.isHost && mediaTag !== 'screen'));
-    if (skipVideo) return null;
+    if (targetProducer.kind === 'video') {
+      if (consumerPeer.profile === 'ultra_lite') return null;
+      if (!ownerPeer.isHost && mediaTag !== 'screen') {
+        const count = [...consumerPeer.consumers.values()].filter(c =>
+          !c.closed && c.kind === 'video' && !c.appData.ownerIsHost && c.appData.mediaTag !== 'screen').length;
+        if (snap.pauseNonEssentialConsumers || count >= (room.peers.size >= 15 ? 3 : 8)) return null;
+      }
+    }
 
     if (!room.router.canConsume({ producerId, rtpCapabilities: consumerPeer.rtpCapabilities })) {
       return null;

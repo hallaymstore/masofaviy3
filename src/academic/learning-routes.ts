@@ -607,6 +607,7 @@ export async function registerLearningRoutes(app: FastifyInstance): Promise<void
       query(
         `SELECT a.id, a.title, a.body, a.priority, a.created_at, u.full_name AS author_name
          FROM announcements a JOIN users u ON u.id = a.author_user_id
+         WHERE NOT a.is_task
          ORDER BY a.is_pinned DESC, a.created_at DESC LIMIT 30`
       ),
       query(

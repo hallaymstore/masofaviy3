@@ -547,6 +547,7 @@ export async function registerMediaRoutes(app: FastifyInstance): Promise<void> {
               avatarUrl: r.avatar_url || ''
             })),
             participants: sfuEngine.serializeParticipants(room),
+            stagePeerId: room.stage.peerId,
             existingProducers: sfuEngine.listRoomProducers(room, peerId),
             recommendedProfile: resourceEngine.getSnapshot().recommendedVideoProfile
           });
@@ -611,6 +612,7 @@ export async function registerMediaRoutes(app: FastifyInstance): Promise<void> {
             room,
             {
               type: 'newProducer',
+              ownerIsHost: joinedPeer.isHost,
               producerId: producer.id,
               peerId: joinedPeer.peerId,
               userId: joinedPeer.userId,
@@ -633,6 +635,15 @@ export async function registerMediaRoutes(app: FastifyInstance): Promise<void> {
             joinedPeer.producers.delete(pid);
             sfuEngine.broadcastRoom(room, { type: 'producerClosed', producerId: pid }, joinedPeer.peerId);
             sfuEngine.broadcastRoom(room, { type: 'participantsUpdated', participants: sfuEngine.serializeParticipants(room) });
+          }
+          return replyOk();
+        }
+
+        if (action === 'releaseVideo') {
+          const c = joinedPeer.consumers.get(String(msg.consumerId || ''));
+          if (c?.kind === 'video') {
+            joinedPeer.consumers.delete(c.id);
+            c.close();
           }
           return replyOk();
         }

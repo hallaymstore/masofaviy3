@@ -88,7 +88,9 @@
     gx.fillStyle = '#cbd5e1';
     gx.font = '12px sans-serif';
     gx.fillText('I(x)', 10, 15);
-    gx.fillText('x', graph.width - 14, graph.height - 5);
+    gx.fillText('−6 mm', 8, graph.height - 5);
+    gx.fillText('0', graph.width/2, graph.height - 5);
+    gx.fillText('x = 6 mm', graph.width - 65, graph.height - 5);
   }
 
   function drawGrating() {
@@ -109,7 +111,9 @@
     ctx.strokeStyle = 'rgba(148,163,184,.25)';
     ctx.beginPath(); ctx.moveTo(mid, 8); ctx.lineTo(mid, h - 8); ctx.stroke();
     var dNm = dUm * 1000;
-    var firstOrderAngle = dNm >= lambdaNm ? Math.asin(lambdaNm / dNm) * 180 / Math.PI : NaN;
+    var selected = number('g-m', 1);
+    output('g-m-out', String(selected));
+    var firstOrderAngle = dNm >= selected * lambdaNm ? Math.asin(selected * lambdaNm / dNm) * 180 / Math.PI : NaN;
     if (white && white.checked) {
       for (var order = -2; order <= 2; order++) {
         if (order === 0) continue;
@@ -124,26 +128,29 @@
       }
       ctx.fillStyle = '#f8fafc';
       ctx.fillRect(mid - 2, 8, 4, h - 16);
-      output('g-angle', isFinite(firstOrderAngle) ? 'φ₁ ≈ ' + fmt(firstOrderAngle, 2) + '° (λ tanlangan qiymat)' : '1-tartib maksimum yo‘q');
+      output('g-angle', isFinite(firstOrderAngle) ? 'φ(' + selected + ') ≈ ' + fmt(firstOrderAngle, 2) + '° (λ tanlangan qiymat)' : selected + '-tartib maksimum yo‘q');
     } else {
       var c0 = wavelengthColor(lambdaNm);
       ctx.fillStyle = 'rgb(' + c0.join(',') + ')';
       ctx.fillRect(mid - 3, 18, 6, h - 36);
-      for (var m = 1; m <= 5; m++) {
+      for (var m = 1; m <= Math.floor(dNm / lambdaNm); m++) {
         var s = m * lambdaNm / dNm;
         if (s > 1) break;
         var at = Math.asin(s);
         var xPos = mid + Math.sin(at) * w * 0.43;
         var xNeg = mid - Math.sin(at) * w * 0.43;
-        ctx.fillRect(Math.round(xPos) - 2, 20, 4, h - 40);
-        ctx.fillRect(Math.round(xNeg) - 2, 20, 4, h - 40);
+        var width = Math.max(2, Math.round(0.86*w*lambdaNm/(dNm*count)));
+        ctx.globalAlpha = m === selected ? 1 : 0.58;
+        ctx.fillRect(Math.round(xPos - width/2), 20, width, h - 40);
+        ctx.fillRect(Math.round(xNeg - width/2), 20, width, h - 40);
+        ctx.globalAlpha = 1;
       }
       ctx.fillStyle = '#cbd5e1';
       ctx.font = '12px sans-serif';
       ctx.fillText('m = 0', mid + 7, 15);
-      output('g-angle', isFinite(firstOrderAngle) ? 'φ₁ = ' + fmt(firstOrderAngle, 2) + '°' : '1-tartib maksimum yo‘q');
+      output('g-angle', isFinite(firstOrderAngle) ? 'φ(' + selected + ') = ' + fmt(firstOrderAngle, 2) + '°' : selected + '-tartib maksimum yo‘q');
     }
-    output('g-resolution', 'R₁ = ' + Math.round(count));
+    output('g-resolution', isFinite(firstOrderAngle) ? 'R = ' + selected * count : '—');
   }
 
   function calculateLab() {
@@ -153,7 +160,9 @@
     var order = Math.max(1, Math.round(number('lab-m', 1)));
     var result = byId('lab-result');
     if (!result) return;
-    if (distance <= 0 || x < 0 || x >= distance * 50) {
+    if (Array.from(byId('il-lab').querySelectorAll('input')).some(function (input) {
+      return !input.value || !input.checkValidity();
+    })) {
       result.textContent = 'Kiritilgan qiymatlarni tekshiring: L musbat, x esa tajriba geometriyasiga mos bo‘lsin.';
       return;
     }
@@ -217,66 +226,92 @@
 
   function setupPresentationTools() {
     var root = byId('il-presentation');
-    var theme = byId('il-theme');
-    var marker = byId('il-marker');
     var full = byId('il-fullscreen');
     var canvas = byId('il-draw-layer');
-    if (theme && root) theme.addEventListener('click', function () {
-      root.classList.toggle('il-dark');
-      theme.textContent = root.classList.contains('il-dark') ? '☀ Yorug‘ mavzu' : '◐ Qorong‘i mavzu';
-    });
-    if (full && root) full.addEventListener('click', function () {
-      if (document.fullscreenElement) {
-        document.exitFullscreen().catch(function () {});
-      } else if (root.requestFullscreen) {
-        root.requestFullscreen().catch(function () {});
-      }
-    });
-    if (!canvas || !marker) return;
     var ctx = canvas.getContext('2d');
-    var drawing = false;
+    var mode = '', drawing = false;
+    var theme = byId('il-theme');
+    var marker = byId('il-marker'), laser = byId('il-laser');
+    byId('25-1').open = true;
+    root.querySelectorAll('.il-toc a').forEach(function (link) {
+      link.onclick = function (event) {
+        var target = byId(link.hash.slice(1));
+        if (!target) return;
+        event.preventDefault();
+        var topic = target.closest('details');
+        if (topic) topic.open = true;
+        root.querySelectorAll('.il-toc a').forEach(function (a) { a.classList.toggle('selected', a === link); });
+        target.scrollIntoView({block:'start'});
+      };
+    });
+    function clear() { ctx.clearRect(0, 0, canvas.width, canvas.height); }
     function resize() {
-      var ratio = window.devicePixelRatio || 1;
+      if (!mode) return;
+      var ratio = Math.min(window.devicePixelRatio || 1, 2);
       canvas.width = Math.round(window.innerWidth * ratio);
       canvas.height = Math.round(window.innerHeight * ratio);
-      canvas.style.width = window.innerWidth + 'px';
-      canvas.style.height = window.innerHeight + 'px';
-      if (ctx) ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    }
-    function toggleMarker() {
-      var active = canvas.classList.toggle('is-active');
-      marker.classList.toggle('btn-teal', active);
-      marker.textContent = active ? '✕ Markerdan chiqish' : '✎ Marker';
-      if (active) resize();
-    }
-    marker.addEventListener('click', toggleMarker);
-    window.addEventListener('resize', resize);
-    document.addEventListener('keydown', function (event) {
-      if (event.key === 'Escape' && canvas.classList.contains('is-active')) toggleMarker();
-      if ((event.key === 'c' || event.key === 'C') && canvas.classList.contains('is-active') && ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
-    });
-    function point(event) { return { x: event.clientX, y: event.clientY }; }
-    canvas.addEventListener('pointerdown', function (event) {
-      if (!canvas.classList.contains('is-active') || !ctx) return;
-      drawing = true;
-      canvas.setPointerCapture(event.pointerId);
-      var p = point(event);
-      ctx.beginPath();
-      ctx.moveTo(p.x, p.y);
-      ctx.strokeStyle = '#ef4444';
+      ctx.setTransform(ratio,0,0,ratio,0,0);
+      ctx.lineCap = ctx.lineJoin = 'round';
       ctx.lineWidth = 4;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
+      ctx.strokeStyle = '#ef4444';
+    }
+    function select(tool) {
+      mode = mode === tool ? '' : tool;
+      drawing = false;
+      canvas.classList.toggle('is-active', !!mode);
+      marker.setAttribute('aria-pressed', String(mode === 'marker'));
+      laser.setAttribute('aria-pressed', String(mode === 'laser'));
+      resize();
+    }
+    theme.onclick = function () {
+      var dark = !root.classList.contains('il-dark') &&
+        (root.classList.contains('il-light') || document.documentElement.dataset.theme !== 'dark');
+      root.classList.toggle('il-dark', dark);
+      root.classList.toggle('il-light', !dark);
+    };
+    marker.onclick = function () { select('marker'); };
+    laser.onclick = function () { select('laser'); };
+    byId('il-clear').onclick = clear;
+    full.onclick = function () {
+      if (document.fullscreenElement) document.exitFullscreen();
+      else if (root.requestFullscreen && !root.classList.contains('il-expanded'))
+        root.requestFullscreen().catch(function () { root.classList.add('il-expanded'); });
+      else root.classList.toggle('il-expanded');
+    };
+    document.addEventListener('fullscreenchange', function () {
+      full.textContent = document.fullscreenElement ? '⛶ Chiqish' : '⛶ To‘liq ekran';
+      resize();
     });
-    canvas.addEventListener('pointermove', function (event) {
-      if (!drawing || !ctx) return;
-      var p = point(event);
-      ctx.lineTo(p.x, p.y);
-      ctx.stroke();
+    window.addEventListener('resize', resize);
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') { select(''); root.classList.remove('il-expanded'); }
+      if (mode && e.key.toLowerCase() === 'c') clear();
     });
-    function stop() { drawing = false; }
-    canvas.addEventListener('pointerup', stop);
-    canvas.addEventListener('pointercancel', stop);
+    canvas.onpointerdown = function (e) {
+      drawing = true;
+      canvas.setPointerCapture(e.pointerId);
+      ctx.beginPath();
+      ctx.moveTo(e.clientX,e.clientY);
+      canvas.onpointermove(e);
+    };
+    canvas.onpointermove = function (e) {
+      if (mode === 'laser') {
+        clear();
+        ctx.beginPath();
+        ctx.arc(e.clientX,e.clientY,8,0,Math.PI*2);
+        ctx.fillStyle = '#ff293b';
+        ctx.fill();
+        ctx.strokeStyle = '#fff';
+        ctx.stroke();
+      } else if (drawing) {
+        ctx.lineTo(e.clientX,e.clientY);
+        ctx.stroke();
+      }
+    };
+    canvas.onpointerup = canvas.onpointercancel = canvas.onpointerleave = function () {
+      drawing = false;
+      if (mode === 'laser') clear();
+    };
   }
 
   function init() {
@@ -285,7 +320,7 @@
       var el = byId(id);
       if (el) el.addEventListener('input', drawYoung);
     });
-    ['g-d', 'g-lambda', 'g-n', 'g-white'].forEach(function (id) {
+    ['g-d', 'g-lambda', 'g-n', 'g-m', 'g-white'].forEach(function (id) {
       var el = byId(id);
       if (el) el.addEventListener('input', drawGrating);
       if (el) el.addEventListener('change', drawGrating);

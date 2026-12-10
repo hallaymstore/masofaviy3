@@ -444,7 +444,7 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
         [role === 'talaba' ? user.groupId ?? 0 : null, role === 'oqituvchi' ? user.teacherId ?? 0 : null, todayWd]
       ),
       query<{ title: string; body: string; created_at: Date }>(
-        'SELECT title, body, created_at FROM announcements ORDER BY is_pinned DESC, created_at DESC LIMIT 4'
+        'SELECT title, body, created_at FROM announcements WHERE NOT is_task ORDER BY is_pinned DESC, created_at DESC LIMIT 4'
       ),
       role === 'talaba'
         ? query<{ student_id_number: string; faculty_name: string; specialty_name: string; group_name: string; course_label: string; education_form: string; academic_status: string }>(
@@ -2418,7 +2418,7 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
     const qObj = (req.query || {}) as { ok?: string; err?: string };
     const isStaff = user.primaryRole !== 'talaba';
     const [anns, reqs] = await Promise.all([
-      query<{ title: string; body: string; created_at: Date }>('SELECT title, body, created_at FROM announcements ORDER BY is_pinned DESC, created_at DESC LIMIT 20'),
+      query<{ title: string; body: string; created_at: Date }>('SELECT title, body, created_at FROM announcements WHERE NOT is_task ORDER BY is_pinned DESC, created_at DESC LIMIT 20'),
       query<{ id: number; subject_text: string; body: string; status: string; resolution_note: string; author_name: string; file_id: string | null; created_at: Date }>(
         `SELECT r.id, r.subject_text, r.body, r.status, r.resolution_note, u.full_name AS author_name, r.file_id, r.created_at
          FROM student_requests r JOIN users u ON u.id = r.user_id

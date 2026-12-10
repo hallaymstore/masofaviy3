@@ -1,5 +1,6 @@
+import { playbackLevel, voiceGate } from '../media/stage-policy.js';
 import { Device } from 'mediasoup-client';
-import type { RtpCapabilities, Transport } from 'mediasoup-client/lib/types';
+import type { RtpCapabilities, Transport } from 'mediasoup-client/types';
 
 declare global {
   interface Window {
@@ -60,20 +61,25 @@ class LiveRoomClient {
   private lastParticipants: any[] = [];
   private activeSpeakerPeerId = '';
   private activeSpeakerTimer: number | null = null;
-  private activeSpeakerCandidatePeerId = '';
-  private activeSpeakerCandidateSince = 0;
-  private activeSpeakerLastSeenAt = 0;
-  private stageFocusTimer: number | null = null;
-  private pinnedPeerId = '';
+  private stagePeerId = '';
+  private cameras = new Map<string, {userId: number; peerId: string; ownerIsHost: boolean; mediaTag: string}>();
+  private refreshing = false;
+  private refreshNeeded = false;
+  private pinnedUserId = '';
 
   constructor(cfg: RoomConfig) {
     this.cfg = cfg;
     this.micPermitted = true;
     this.cameraPermitted = cfg.isHost;
     try {
-      this.pinnedPeerId = window.localStorage.getItem('hallaym:room-pin:' + cfg.roomId) || '';
+      this.pinnedUserId = window.localStorage.getItem('hallaym:room-pin:' + cfg.roomId) || '';
     } catch {}
-    this.stageFocusTimer = window.setInterval(() => this.updateStageFocus(), 350);
+    const grid = document.getElementById('stageRosterGrid');
+    let delay = 0;
+    grid?.addEventListener('scroll', () => {
+      clearTimeout(delay);
+      delay = window.setTimeout(() => this.refreshCameras(), 150);
+    }, { passive: true });
   }
 
   private setStatus(text: string) {
@@ -123,7 +129,7 @@ class LiveRoomClient {
     const hasCamera = cams.length > 0;
     stage.classList.toggle('has-screen', hasScreen);
     stage.classList.toggle('single-video', !hasScreen && !hasBoard && cams.length === 1);
-    stage.classList.toggle('multi-video', !hasScreen && !hasBoard && cams.length > 1);
+    this.updateStageFocus();
     if (stageBox) {
       stageBox.classList.toggle('has-screen', hasScreen);
       stageBox.classList.toggle('has-board', hasBoard);
@@ -134,10 +140,10 @@ class LiveRoomClient {
   private rebalanceRemoteVolumes() {
     const audios = Array.from(document.querySelectorAll<HTMLAudioElement>('#stageVideos audio'));
     const studentCount = Math.max(1, audios.filter((a) => a.dataset.ownerRole !== 'host').length);
-    const studentMix = Math.min(0.72, 0.9 / Math.sqrt(Math.min(6, studentCount)));
+
     for (const a of audios) {
       const isHostVoice = a.dataset.ownerRole === 'host';
-      const vol = isHostVoice ? 0.96 : studentMix * this.duckFactor;
+      const vol = playbackLevel(isHostVoice, studentCount, this.duckFactor);
       a.muted = this.speakerMuted || vol <= 0.001;
       a.volume = Math.max(0, Math.min(1, vol));
     }
@@ -199,7 +205,7 @@ class LiveRoomClient {
       lp.Q.value = 0.7;
 
       const gateGain = ctx.createGain();
-      gateGain.gain.value = 1;
+      gateGain.gain.value = 0;
 
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 512;
@@ -240,7 +246,7 @@ class LiveRoomClient {
       const remEndBin = Math.min(remBins.length - 1, Math.ceil(4000 / binHz));
 
       let suppressUntil = 0;
-      let lastVoiceTs = Date.now();
+      let lastVoiceTs = 0;
       let lastRemoteAudioTs = 0;
 
       this.acousticTimer = window.setInterval(() => {
@@ -311,10 +317,10 @@ class LiveRoomClient {
         }
 
         // Clean zero-floor noise-gate when idle; snap open in 8ms on real voice
-        if (voiceAvg >= 14) {
+        if (voiceAvg >= voiceGate.open) {
           lastVoiceTs = now;
           gateGain.gain.setTargetAtTime(1.0, ctx.currentTime, 0.008);
-        } else if (now - lastVoiceTs > 260) {
+        } else if (now - lastVoiceTs > voiceGate.holdMs) {
           gateGain.gain.setTargetAtTime(0, ctx.currentTime, 0.015);
         }
 
@@ -384,6 +390,11 @@ class LiveRoomClient {
           : [];
 
         this.consumers.clear();
+        this.cameras.clear();
+        this.stagePeerId = joinRes.stagePeerId || '';
+        this.audioOnly = profile === 'ultra_lite';
+        const self = document.querySelector<HTMLVideoElement>('[data-producer-id="local-cam"]');
+        if (self) self.dataset.ownerPeerId = this.peerId;
         for (const pid of [...this.remoteAudioStreams.keys()]) {
           this.detachRemoteAudioMonitor(pid);
         }
@@ -419,7 +430,8 @@ class LiveRoomClient {
           }
         }
         for (const pr of joinRes.existingProducers || []) {
-          await this.consume(pr.producerId);
+          if (pr.kind === 'video') this.cameras.set(pr.producerId, pr);
+          else await this.consume(pr.producerId);
         }
         this.renderParticipants(joinRes.participants || []);
         if (joinRes.hasSlide) {
@@ -454,21 +466,25 @@ class LiveRoomClient {
       }
 
       if (msg.type === 'newProducer') {
-        await this.consume(msg.producerId);
+        if (msg.kind === 'video') {
+          this.cameras.set(msg.producerId, msg);
+          this.refreshCameras();
+        } else await this.consume(msg.producerId);
       } else if (msg.type === 'consumerClosed' || msg.type === 'producerClosed') {
+        this.cameras.delete(msg.producerId);
         this.removeMediaElement(msg.producerId);
         if (msg.consumerId) this.consumers.delete(msg.consumerId);
       } else if (msg.type === 'peerJoined' || msg.type === 'peerLeft' || msg.type === 'participantsUpdated') {
-        this.renderParticipants(msg.participants || []);
-      } else if (msg.type === 'activeSpeaker' || msg.type === 'speakerActivity') {
-        const nextSpeakerPeerId = String(msg.peerId || '');
-        const now = Date.now();
-        const speakerWasIdle = now - this.activeSpeakerLastSeenAt > 1500;
-        if (nextSpeakerPeerId && (nextSpeakerPeerId !== this.activeSpeakerCandidatePeerId || speakerWasIdle)) {
-          this.activeSpeakerCandidatePeerId = nextSpeakerPeerId;
-          this.activeSpeakerCandidateSince = now;
+        if (msg.type === 'peerLeft') {
+          for (const [id, cam] of this.cameras) if (cam.peerId === msg.peerId) this.cameras.delete(id);
         }
-        this.activeSpeakerLastSeenAt = now;
+        this.renderParticipants(msg.participants || []);
+      } else if (msg.type === 'stageFocus') {
+        this.stagePeerId = String(msg.peerId || '');
+        this.updateStageFocus();
+        this.refreshCameras();
+      } else if (msg.type === 'activeSpeaker') {
+        const nextSpeakerPeerId = String(msg.peerId || '');
         this.activeSpeakerPeerId = nextSpeakerPeerId;
         if (this.activeSpeakerTimer) clearTimeout(this.activeSpeakerTimer);
         this.activeSpeakerTimer = window.setTimeout(() => {
@@ -554,11 +570,6 @@ class LiveRoomClient {
     if (!stage) return;
     const mediaTag = String(data.mediaTag || (data.kind === 'video' ? 'camera' : 'mic'));
     const ownerKey = String(data.userId || data.peerId || producerId);
-    if (data.kind === 'video' && mediaTag !== 'screen') {
-      const remoteVideos = stage.querySelectorAll('video[data-media-tag="camera"]:not([data-producer-id^="local-"])');
-      if (remoteVideos.length >= 8) return;
-    }
-
     const consumer = await this.recvTransport.consume({
       id: data.consumerId,
       producerId: data.producerId,
@@ -793,6 +804,7 @@ class LiveRoomClient {
       btn.textContent = this.audioOnly ? '🎧 Audio rejim: Yoniq' : '🎧 Audio rejim';
     }
     await this.rpc('setProfile', { profile: nextProfile }).catch(() => {});
+    this.refreshCameras();
   }
 
   private async refreshLiveAttendance() {
@@ -839,7 +851,7 @@ class LiveRoomClient {
     if (!this.cfg.isHost) return;
     if (!this.producers.has('screen') && !this.producers.has('camera')) return;
     const vid = (document.querySelector('#stageVideos video[data-media-tag="screen"]') ||
-      document.querySelector('#stageVideos video')) as HTMLVideoElement | null;
+      document.querySelector('#stageVideos video.is-stage-main')) as HTMLVideoElement | null;
     if (!vid || vid.videoWidth === 0) return;
     const canvas = document.createElement('canvas');
     canvas.width = 640;
@@ -864,43 +876,90 @@ class LiveRoomClient {
   }
 
   private togglePin(peerId: string) {
-    this.pinnedPeerId = this.pinnedPeerId === peerId ? '' : peerId;
+    this.pinnedUserId = this.pinnedUserId === peerId ? '' : peerId;
     try {
-      if (this.pinnedPeerId) window.localStorage.setItem('hallaym:room-pin:' + this.cfg.roomId, this.pinnedPeerId);
+      if (this.pinnedUserId) window.localStorage.setItem('hallaym:room-pin:' + this.cfg.roomId, this.pinnedUserId);
       else window.localStorage.removeItem('hallaym:room-pin:' + this.cfg.roomId);
     } catch {}
     this.updateStageFocus();
     this.renderParticipants(this.lastParticipants);
   }
 
+  // Serialize subscription changes so a fast swipe cannot leak SFU consumers.
+  private async refreshCameras() {
+    if (!this.recvTransport || this.recvTransport.closed) return;
+    if (this.refreshing) { this.refreshNeeded = true; return; }
+    this.refreshing = true;
+    try {
+      const grid = document.getElementById('stageRosterGrid');
+      const visible = new Set<string>();
+      if (grid) {
+        const bounds = grid.getBoundingClientRect();
+        for (const el of grid.querySelectorAll<HTMLElement>('[data-user-id]')) {
+          const r = el.getBoundingClientRect();
+          if (r.right > bounds.left && r.left < bounds.right) visible.add(el.dataset.userId!);
+        }
+      }
+      const wanted = new Set<string>();
+      const candidates: [string, number][] = [];
+      for (const [id, cam] of this.cameras) {
+        if (this.audioOnly || Number(cam.userId) === this.cfg.userId) continue;
+        if (cam.ownerIsHost || cam.mediaTag === 'screen') wanted.add(id);
+        else candidates.push([id, String(cam.userId) === this.pinnedUserId ? 0 :
+          cam.peerId === this.stagePeerId ? 1 : visible.has(String(cam.userId)) ? 2 : 3]);
+      }
+      const budget = this.lastParticipants.length >= 15 ? 3 : window.innerWidth < 700 ? 4 : 8;
+      candidates.sort((a,b) => a[1] - b[1]).slice(0, budget).forEach(([id]) => wanted.add(id));
+      for (const [id,c] of this.consumers) {
+        if (c.kind !== 'video') continue;
+        if (wanted.delete(c.producerId)) continue;
+        this.consumers.delete(id);
+        c.close();
+        this.removeMediaElement(c.producerId);
+        await this.rpc('releaseVideo', { consumerId: id }).catch(() => {});
+      }
+      for (const id of wanted) {
+        if (this.refreshNeeded) break;
+        if (this.cameras.has(id)) await this.consume(id).catch(() => {});
+      }
+    } finally {
+      this.refreshing = false;
+      if (this.refreshNeeded) {
+        this.refreshNeeded = false;
+        void this.refreshCameras();
+      }
+    }
+  }
+
   private updateStageFocus() {
     const stage = document.getElementById('stageVideos');
     if (!stage) return;
     const videos = Array.from(stage.querySelectorAll<HTMLVideoElement>('video[data-media-tag="camera"]'));
-    if (!videos.length) return;
-    const findUserVideo = (userId: string) => videos.find((v) => v.dataset.ownerUserId === userId);
-    const findPeerVideo = (peerId: string) => videos.find((v) => v.dataset.ownerPeerId === peerId);
-    const hostVideo = videos.find((v) => v.dataset.ownerRole === 'host');
-    const hasScreen = Boolean(stage.querySelector('video[data-media-tag="screen"]'));
-    const slideBox = document.getElementById('stageSlideBox');
-    const hasBoard = Boolean(slideBox && !slideBox.classList.contains('hidden'));
-    let mainVideo = this.pinnedPeerId ? findUserVideo(this.pinnedPeerId) : undefined;
-    if (!mainVideo && !this.pinnedPeerId &&
-        this.activeSpeakerCandidatePeerId &&
-        Date.now() - this.activeSpeakerLastSeenAt < 1500 &&
-        Date.now() - this.activeSpeakerCandidateSince >= 3500) {
-      mainVideo = findPeerVideo(this.activeSpeakerCandidatePeerId);
-    }
-    if (!mainVideo) mainVideo = hostVideo || videos[0];
-    if (hasScreen || hasBoard) mainVideo = hostVideo || videos[0];
-    stage.classList.toggle('has-stage-focus', videos.length > 1 && !hasScreen && !hasBoard);
-    for (let i = 0; i < videos.length; i++) {
-      const video = videos[i];
-      const isMain = video === mainVideo;
-      video.classList.toggle('is-stage-main', isMain);
-      video.classList.toggle('is-stage-thumb', !isMain);
-      video.style.setProperty('--stage-thumb-index', String(i));
-    }
+    const host = videos.find(v => v.dataset.ownerRole === 'host');
+    const sharing = stage.querySelector('[data-media-tag="screen"]') ||
+      document.querySelector('#stageSlideBox:not(.hidden)');
+    const pinned = videos.find(v => v.dataset.ownerUserId === this.pinnedUserId);
+    const speaker = this.stagePeerId && videos.find(v => v.dataset.ownerPeerId === this.stagePeerId);
+    const main = sharing ? host : pinned || speaker || host;
+    for (const v of videos) v.classList.toggle('is-stage-main', v === main);
+    stage.classList.toggle('waiting-host', !sharing && !main);
+    const streams = new Map(videos.map(v => [v.dataset.ownerUserId, v.srcObject]));
+    document.querySelectorAll<HTMLElement>('#stageRosterGrid [data-user-id]').forEach(tile => {
+      const stream = streams.get(tile.dataset.userId);
+      const wrap = tile.querySelector('.roster-avatar-wrap');
+      let preview = wrap?.querySelector('video');
+      if (!wrap || !stream) { preview?.remove(); return; }
+      if (!preview) {
+        preview = document.createElement('video');
+        preview.muted = true;
+        preview.playsInline = preview.autoplay = true;
+        wrap.appendChild(preview);
+      }
+      if (preview.srcObject !== stream) {
+        preview.srcObject = stream;
+        preview.play().catch(() => {});
+      }
+    });
   }
 
   private makeIndPill(kind: 'mic' | 'cam', on: boolean): HTMLElement {
@@ -983,12 +1042,14 @@ class LiveRoomClient {
     // 1. Render Stage Visual Roster Grid (Online crisp + Offline dark shadow veil + HEMIS avatars + mic/cam indicators)
     const grid = document.getElementById('stageRosterGrid');
     if (grid) {
+      const previousScroll = grid.scrollLeft;
       grid.innerHTML = '';
       for (const p of merged) {
         const tile = document.createElement('div');
         const speaking = Boolean(p.speaking) || (Boolean(p.peerId) && p.peerId === this.activeSpeakerPeerId);
         tile.className = `roster-tile ${p.online ? 'is-online' : 'is-offline'}${speaking ? ' is-speaking' : ''}${p.isHost ? ' is-host' : ''}`;
         if (p.peerId) tile.dataset.rosterPeer = p.peerId;
+        tile.dataset.userId = String(p.userId);
         tile.dataset.serverSpeaking = p.speaking ? '1' : '0';
 
         const avWrap = document.createElement('div');
@@ -1041,12 +1102,13 @@ class LiveRoomClient {
 
         tile.appendChild(info);
 
-        if ((p.online && p.camOn && p.peerId) || this.pinnedPeerId === String(p.userId)) {
+        if ((p.online && p.camOn && p.peerId) || this.pinnedUserId === String(p.userId)) {
           const pin = document.createElement('button');
           pin.type = 'button';
           pin.className = 'roster-pin-btn';
-          pin.textContent = this.pinnedPeerId === String(p.userId) ? '📌 Qadab qo‘yilgan' : '📌 Pin';
-          pin.setAttribute('aria-pressed', this.pinnedPeerId === String(p.userId) ? 'true' : 'false');
+          pin.textContent = this.pinnedUserId === String(p.userId) ? 'Yechish' : 'Qadash';
+          pin.title = pin.textContent + ' · ' + p.fullName;
+          pin.setAttribute('aria-pressed', this.pinnedUserId === String(p.userId) ? 'true' : 'false');
           pin.addEventListener('click', (event) => {
             event.stopPropagation();
             this.togglePin(String(p.userId));
@@ -1056,7 +1118,10 @@ class LiveRoomClient {
 
         grid.appendChild(tile);
       }
+      grid.scrollLeft = previousScroll;
     }
+    this.updateStageFocus();
+    void this.refreshCameras();
 
     // 2. Render Right Sidebar Participants Panel
     const box = document.getElementById('participantsList');
@@ -1141,8 +1206,6 @@ class LiveRoomClient {
   private cleanup() {
     if (this.hbTimer) clearInterval(this.hbTimer);
     if (this.acousticTimer) clearInterval(this.acousticTimer);
-    if (this.stageFocusTimer) clearInterval(this.stageFocusTimer);
-    this.stageFocusTimer = null;
     for (const entry of this.producers.values()) {
       try { entry.cleanup(); entry.prod.close(); } catch {}
     }
@@ -1283,7 +1346,9 @@ class LiveRoomClient {
 
     document.getElementById('mediaProfileSelect')?.addEventListener('change', (e) => {
       const val = (e.target as HTMLSelectElement).value;
-      void this.rpc('setProfile', { profile: val });
+      this.audioOnly = val === 'ultra_lite';
+      document.getElementById('stageBox')?.classList.toggle('audio-only-mode', this.audioOnly);
+      void this.rpc('setProfile', { profile: val }).then(() => this.refreshCameras()).catch(() => {});
     });
 
     const wireChatForm = (formId: string, inputId: string, channelId?: string) => {
