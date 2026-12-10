@@ -1,3 +1,4 @@
+import { captureTeachingRegion, scopedBrowserRequired, scopedCaptureSupported } from './live-lab-capture.js';
 import { playbackLevel, voiceGate } from '../media/stage-policy.js';
 import { Device } from 'mediasoup-client';
 import type { RtpCapabilities, Transport } from 'mediasoup-client/types';
@@ -66,6 +67,10 @@ class LiveRoomClient {
   private refreshing = false;
   private refreshNeeded = false;
   private pinnedUserId = '';
+  private screenPending = false;
+  private scopedScreen = false;
+  private screenEpoch = 0;
+  private roomClosed = false;
 
   constructor(cfg: RoomConfig) {
     this.cfg = cfg;
@@ -509,11 +514,14 @@ class LiveRoomClient {
         this.hideRemoteSlide();
       } else if (msg.type === 'roomClosed') {
         this.setStatus('Dars yakunlandi');
+        this.roomClosed = true;
         this.cleanup();
       }
     };
 
     this.ws.onclose = () => {
+      if (this.roomClosed) return;
+      if (this.scopedScreen || this.screenPending) { void this.stopScreen(); this.setRoomToolsStatus('Aloqa uzildi. Qayta ulangach sahnani yana ulashingiz mumkin.'); }
       this.setStatus('Aloqa uzildi — qayta ulanilmoqda...');
       if (this.hbTimer) clearInterval(this.hbTimer);
       window.setTimeout(() => {
@@ -733,47 +741,192 @@ class LiveRoomClient {
     this.renderParticipants(this.lastParticipants);
   }
 
-  public async toggleScreen() {
-    if (!this.cfg.isHost) return;
-    const existing = this.producers.get('screen');
-    if (existing) {
-      await this.rpc('closeProducer', { producerId: existing.prod.id }).catch(() => {});
-      existing.cleanup();
-      existing.prod.close();
+  private setRoomToolsStatus(message: string): void {
+    const el = document.getElementById('roomLabStatus');
+    if (el) el.textContent = message;
+  }
+
+  private async stopScreen(): Promise<void> {
+    this.screenEpoch++;
+    const entry = this.producers.get('screen');
+    this.scopedScreen = false;
+    // Stop capturing immediately, even when the signaling server is slow.
+    if (entry) {
       this.producers.delete('screen');
+      const producerId = entry.prod.id;
+      entry.cleanup();
+      entry.prod.close();
       this.removeMediaElement('local-screen');
       this.syncMediaButtons();
+      await this.rpc('closeProducer', {producerId}).catch(() => {});
+    }
+    this.syncMediaButtons();
+  }
+
+  private async startScreen(target?: HTMLElement): Promise<void> {
+    if (!this.cfg.isHost || this.screenPending || this.producers.has('screen') || this.roomClosed) return;
+    if (!this.device.loaded || this.ws?.readyState !== WebSocket.OPEN) {
+      const text = 'Jonli darsga ulanishni kuting, keyin yana bosing.';
+      if (target) this.setRoomToolsStatus(text); else alert(text);
       return;
     }
-    await this.setupSendTransport();
-    // Request display media without mic-echo loop (screen audio disabled by default unless needed)
-    const stream = await navigator.mediaDevices.getDisplayMedia({
-      video: { frameRate: { ideal: 15, max: 24 } },
-      audio: false
-    });
-    const vTrack = stream.getVideoTracks()[0];
-    const prod = await this.sendTransport!.produce({ track: vTrack, appData: { mediaTag: 'screen' } });
-    this.producers.set('screen', { prod, cleanup: () => vTrack.stop() });
+    const epoch = ++this.screenEpoch;
+    const current = () => this.screenEpoch === epoch && !this.roomClosed;
+    let stream: MediaStream | undefined;
+    let pendingProducer: any;
+    this.screenPending = true;
+    this.syncMediaButtons();
+    try {
+      if (target) {
+        this.setRoomToolsStatus('Brauzer so‘raganda «Shu varaq»ni tanlab, ruxsat bering.');
+        stream = await captureTeachingRegion(target, current);
+      } else {
+        if (!navigator.mediaDevices?.getDisplayMedia) throw new Error('Bu qurilmada ekran ulashish mavjud emas.');
+        stream = await navigator.mediaDevices.getDisplayMedia({video:{frameRate:{ideal:15,max:24}},audio:false});
+      }
+      const vTrack = stream.getVideoTracks()[0];
+      if (!vTrack || !current() || vTrack.readyState !== 'live') return;
+      await this.setupSendTransport();
+      if (!current() || vTrack.readyState !== 'live') return;
+      // Only now send the track to the SFU: permission and clipping have both completed.
+      pendingProducer = await this.sendTransport!.produce({track:vTrack, appData:{mediaTag:'screen'}});
+      if (!current() || vTrack.readyState !== 'live') return;
 
-    const stage = document.getElementById('stageVideos');
-    if (stage) {
-      stage.querySelectorAll('[data-producer-id="local-screen"], video[data-media-tag="screen"]').forEach((el) => el.remove());
-      const v = document.createElement('video');
-      v.autoplay = true;
-      v.muted = true;
-      v.playsInline = true;
-      v.dataset.producerId = 'local-screen';
-      v.dataset.mediaTag = 'screen';
-      v.dataset.ownerUserId = String(this.cfg.userId || this.peerId || 'host');
-      v.dataset.ownerRole = 'host';
-      v.srcObject = stream;
-      stage.appendChild(v);
-      this.syncStageLayout();
+      const capturedStream = stream;
+      this.producers.set('screen', {prod:pendingProducer, cleanup:() => capturedStream.getTracks().forEach(t => t.stop())});
+      this.scopedScreen = Boolean(target);
+      pendingProducer=undefined;
+      stream=undefined; // ownership is now in producers
+      const stage = document.getElementById('stageVideos');
+      if (stage) {
+        this.removeMediaElement('local-screen');
+        const preview = document.createElement('video');
+        preview.autoplay = true; preview.muted = true; preview.playsInline = true;
+        preview.dataset.producerId = 'local-screen';
+        preview.dataset.mediaTag = 'screen';
+        preview.dataset.ownerUserId = String(this.cfg.userId || this.peerId || 'host');
+        preview.dataset.ownerRole = 'host';
+        preview.srcObject = capturedStream;
+        stage.appendChild(preview);
+        this.syncStageLayout();
+        preview.play().catch(() => {});
+      }
+      vTrack.addEventListener('ended', () => {
+        if (this.producers.get('screen')?.prod?.track !== vTrack) return;
+        void this.stopScreen();
+        if (target) this.setRoomToolsStatus('Brauzer ekran uzatishni to‘xtatdi.');
+      }, {once:true});
+      if (target) this.setRoomToolsStatus('Jonli uzatilmoqda: talabalar faqat sahnani ko‘ryapti. LAB va doskani almashtira olasiz.');
+    } catch (error) {
+      if (!current()) return;
+      const unsupported = error instanceof Error && error.message === scopedBrowserRequired;
+      const reason = error instanceof DOMException
+        ? 'Brauzer ruxsat bermadi yoki tanlash bekor qilindi.'
+        : error instanceof Error && (unsupported || /uzatilmadi|ulashish mavjud emas/.test(error.message))
+          ? error.message : 'Ekran uzatilmadi. Qayta urinib ko‘ring.';
+      if (target) this.setRoomToolsStatus(reason); else alert(reason);
+    } finally {
+      if (pendingProducer) {
+        const producerId = pendingProducer.id;
+        pendingProducer.close();
+        void this.rpc('closeProducer', {producerId}).catch(() => {});
+      }
+      stream?.getTracks().forEach(t => t.stop());
+      this.screenPending = false;
+      this.syncMediaButtons();
     }
+  }
 
-    vTrack.onended = () => {
-      if (this.producers.has('screen')) void this.toggleScreen();
+  public async toggleScreen(): Promise<void> {
+    if (!this.cfg.isHost) return;
+    if (this.producers.has('screen')) {
+      await this.stopScreen();
+      this.setRoomToolsStatus('Uzatish to‘xtatildi.');
+    } else await this.startScreen();
+  }
+
+  private bindRoomTools(): void {
+    const dialog = document.getElementById('roomLabTools') as HTMLDialogElement | null;
+    const capture = document.getElementById('roomLabCapture');
+    const lab = document.getElementById('roomLabFrame') as HTMLIFrameElement | null;
+    const board = document.getElementById('roomBoardFrame') as HTMLIFrameElement | null;
+    const chooser = document.getElementById('roomLabSelect') as HTMLSelectElement | null;
+    const subject = document.getElementById('roomLabSubject') as HTMLSelectElement | null;
+    const query = document.getElementById('roomLabSearch') as HTMLInputElement | null;
+    const fallback = document.getElementById('roomLabExternal') as HTMLAnchorElement | null;
+    const labBtn = document.getElementById('roomLabMode');
+    const boardBtn = document.getElementById('roomBoardMode');
+    if (!this.cfg.isHost || !dialog || !capture || !lab || !board || !chooser || !subject || !query || !fallback) return;
+    const options = Array.from(chooser.options);
+    const safeSetFrame = (frame: HTMLIFrameElement, src: string) => {
+      if (!src) return;
+      const url = new URL(src, location.origin);
+      if (url.origin !== location.origin || frame.getAttribute('src') === src) return;
+      frame.src = src;
     };
+    const showMode = (kind: 'lab' | 'board') => {
+      lab.hidden = kind !== 'lab'; board.hidden = kind !== 'board';
+      const filter = document.getElementById('roomLabFilters');
+      if (filter) filter.hidden = kind !== 'lab';
+      labBtn?.setAttribute('aria-pressed', String(kind === 'lab'));
+      boardBtn?.setAttribute('aria-pressed', String(kind === 'board'));
+      const src = kind === 'lab' ? chooser.value : board.dataset.src || '';
+      safeSetFrame(kind === 'lab' ? lab : board, src);
+      fallback.href = src;
+      fallback.hidden = !src || scopedCaptureSupported();
+    };
+    const updateOptions = () => {
+      const words = query.value.toLowerCase().replace(/['`‘’ʻʼ]/g,'').replace(/[^a-zа-яёқғҳў0-9]+/g,' ').trim().split(' ');
+      const old = chooser.value;
+      for (const option of options) {
+        const text = option.dataset.search || '';
+        option.hidden = !((subject.value === 'all' || subject.value === option.dataset.subject) && words.every(w => text.includes(w)));
+        option.disabled = option.hidden;
+      }
+      const next = options.find(o => o.value === old && !o.hidden) || options.find(o => !o.hidden);
+      // Filtering alone must not seize or reload the teacher's current experiment.
+      chooser.value = next?.value ?? '';
+    };
+    const share = () => {
+      if (this.scopedScreen) return;
+      if (this.producers.has('screen')) {
+        this.setRoomToolsStatus('Oddiy ekran ulashilmoqda. Avval uni to‘xtating, keyin faqat LAB yoki doskani uzating.');
+        return;
+      }
+      if (!scopedCaptureSupported()) {
+        this.setRoomToolsStatus(scopedBrowserRequired);
+        fallback.hidden = false;
+        return;
+      }
+      void this.startScreen(capture);
+    };
+    const open = (kind: 'lab'|'board') => {
+      if (this.roomClosed) return;
+      if (!dialog.open) dialog.showModal();
+      showMode(kind);
+      share();
+    };
+    document.getElementById('btnRoomLab')?.addEventListener('click', () => open('lab'));
+    document.getElementById('btnRoomBoard')?.addEventListener('click', () => open('board'));
+    document.getElementById('roomLabStart')?.addEventListener('click', share);
+    document.getElementById('roomLabStop')?.addEventListener('click', () => {
+      void this.stopScreen(); this.setRoomToolsStatus('Uzatish to‘xtatildi. Sahna sizda ochiq qoladi.');
+    });
+    document.getElementById('roomLabClose')?.addEventListener('click', () => dialog.close());
+    dialog.addEventListener('close', () => {
+      if (this.scopedScreen || this.screenPending) void this.stopScreen();
+    });
+    labBtn?.addEventListener('click', () => showMode('lab'));
+    boardBtn?.addEventListener('click', () => showMode('board'));
+    chooser.addEventListener('change', () => showMode('lab'));
+    subject.addEventListener('change', updateOptions);
+    query.addEventListener('input', updateOptions);
+    query.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && chooser.value) { e.preventDefault(); showMode('lab'); }
+    });
+    window.addEventListener('pagehide', () => {
+      if (this.scopedScreen || this.screenPending) void this.stopScreen();
+    });
     this.syncMediaButtons();
   }
 
@@ -1201,9 +1354,17 @@ class LiveRoomClient {
       sBtn.classList.toggle('is-on', on);
       sBtn.textContent = on ? '🖥 To‘xtatish' : '🖥 Ekran';
     }
+    const startTools = document.getElementById('roomLabStart') as HTMLButtonElement | null;
+    const stopTools = document.getElementById('roomLabStop') as HTMLButtonElement | null;
+    if (startTools) startTools.disabled = this.screenPending || this.scopedScreen;
+    if (stopTools) stopTools.hidden = !this.scopedScreen;
+    if (sBtn instanceof HTMLButtonElement) sBtn.disabled = this.screenPending;
   }
 
   private cleanup() {
+    this.screenEpoch++;
+    this.scopedScreen = false;
+    (document.getElementById('roomLabTools') as HTMLDialogElement | null)?.close();
     if (this.hbTimer) clearInterval(this.hbTimer);
     if (this.acousticTimer) clearInterval(this.acousticTimer);
     for (const entry of this.producers.values()) {
@@ -1218,6 +1379,7 @@ class LiveRoomClient {
   }
 
   public bindControls() {
+    this.bindRoomTools();
     document.getElementById('btnMic')?.addEventListener('click', () => void this.toggleMic());
     document.getElementById('btnCam')?.addEventListener('click', () => void this.toggleCamera());
     document.getElementById('btnScreen')?.addEventListener('click', () => void this.toggleScreen());

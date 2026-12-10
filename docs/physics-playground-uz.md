@@ -16,3 +16,5 @@ npm run build && npm test
 ```
 
 `scenes.json`, `guided.json`, and `labels.txt` are the localization inputs. The generator validates all preset IDs, exercise IDs, target scenes, and localized instruction step counts against the pinned upstream source. Both frame and metadata are generated TypeScript, while isolated JavaScript, CSS and fonts are committed under `public/lab-physics`. Runtime builds need no external downloads for these assets. Do not serve a raw upstream HTML file from the public static directory.
+
+Yangilanish: 7 yo‘nalishning formulalar bo‘limidagi 78 izoh va jonli formulalar yonidagi 108 xabar o‘zbekchalashtirildi. 27 mashqning natija xabarlari o‘lchov qiymatlari va shartlarini saqlagan holda tarjima qilindi. Tahlil hikoyasining ayrim batafsil hodisa matnlari va yordam yozuvlari inglizcha qolishi mumkin. Video/CSV va saqlangan holatlar studiyasi hanuz alohida.

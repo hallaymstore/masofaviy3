@@ -18,7 +18,7 @@ test('category and instant query normalize Uzbek apostrophes and match all terms
   assert.deepEqual(physics.map(e => e.id), ['circuit-bench']);
   assert.ok(LAB_ENTRIES.some(e => labSearchMatches(e, 'all', 'toʻlqin optika')));
   assert.ok(!LAB_ENTRIES.some(e => labSearchMatches(e, 'kimyo', 'tok qarshilik')));
-  assert.equal(LAB_ENTRIES.filter(e => labSearchMatches(e, 'geometriya', '')).length, 1);
+  assert.equal(LAB_ENTRIES.filter(e => labSearchMatches(e, 'geometriya', '')).length, 3);
 });
 
 test('all 80 localized Physics Playground experiments have separate searchable entries', () => {
@@ -46,5 +46,12 @@ test('chemistry benches can be found separately by their topic', () => {
   for (const [q,id] of cases) {
     assert.ok(LAB_ENTRIES.some(e => e.id === id && labSearchMatches(e,'kimyo',q)));
   }
-  assert.equal(LAB_ENTRIES.filter(e => e.subject === 'kimyo').length,5);
+  assert.equal(LAB_ENTRIES.filter(e => e.subject === 'kimyo').length,8);
+});
+
+test('added mathematics, geometry, Earth science and astronomy modules are independently searchable', () => {
+  assert.ok(LAB_ENTRIES.some(e => e.id === 'edu-pythagoras' && labSearchMatches(e,'geometriya','pifagor kvadrat')));
+  assert.ok(LAB_ENTRIES.some(e => e.id === 'edu-fraction-wall' && labSearchMatches(e,'matematika','kasr')));
+  assert.ok(LAB_ENTRIES.some(e => e.id === 'edu-water-cycle' && labSearchMatches(e,'yer-fanlari','buglanish')));
+  assert.ok(LAB_ENTRIES.some(e => e.id === 'edu-moon-phases' && labSearchMatches(e,'astronomiya','oy faza')));
 });

@@ -81,10 +81,10 @@ export async function buildApp() {
   });
 
   const isolatedLabAssets = new Set([
-    '/public/css/app.css', '/public/css/chem-bench.css', '/public/css/lecture-circuit-bench.css',
-    '/public/css/lecture-simulations.css', '/public/css/v3-lab-simulations.css',
-    '/public/js/chem-bench.js', '/public/js/chem-periodic-data.js', '/public/js/lecture-circuit-bench.js',
-    '/public/js/lecture-simulations.js', '/public/js/topic-simulations.js', '/public/js/v3-lab-simulations.js'
+    '/public/css/app.css', '/public/css/chem-bench.css', '/public/css/edu-labs.css', '/public/css/lecture-circuit-bench.css',
+    '/public/css/lecture-simulations.css', '/public/css/v3-lab-simulations.css', '/public/css/lecture-whiteboard.css',
+    '/public/js/chem-bench.js', '/public/js/edu-labs.js', '/public/js/chem-bench-extra.js', '/public/js/chem-periodic-data.js', '/public/js/lecture-circuit-bench.js',
+    '/public/js/lecture-simulations.js', '/public/js/topic-simulations.js', '/public/js/v3-lab-simulations.js', '/public/js/lecture-whiteboard.js'
   ]);
   app.addHook('onSend', async (req, reply, payload) => {
     if (/^\/public\/lab-physics\/(?:[a-z0-9_-]+\/)*[a-z0-9_.-]+\.(?:css|js|woff2?|ttf)(?:\?|$)/i.test(req.url) || isolatedLabAssets.has(req.url.split('?')[0])) {

@@ -1,3 +1,4 @@
+import { EDU_LAB_ENTRIES, type EduLabId } from './edu-labs-data.js';
 import { PHYSICS_UZ_DATA } from './physics-uz-data.js';
 import { TOPIC_SIMULATIONS } from './topic-simulation-registry.js';
 
@@ -5,13 +6,16 @@ export const LAB_CATEGORIES = {
   fizika: 'Fizika',
   kimyo: 'Kimyo',
   geometriya: 'Geometriya',
+  matematika: 'Matematika',
+  astronomiya: 'Astronomiya',
+  'yer-fanlari': 'Yer fanlari',
   boshqa: 'Boshqa',
 } as const;
 
 export type LabCategory = keyof typeof LAB_CATEGORIES;
 type TopicLabKind = 'interference' | 'market-equilibrium' | 'keynesian-cross' | 'sampling-mean';
 export type PhysicsActivity = (typeof PHYSICS_UZ_DATA)[number];
-export type LabId = PhysicsActivity['id'] | TopicLabKind | 'circuit-bench' | 'ph-indicator' | 'triangle-angles' | 'chem-elements' | 'chem-molecules' | 'chem-polarity' | 'chem-density' | 'physics-snells-law' | 'physics-hookes-law';
+export type LabId = EduLabId | PhysicsActivity['id'] | TopicLabKind | 'circuit-bench' | 'ph-indicator' | 'triangle-angles' | 'chem-elements' | 'chem-molecules' | 'chem-polarity' | 'chem-density' | 'physics-snells-law' | 'physics-hookes-law' | 'chem-colorimetry' | 'chem-calorimetry' | 'chem-molecule-gallery';
 export type LabEntry = {
   id: LabId;
   title: string;
@@ -74,6 +78,25 @@ export const LAB_ENTRIES: readonly LabEntry[] = [
     steps: ['Hajm o‘zgarmagan holda massani oshiring.', 'Zichlik suvnikidan kichik, teng va katta holatlarni solishtiring.', '2D va 3D natijalarini tekshiring.'],
   },
   {
+    id: 'chem-calorimetry', title: 'Kalorimetriya: suvning issiqlik muvozanati', subject: 'kimyo', pilot: false,
+    description: 'Virtual iliq va sovuq suvning massasini hamda haroratini o‘zgartiring. Issiqlik muvozanatini tekshiring va natijani daftarga yozing.',
+    search: 'kimyo fizika kalorimetr issiqlik energiya harorat suv kalorimetriya',
+    steps: ['Ikki suv namunasini tanlang.', 'Muvozanat haroratini oldindan taxmin qiling.', 'Modelni yuriting va natijani taqqoslang.'],
+  },
+  {
+    id: 'chem-colorimetry', title: 'Kolorimetriya: suyultirish va yorug‘likning yutilishi', subject: 'kimyo', pilot: false,
+    description: 'Virtual rangli eritmada suyultirishning nur yutilishi va absorbansga ta’sirini kuzating.',
+    search: 'kimyo kolorimetr absorbans yoruglik optik konsentratsiya suyultirish beer lambert kolorimetriya',
+    steps: ['Modeldagi bo‘yoq konsentratsiyasini o‘zgartiring.', 'Suyultirishdan oldingi va keyingi absorbansni solishtiring.', 'Natijani tajriba daftariga yozing.'],
+  },
+  {
+    id: 'chem-molecule-gallery', title: 'Molekulalar galereyasi: ValenceLab', subject: 'kimyo', pilot: false,
+    description: '13 ta tanish molekulaning bog‘larini ko‘ring, atomlar orasidagi masofani o‘lchang va modellarni 3D da aylantiring.',
+    search: 'kimyo valence suv azot kislorod glyukoza fruktoza vitamin molekula atom 2d 3d angstrom',
+    steps: ['Suv molekulasini tanlang.', 'Ikki atomni belgilab masofani o‘lchang.', 'Boshqa molekula bilan shakl va bog‘larni solishtiring.'],
+  },
+  ...EDU_LAB_ENTRIES,
+  {
     id: 'triangle-angles', title: 'Uchburchak burchaklari', subject: 'geometriya', pilot: true,
     description: 'Uchlarni siljitib, uchburchak shakli o‘zgarganda ichki burchaklar yig‘indisini tekshiring.',
     search: 'geometriya matematika uchburchak uchta burchak ichki yig‘indi gradus triangle',
@@ -90,6 +113,11 @@ export const LAB_ENTRIES: readonly LabEntry[] = [
   topic('sampling-mean', 'boshqa', 'statistika ehtimollik tanlama o‘rtacha namuna taqsimot',
     ['Kichik tanlama oling va o‘rtachani qayd eting.', 'Tanlama hajmini oshirib, bir necha marta takrorlang.', 'Natijalarni nazariy o‘rtacha bilan solishtiring.']),
 ];
+
+/** Only catalogued IDs can enter the isolated simulator frame. */
+export function labFramePath(entry: LabEntry): string {
+  return (entry.physics ? '/lab/physics/' : '/lab/sim/') + encodeURIComponent(entry.id);
+}
 
 export function labCategory(value: unknown): LabCategory | 'all' {
   return typeof value === 'string' && Object.prototype.hasOwnProperty.call(LAB_CATEGORIES, value) ? value as LabCategory : 'all';

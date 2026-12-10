@@ -1,3 +1,4 @@
+import { EDU_LAB_IDS } from './edu-labs-data.js';
 import type { FastifyInstance } from 'fastify';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -5,7 +6,7 @@ import { gunzipSync } from 'node:zlib';
 import { join } from 'node:path';
 import { requireAuth } from '../auth/session.js';
 import { config } from '../config.js';
-import { LAB_CATEGORIES, LAB_ENTRIES, labCategory, labEntry, labSearchMatches, mayOpenLab, type LabEntry } from './lab-catalog.js';
+import { LAB_CATEGORIES, LAB_ENTRIES, labCategory, labEntry, labFramePath, labSearchMatches, mayOpenLab, type LabEntry } from './lab-catalog.js';
 import { PHYSICS_UZ_FRAME } from './physics-uz-frame.js';
 import { renderTopicSimulationPreview } from './topic-simulation-renderer.js';
 import { topicSimulationKey, type TopicSimulationKey } from './topic-simulation-registry.js';
@@ -34,17 +35,18 @@ function nativeMount(entry: LabEntry, bp: string): string {
   return topic ? css + renderTopicSimulationPreview(topic) + js : '';
 }
 
-const chemId = (id: string) => ['ph-indicator', 'chem-elements', 'chem-molecules', 'chem-polarity', 'chem-density'].includes(id);
+const chemId = (id: string) => ['ph-indicator', 'chem-elements', 'chem-molecules', 'chem-polarity', 'chem-density', 'chem-calorimetry', 'chem-colorimetry', 'chem-molecule-gallery'].includes(id);
 
+const extraChem = (id: string) => ['chem-calorimetry','chem-colorimetry','chem-molecule-gallery'].includes(id);
 const darkId = (id: string) => chemId(id) || id === 'physics-snells-law' || id === 'physics-hookes-law';
 
-function sandboxHeaders(reply: import('fastify').FastifyReply): void {
+export function sandboxLabHeaders(reply: import('fastify').FastifyReply): void {
   reply.header('Content-Security-Policy', "sandbox allow-scripts; default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src data: blob:; connect-src 'none'; object-src 'none'; frame-ancestors 'self'; form-action 'none'; base-uri 'none'");
   reply.header('Referrer-Policy', 'no-referrer');
   reply.header('X-Content-Type-Options', 'nosniff');
 }
 function mount(entry: LabEntry, bp: string): string {
-  const frameUrl = esc(bp + (entry.physics ? '/lab/physics/' : '/lab/sim/') + encodeURIComponent(entry.id));
+  const frameUrl = esc(bp + labFramePath(entry));
   const help = entry.physics ? '2D standart. Mos qurilmada 3D rejimini tanlang.' : darkId(entry.id) ? 'Interaktiv stend · 2D / 3D' : 'Virtual amaliyot';
   return '<div class="lab-frame-tools"><a class="btn btn-sm" href="' + frameUrl + '" target="_blank" rel="noopener noreferrer">Katta oynada ochish ↗</a><small>' + help + '</small></div>'
     + '<iframe class="lab-physics-frame' + (entry.physics || darkId(entry.id) ? '' : ' lab-native-frame') + '" title="' + esc(entry.title)
@@ -67,6 +69,8 @@ export async function registerLabRoutes(app: FastifyInstance, publicDir: string)
   const url = bp + endpoint;
   const installed = new Set(LAB_ENTRIES.filter((entry) => {
     if (entry.physics) return existsSync(physicsBundle(publicDir));
+    if (EDU_LAB_IDS.has(entry.id)) return ['js/edu-labs.js','css/edu-labs.css'].every(p => existsSync(join(publicDir,p)));
+    if (extraChem(entry.id)) return ['js/chem-bench-extra.js','css/chem-bench.css'].every(p => existsSync(join(publicDir,p)));
     if (darkId(entry.id)) return ['js/chem-bench.js','js/chem-periodic-data.js','css/chem-bench.css'].every(p => existsSync(join(publicDir,p)));
     const resource = assets[entry.id];
     return resource && existsSync(join(publicDir, resource.js)) && (!resource.css || existsSync(join(publicDir, resource.css)));
@@ -80,7 +84,7 @@ export async function registerLabRoutes(app: FastifyInstance, publicDir: string)
     if (!entry?.physics || !installed.has(entry.id)) return reply.code(404).send('Tajriba topilmadi.');
     // Reply CSP sandboxes direct navigations too. The document gets an opaque origin and no persistent storage,
     // network requests, form submissions, popups, navigation of the parent, or access to the V3 page.
-    sandboxHeaders(reply);
+    sandboxLabHeaders(reply);
     const params = new URLSearchParams({group:entry.physics.group, scene:entry.physics.scene});
     if ('task' in entry.physics) params.set('task', entry.physics.task);
     reply.type('text/html; charset=utf-8');
@@ -94,15 +98,20 @@ export async function registerLabRoutes(app: FastifyInstance, publicDir: string)
     if (!mayOpenLab(user)) return reply.code(403).send('Laboratoriyaga kirish uchun ruxsat yo‘q.');
     const entry = labEntry(req.params.id);
     if (!entry || entry.physics || !installed.has(entry.id)) return reply.code(404).send('Tajriba topilmadi.');
-    sandboxHeaders(reply);
+    sandboxLabHeaders(reply);
     reply.type('text/html; charset=utf-8');
     const prefix = esc(bp) + '/public/';
     const dark = darkId(entry.id);
-    const styles = dark ? '<link rel="stylesheet" href="' + prefix + 'css/chem-bench.css?v=1">' :
+    const edu = EDU_LAB_IDS.has(entry.id);
+    const styles = edu ? '<link rel="stylesheet" href="' + prefix + 'css/edu-labs.css?v=1">' : dark ? '<link rel="stylesheet" href="' + prefix + 'css/chem-bench.css?v=1">' :
       '<link rel="stylesheet" href="' + prefix + 'css/app.css"><style>body{padding:.5rem;margin:0;min-height:0}.card{margin:0}#topic-simulation .card>h3{display:none}</style>';
-    const contents = dark
+    const contents = edu
+      ? '<main data-edu-lab="' + entry.id + '"><p>Interaktiv tajriba uchun JavaScript’ni yoqing.</p></main>' + '<script src="' + prefix + 'js/edu-labs.js?v=1" defer></script>'
+      : dark
       ? '<main data-chem="' + entry.id + '"><noscript>Virtual laboratoriya uchun JavaScript’ni yoqing.</noscript></main>'
-        + '<script src="' + prefix + 'js/chem-periodic-data.js?v=1" defer></script><script src="' + prefix + 'js/chem-bench.js?v=1" defer></script>'
+        + ((extraChem(entry.id))
+          ? '<script src="' + prefix + 'js/chem-bench-extra.js?v=1" defer></script>'
+          : '<script src="' + prefix + 'js/chem-periodic-data.js?v=1" defer></script><script src="' + prefix + 'js/chem-bench.js?v=1" defer></script>')
       : nativeMount(entry, bp);
     return '<!doctype html><html lang="uz"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'
       + esc(entry.title) + '</title>' + styles + '</head><body>' + contents + '</body></html>';

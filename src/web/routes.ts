@@ -1,3 +1,6 @@
+import { renderRoomLabTools } from './live-lab-renderer.js';
+import { renderLectureWhiteboard } from './lecture-whiteboard-renderer.js';
+import { sandboxLabHeaders } from './lab-routes.js';
 import { assessmentStaff, assessmentStudent, studentAssessmentSql, academicScope, canUseAcademicTarget, mayReviewAcademicRequests, recordScopeSql, requestScopeSql, scopeId } from '../academic/record-scope.js';
 import { LAB_CATEGORIES, LAB_ENTRIES, labSearchMatches, mayOpenLab } from './lab-catalog.js';
 import { isScopeLimitedLeadership } from './leadership-policy.js';
@@ -840,6 +843,20 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
     return reply.redirect(`${bp}/room/${roomId}`);
   });
 
+  app.get<{ Params: { id: string } }>('/room/:id/board-live', async (req, reply) => {
+    const user = await requireAuth(req, reply);
+    if (!user) return;
+    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(req.params.id)) return reply.code(404).send('Dars topilmadi.');
+    const board = await query("SELECT 1 FROM live_rooms WHERE id = $1 AND host_user_id = $2 AND status IN ('waiting','active') LIMIT 1", [req.params.id,user.id]);
+    if (!board.rows.length) return reply.code(403).send('Doskani faqat shu darsning o‘qituvchisi ochishi mumkin.');
+    sandboxLabHeaders(reply);
+    reply.type('text/html; charset=utf-8');
+    return `<!doctype html><html lang="uz"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+      <title>Jonli dars doskasi</title><link rel="stylesheet" href="${esc(bp)}/public/css/app.css">
+      <style>body{margin:0;padding:.45rem;background:#fff;color:#172554;min-height:0}.lecture-whiteboard{margin:0;font-size:14px}.lecture-whiteboard [data-board-surface]{max-height:calc(100vh - 8rem)}.lecture-board-controls{row-gap:.2rem!important}</style>
+      </head><body>${renderLectureWhiteboard(bp)}</body></html>`;
+  });
+
   // ---- Live Classroom View (WebRTC SFU + Legacy Broadcast Fallback) ----
   app.get<{ Params: { id: string } }>('/room/:id', async (req, reply) => {
     const user = await requireAuth(req, reply);
@@ -854,6 +871,7 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
     if (!room) return reply.code(404).send('Jonli dars xonasi topilmadi');
 
     const isHost = room.host_user_id === user.id || user.permissions.has('live.host');
+    const mayShareTools = String(room.host_user_id) === String(user.id) && ['active','waiting'].includes(room.status);
     const wsProto = config.publicBaseUrl.startsWith('https://') ? 'wss' : 'ws';
     const hostPart = config.publicBaseUrl.replace(/^https?:\/\//, '');
     const wsUrl = `${wsProto}://${hostPart}/ws`;
@@ -949,6 +967,7 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
             <div class="stage-controls">
               <button type="button" id="btnMic" class="ico-btn" title="Mikrofon (DSP shovqin filtrli)">🎤 Mic</button>
               <button type="button" id="btnCam" class="ico-btn" title="Kamera">📷 Kamera</button>
+              ${mayShareTools ? '<button type="button" id="btnRoomLab" class="ico-btn">⚗ LAB</button><button type="button" id="btnRoomBoard" class="ico-btn">✎ Jonli doska</button>' : ''}
               ${isHost ? '<button type="button" id="btnScreen" class="ico-btn" title="Ekran ulashish (PiP bilan)">🖥 Ekran</button><button type="button" id="btnSlideMode" class="ico-btn" title="Slayd / Doska ulashish (kam trafik)">📑 Slayd / Doska</button>' : ''}
               ${isHost ? '<button type="button" id="btnMuteAll" class="ico-btn" title="Talabalar mikrofonini o‘chirish">🔇 Hammani o‘chir</button>' : '<button type="button" id="btnHand" class="ico-btn" title="Qo‘l ko‘tarish">✋ Qo‘l</button>'}
               <button type="button" id="btnAudioOnly" class="ico-btn" title="Videoni yashirib faqat audio rejimiga o‘tish">🎧 Audio rejim</button>
@@ -984,7 +1003,7 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
             </div>
           </div>
         </div>
-      </div>`;
+      </div>${mayShareTools ? renderRoomLabTools(bp, room.id) : ''}`;
 
     reply.type('text/html; charset=utf-8');
     return renderAppShell({ user, activeKey: 'live', title: room.title, bodyHtml });
