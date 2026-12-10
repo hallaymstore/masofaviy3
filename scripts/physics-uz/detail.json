@@ -1,0 +1,356 @@
+{
+  "math": {
+    "gravity": [
+      "i-jismning tezlanishi quyidagicha hisoblanadi. ε yumshatish uzunligi juda yaqinlashuvda tezlanishning cheksizga ketishiga yo‘l qo‘ymaydi:",
+      "Δt = 1/480 s. Integrator yarim urtki, siljish va yana yarim urtki tartibida ishlaydi. Bu simplektik usulda energiya xatosi odatda yig‘ilib bormay, tebranadi.",
+      "Jism qo‘yilganda tezlik sozlagichdagi ko‘paytirgichga mos belgilanadi. 1× uchun orbita aylana. Masofa ε bilan taqqoslanadigan bo‘lsa, tortish yumshatiladi; r ≫ ε uchun esa quyidagi ifoda ishlatiladi:",
+      "Keplerning uchinchi qonuniga ko‘ra, ikki jismning umumiy massasida davr orbitaning katta yarim o‘qiga bog‘liq. Sahnada uch xil ekssentrisitetda katta yarim o‘q bir xil: ularning davri teng. Jonli tekshiruv kuzatilayotgan sayyoraning to‘liq aylanishini o‘lchaydi.",
+      "Potensial xaritasi eng og‘ir 24 jism hosil qiladigan Φ ni ko‘rsatadi. Qo‘shni chiziqlar orasida |Φ| 10<sup>¼</sup> marta o‘zgaradi; har to‘rtinchi, ya’ni o‘n baravar o‘zgarishni bildiruvchi chiziq yorqinroq.",
+      "3D quduq Φ ni balandlik orqali tasvirlaydi. Eng og‘ir 16 jismning har biri tashqarida A/r bo‘yicha, radiusi R ichida esa sferik qobiq teoremasiga mos botiqlik hosil qiladi. Bir Quyosh massasidagi yulduz uchun G = 1× da sirtidagi chuqurlik 3R bo‘lib, A = 3R²; quduq chuqurligi sozlagichi ko‘lamni o‘zgartiradi.",
+      "Og‘ir jism quduqqa undan o‘tib ketmasdan tegadigan eng past nuqtada, r₀ radiusli halqada turadi. A ≤ R² bo‘lsa, u botiqlik tubiga tushadi. Halqadan ichkarida sirt jism tagini mato singari o‘raydi; yengil jism esa sirt ustida turadi.",
+      "Sayyoraning qudug‘i o‘z yulduzinikining bir necha mingdan biricha bo‘lib, ko‘rinmasligi mumkin. Botiqlar yoqilganda chuqurlik doimiysi massaning logarifmi bilan o‘sadi: Yer uchun 0,8 R², Yupiter uchun qariyb 1,4 R², ta’sir tasviri 2–8 radius oralig‘ida so‘nadi. Bu faqat tasvir: orbitani massalarning o‘zi belgilaydi.",
+      "Bog‘langan barqaror tizim vaqt bo‘yicha virial teoremasiga bo‘ysunadi. Cho‘zinchoq orbitada oniy nisbat tebranadi, shu sababli panel energiya grafigi oynasida o‘rtachalaydi. K massa markazi sistemasida olinadi, shuning uchun butun tizimning siljishi natijani buzmaydi. Sakkizlik sahnasi <cite>Chenciner va Montgomery (2000)</cite> boshlang‘ich shartlariga asoslangan."
+    ],
+    "collisions": [
+      "Har bir to‘qnashuvda n normal yo‘nalishidagi impuls qaytish koeffitsiyenti e va keltirilgan massa μ orqali hisoblanadi:",
+      "e = 1 mutlaqo elastik urilish; e = 0 normal bo‘yicha nisbiy tezlikni yo‘qotadi. Disk massasi yuzasiga mutanosib: m ∝ r².",
+      "Massalar teng bo‘lsa, tezliklar ikki o‘lchamli Maksvell–Boltsman (Reley) taqsimotiga yaqinlashadi:",
+      "Bosim — devorning birlik uzunligiga bir soniyada uzatilgan impuls. Ikki o‘lchamdagi ideal gaz qonuni:",
+      "Qattiq disklar idishning φ ulushini egallaydi va nuqtaviy zarrachalardan kattaroq bosim hosil qiladi. Henderson tenglamasi siyrak gaz uchun 1 + 2φ dan boshlanadi. Ushbu modelda idishning beshdan biri to‘lganda farq qariyb 1 %, yarmi to‘lganda 4 % gacha; panel nazariy natijani devorda o‘lchangan bosim bilan taqqoslaydi.",
+      "Chegaralar davriy bo‘lsa, devor yo‘q, ammo bosim saqlanadi. Virial teoremasi bosimni zarrachalar orasidagi to‘qnashuvlardan topadi: markazlar masofasi d bo‘lgan juftlikning J impulsi yig‘indiga kiradi. Ikki o‘lchamda t vaqt uchun:",
+      "Davriy chegara gazning ichki qismini devor ta’sirisiz modellashtirishga imkon beradi.",
+      "Broun harakati sahnasida og‘ir diskning o‘rtacha kvadratik siljishi vaqtga mutanosib o‘sadi: ⟨Δr<sup>2</sup>⟩ ∝ t.",
+      "Ishqalanishda urinma impuls sirtlarning sirpanishini kamaytiradi va Kulon qonuniga ko‘ra normal impulsning μ baravaridan oshmaydi. Bir jinsli diskda I = ½mr², shu bois impuls diskni ham aylantiradi:",
+      "v<sub>t</sub> — tegishuvchi sirtlarning nisbiy sirpanish tezligi; aylanishdagi ωr ham unga qo‘shiladi. Devorning massasi cheksiz deb qaraladi.",
+      "λ — ikki to‘qnashuv orasidagi o‘rtacha erkin yugurish yo‘li. σ = 2r diametrli disk markazi 2σ kenglikdagi yo‘lakni supuradi. Maksvell–Boltsman gazida nisbiy tezlik o‘rtacha tezlikdan √2 marta katta. Zichlik oshganda Hendersonning g(σ) koeffitsiyenti urilishlar soni va bosimni oshiradi: PA/NkT = 1 + 2φg.",
+      "Nyuton beshigida oltinchi disk beshta teng disk qatoriga uriladi. Massalar teng va e = 1 bo‘lganda impuls hamda energiya saqlanib, tezliklar navbatma-navbat almashadi: bir disk kiradi, boshqa uchidan bittasi chiqadi.",
+      "To‘siq idishni ikki gazga ajratadi. Ikki o‘lchamda kT = ⟨½mv²⟩. Tirqish ochilsa, zarrachalar har ikki tomonga o‘tadi, ammo issiq tomondan ko‘proq energiya ko‘chadi. Haroratlar tenglashadi; teng ikki qism uchun aralashish entropiyasi ko‘pi bilan Nk ln 2 ga yetadi:",
+      "Maksvell demonining eshigi o‘ngga ketayotgan o‘rtachadan tez va chapga ketayotgan o‘rtachadan sekin zarrachalarnigina o‘tkazadi. Tezlik o‘zgarmagani uchun ish bajarilmaydi, lekin tomonlar harorati farqlanadi. Gaz entropiyasi bir tekis taqsimlangan holatga nisbatan kamayishi mumkin:",
+      "Ikkinchi qonun buzilmaydi: demon qarorlarini yodda saqlab, keyin o‘chirishi kerak. Landauer chegarasiga ko‘ra, bitta bitni o‘chirishda kamida k ln 2 entropiya hosil bo‘ladi."
+    ],
+    "waves": [
+      "Idish to‘lqin tenglamasini navbatma-navbat chekli ayirmalar, besh nuqtali Laplas operatori va γ so‘nish koeffitsiyenti bilan yechadi:",
+      "Kurant soni cΔt/Δx ≤ 1/√2 bo‘lsa yechim barqaror; bu modelda u 0,5. Yetarli aniqlik uchun bir to‘lqin uzunligiga qariyb sakkiz katak kerak.",
+      "Sindirish ko‘rsatkichi n bo‘lgan shishada to‘lqin tezligi c/n ga tushadi. To‘lqin uzunligi qisqaradi va front Snell qonuni bo‘yicha buriladi:",
+      "Oralig‘i d bo‘lgan ikki tirqishdan L uzoqlikdagi ekranda qo‘shni interferensiya polosalari oralig‘i:",
+      "d oraliqda joylashgan manbalarning har biri oldingisidan Δφ fazaga kechiksa, ularning umumiy nuri quyidagi burchakka yo‘naladi:",
+      "Manba to‘lqindan tez, ya’ni v<sub>s</sub> &gt; c bo‘lsa, yarim burchagi quyidagicha bo‘lgan Max konusi paydo bo‘ladi:",
+      "To‘lqin devordan qaytgan to‘lqin bilan qo‘shilib, tugunlari λ/2 masofada joylashgan turg‘un to‘lqin hosil qiladi. D masofaga butun m ta yarim to‘lqin sig‘sa rezonans yuz beradi; amplitudani so‘nish cheklaydi:",
+      "Ellipsning bir fokusidan chiqqan nurlar devordan qaytib ikkinchi fokusga 2a uzunlikdagi bir xil yo‘l bilan yetadi:",
+      "Difraksiya fokusni taxminan yarim to‘lqin uzunligicha dog‘ga yoyadi. Manbadan bevosita kelgan to‘lqin bilan fazadagi qo‘shilish eng yorqin nuqtani belgilaydi. Bu nuqta fokusdan λ ning taxminan uchdan birigacha siljishi mumkin.",
+      "Yaqin ikkita chastota navbatma-navbat fazadosh va qarama-qarshi fazada bo‘ladi. Yig‘indi o‘rtacha chastotadagi to‘lqin bo‘lib, qobig‘i bir tepki davrida bir marta nolga tushadi:",
+      "3D tasvirda katak balandligi siqilgan ko‘lamda tasvirlanadi va yorug‘lik suv sirtidan tubga sinadi. To‘lqin cho‘qqisi nurni jamlagani uchun yorqin chiziq paydo bo‘ladi. Devorlar to‘siq, shisha esa to‘lqinni sekinlashtiruvchi sayoz plastina sifatida tasvirlangan."
+    ],
+    "fields": [
+      "Har bir zaryad Kulon maydonini hosil qiladi. Maydonlar vektorlar sifatida, potensiallar esa oddiy sonlar sifatida qo‘shiladi:",
+      "Elektr maydon potensial gradientining teskarisi: %TEX0%. Shu bois kuch chiziqlari ekvipotensial chiziqlarga tik. ε = 6 px yumshatish uzunligi zaryad yonida maydonni chekli qiladi.",
+      "Massasi m va zaryadi q bo‘lgan zarrachaga Lorens kuchi ta’sir qiladi:",
+      "Magnit hissa doimo tezlikka tik: zarracha tezligini emas, yo‘lini buradi. Bir jinsli maydon uchun siklotron chastotasi tezlikka bog‘liq emas; tezroq zarracha kattaroq radiusli aylana chizadi:",
+      "O‘zaro tik elektr va magnit maydon hamma zarrachalarni zaryadi va massasidan qat’i nazar bir xil tezlikda yon tomonga siljitadi:",
+      "Orbita bo‘ylab magnit maydon kuchaysa, kuchli tomonda aylana torayadi va yo‘naltiruvchi markaz maydon konturi bo‘ylab siljiydi. Musbat va manfiy zaryadlar qarama-qarshi yo‘naladi:",
+      "Boris algoritmi elektr kuchining yarim urtkisi, magnit aylantirish va yana yarim elektr urtkisidan iborat. Aylantirish tezlik modulini yaxlitlash xatosigacha saqlaydi:",
+      "%TEX0% bo‘lgani uchun maydonning chiziqli integrali yo‘lning ikki uchi orasidagi potensial pasayishiga teng; yopiq yo‘lda nol. Yo‘l asbobi (A) 1,5 px dan oshmaydigan qadamlarda, har qadamda uchta namuna oladi. Sariq rang maydon musbat zaryadni yo‘l bo‘ylab itarayotgan, moviy rang unga qarshiligini bildiradi:",
+      "Yerga ulangan plastinada V = 0 va sirt bo‘ylab maydon yo‘q. Plastina orqasiga teng masofada teskari ishorali tasviriy zaryad qo‘yish shu shartni beradi. Qarshi nuqtada maydonlar qo‘shiladi, tortish kuchi esa 2d masofadagi tasviriy zaryadnikidek bo‘ladi. Yumshatish sabab maydon 2kq/d² dan taxminan 1,5ε²/d² ga kam: d = 52 px da qariyb 2 %.",
+      "Mass-spektrometr ikki bosqichda saralaydi. Tanlagichda qE va qvB faqat bitta tezlikda tenglashadi, boshqalar plastina tomon buriladi. Tirqishdan o‘tgan ion magnit maydonda yarim aylana chizadi: detektordagi masofa massaga bog‘liq.",
+      "Boshqa tezlikdagi ion egriligi sikloida bo‘lib, E/B tezlik bilan siljiydi. Uning yon og‘ishi 2|v − E/B|/(|q|B/m). Tanlagich faqat og‘ish plastinagacha bo‘lgan masofadan oshsa ionni to‘xtatadi. Sahnada tezliklar v₀ dan ikki tomonga 30 % farqlanadi. Katta q/m yoki kuchli B og‘ishni kamaytirib, boshqa ionlarning ham tirqishdan o‘tishiga olib kelishi mumkin.",
+      "Tanlagich maydoni ideallashtirilgan: plastinalar orasida bir jinsli, tashqarida nol. Keskin uzilish sabab chegarani kesib o‘tuvchi integrallarda tafovut chiqadi; haqiqiy qurilma chekkalarida maydon asta-sekin o‘zgaradi.",
+      "Bu uch o‘lchamli nuqtaviy zaryadlarning tekislikdagi kesimi; kuchlanganlik 1/r² bo‘yicha kamayadi. Chiziqlar zichligi yo‘l-yo‘riq sifatida berilgan, aniq 3D oqim o‘lchovi emas."
+    ],
+    "chaos": [
+      "Harakat tenglamalari yengil sterjenlardagi ikki nuqtaviy massa Lagranj funksiyasidan olinadi: m<sub>1</sub> = 1 kg, L<sub>1</sub> = 1 m. To‘rtinchi tartibli Runge–Kutta usulida Δt = 1/600 s. Birinchi yelka uchun ω = dθ/dt va Δ = θ<sub>1</sub> − θ<sub>2</sub>:",
+      "k-nusxada boshlang‘ich θ<sub>2</sub> ga kδ<sub>0</sub> qo‘shiladi. Farq harakat ko‘lamiga yetguncha δ(t) ≈ δ₀e<sup>λt</sup> bo‘yicha o‘sadi. Panel ln δ bo‘yicha λ ni topadi, logarifmik yo‘lning yarmida ufqni bashorat qiladi va haqiqiy ajralish bilan solishtiradi. Xaosda λ tebranib turgani uchun bu taxminning xatosi o‘nlab foiz bo‘lishi mumkin:",
+      "Faza xaritasi (θ<sub>1</sub>, θ<sub>2</sub>) ni (−π, π] oraliqqa keltiradi. Bu to‘rtta koordinatali to‘liq faza fazosining, (θ₁, θ₂, ω₁, ω₂), faqat burchaklar tekisligiga proyeksiyasidir. Xarita yo‘llari kesishishi mumkin, to‘liq fazoda esa kesishmaydi. Qarama-qarshi qirralari ulangan kvadrat tor hosil qiladi. Fon potensial energiyani ko‘rsatadi:",
+      "Kinetik energiya manfiy bo‘lmaydi: to‘liq energiyasi E bo‘lgan mayatnik faqat V ≤ E sohada bo‘lishi mumkin. V = E chiziq chegarani ko‘rsatadi. Energiya teskari tik holat maksimumidan oshsa, ikkala yelka ham to‘liq aylanishi mumkin.",
+      "Kichik tebranishda massalar va uzunliklar teng bo‘lsa, θ<sub>2</sub>/θ<sub>1</sub> = ±√2 bo‘lgan ikkita normal moda mavjud. Ularning chastotalari:",
+      "Boshqa massa va uzunlik nisbatlarida (m<sub>1</sub> = 1 kg, L<sub>1</sub> = 1 m; M = m<sub>2</sub> va L = L<sub>2</sub>) ikki modaning chastotasi:",
+      "Normal moda sahnasi sekin, fazadosh modadan boshlanadi. Yuqori yelka nur darvozasidan har davrda bir marta o‘tadi; o‘tishlar oralig‘i davrga teng.",
+      "Puankare kesimida yuqori yelka θ<sub>1</sub> = φ burchakdan musbat yo‘nalishda o‘tganda pastki yelkaning (θ₂, ω₂) qiymati belgilanadi. Energiyadan ω₁ aniqlanadi. Muntazam harakat yopiq egri chiziq, xaos esa yoyilgan soha hosil qiladi. Energiya nuqtalarning mumkin bo‘lgan sohasini chegaralaydi:",
+      "Bir xil energiyali har bir nusxaga boshlanishi 10<sup>−8</sup> rad farqlanuvchi yaqin hamroh qo‘shiladi. Farq 10<sup>−3</sup> ga yetsa, harakat xaotik deb belgilanadi. Shu tariqa muntazam orollar va xaotik soha birga ko‘rinadi.",
+      "Yelka yuqoridagi tik holatdan o‘tsa, to‘liq aylanish sodir bo‘ladi. Tinch holatda E = V(θ₁, θ₂). Kerakli minimal energiya ikki to‘siqdan kichigiga teng: yuqori yelka osilganida pastki yelkaning tik holati yoki pastki yelka osilganida yuqori yelkaning tik holati. Teng massalar va uzunliklarda aylanishsiz soha 2 cos θ₁ + cos θ₂ &gt; 1 tengsizlikka mos.",
+      "Yuklar tasvirda hajmi massaga mutanosib sharlar sifatida, radiusi ∝ m<sup>1/3</sup>, chiziladi. Tenglamalarda esa yengil sterjenlardagi nuqtaviy massalar bo‘lib qoladi."
+    ],
+    "fluid": [
+      "Zichlik va yaqin zichlik h ta’sir radiusidan yaqin qo‘shnilar bo‘yicha yig‘iladi; q = r<sub>ij</sub>/h:",
+      "Yaqin bosim qo‘shnilarni ozroq ajratib turadi. Tinch idishning o‘rtacha zichligi ρ<sub>0</sub> dan qariyb o‘ndan bir kam bo‘lishi mumkin. Muhimi, zichlik yuqoridan pastgacha deyarli bir xil: panel eng zich o‘ndan bir guruhni mediana bilan solishtiradi.",
+      "Bu zichliklar bosim va yaqin bosimni belgilaydi:",
+      "Har bir qo‘shni juftlik r̂<sub>ij</sub> yo‘nalishida ikki tomonga teng suriladi:",
+      "Yaqinlashuvchi juftliklarning nisbiy tezligi u qovushoqlik tufayli pasayadi:",
+      "Tezliklar koordinatalar orqali qayta hisoblanadi. Bitta noto‘g‘ri qadam tizimni beqaror qilmasligi uchun siljish qadami 0,6 h bilan chegaralanadi. <cite>Clavet, Beaudoin va Poulin (2005)</cite> usuli.",
+      "Suzuvchi disk suv zarrasi bilan tutashsa, siljish ularning teskari massalariga mutanosib taqsimlanadi. Suyuqlik bosimi diskni ko‘taradi, qarshilik esa tebranishini so‘ndiradi. Arximed qonuniga ko‘ra, siqib chiqarilgan suv og‘irligi disk og‘irligiga tenglashganda muvozanat yuz beradi. Suyuqlik modelining ozgina qattiqligi va sirt tarangligi sabab o‘lchov nazariy qiymatdan bir necha yuzdan birga farq qilishi mumkin:",
+      "Idish orqasidagi energiya xaritasi birlik yuzadagi ½ρv² kinetik energiyani ko‘rsatadi; qiymatlar 0,2 s oralig‘ida silliqlanadi. Dastlab energiya oqim zarbasida jamlanadi, keyin yoyiladi va qovushoqlik uni issiqlikka aylantiradi. Panel eng faol o‘ndan bir qismning energiya ulushini kuzatadi:",
+      "Suv sirti grafik protsessorda chiziladi. Har bir zarracha zichlik xaritasiga silliq hissa qo‘shadi; yig‘indi chegara qiymatiga yetgan joy suyuqlik deb tasvirlanadi. Sirt qiyaligi va chuqurligi rang hamda yaltirashni belgilaydi."
+    ],
+    "cloth": [
+      "Koordinata Verlet usuli tezlik o‘rniga har bir nuqtaning oldingi koordinatasini saqlaydi; Δt = 1/120 s:",
+      "Tinch uzunligi L<sub>0</sub> bo‘lgan bog‘lama uchlarini shu uzunlik tomon tortadi. Siljish teskari massa w = 1/m ga mutanosib: teng uchlar uchun yarmi-yarmi, bir uchi mahkam bo‘lsa hammasi erkin uchga to‘g‘ri keladi. Og‘ir nuqta kamroq siljiydi:",
+      "Cheklovni har qadamda k marta yechish matoni qattiqroq qiladi; kam iteratsiya elastiklikni oshiradi. <cite>Jakobsen (2001), Advanced Character Physics</cite> usuli.",
+      "|d| uzilish koeffitsiyenti × L<sub>0</sub> dan oshganda bog‘lama uziladi. Shar ichidagi nuqta har iteratsiyada sirtga qaytariladi. Har bir qadamda %CL_MAXSTEP% px chegara kuchli shamolda nuqtalarning uchib ketishini kamaytiradi.",
+      "Bog‘lama T tarangligi qadamdagi tuzatishlardan Σc/Δt² sifatida olinadi; c = (|d| − L<sub>0</sub>)/(w<sub>a</sub> + w<sub>b</sub>). Tinch holatda tayanchlar pastdagi barcha nuqtalarni (%CL_PT_G% g dan) va qo‘shimcha osilgan yukni ko‘taradi:",
+      "Teng bo‘g‘inli zanjirda og‘irlik uzunlik bo‘ylab bir tekis taqsimlanadi va katenariya (osma zanjir egri chizig‘i) hosil qiladi. ℓ uzunlik va D oraliq a parametrini, demak egilish chuqurligini belgilaydi. V shaklidagi zanjir qo‘yib yuborilgach shu shaklga keladi:",
+      "Osma ko‘prikda og‘ir qoplama tayanchlar bo‘ylab teng qadam bilan osilgan. Yuk gorizontal oraliq bo‘yicha tekis taqsimlansa, kabel parabola shaklini oladi. Sahnada har bir osma elementga %DECK_G% g yuk tushadi:",
+      "Ikki egri chiziqning farqi tayanchlar yaqinida, kabel tikroq joyda seziladi, tubida esa ular yaqin. Sayoz katenariya parabola bilan deyarli ustma-ust tushadi. Bu ikki sahnada uzunlik oraliqdan 1,46 marta katta; farq oraliqning qariyb 1,5 % i.",
+      "Mato soyasi har panelning A yuzasini boshlang‘ich A<sub>0</sub> bilan taqqoslaydi. Burilish va bukilishda ko‘rinadigan yuza qisqaradi. Manfiy qiymat panel ag‘darilganini bildiradi va uning astari ko‘rinadi.",
+      "Hisoblash tekislikda bajariladi. 3D ko‘rinish chuqurligi faqat siqilish, shamol va tegishdan hosil bo‘ladigan vizual relyef; u mato harakatiga qayta ta’sir qilmaydi."
+    ]
+  },
+  "live": {
+    "gravity": [
+      "Taqqoslash uchun yulduz atrofiga sayyora qo‘shing.",
+      "%0% jismi %1% orbitada, shu bois tezlik aylana orbitadagi qiymat atrofida o‘zgaradi: bu nuqtada %2% va %3%.",
+      "%0%: shu r masofadagi aylana tezligi",
+      "Orbita davrini o‘lchash uchun yulduz atrofiga sayyora qo‘shing.",
+      "%0% jismi %1% bilan bog‘lanmagan; davri yo‘q.",
+      "%0% jismi %1% atrofida kadrlar kuzata olishidan tezroq aylanmoqda. O‘lchash uchun vaqtni sekinlashtiring.",
+      "%0%: bitta to‘liq aylanish",
+      "Davr: %0% ning %1% atrofidagi keyingi aylanishi o‘lchanmoqda…",
+      "Virial teoremasi massa markazi sistemasida energiyasi noldan kichik bo‘lgan barqaror bog‘langan tizimga tegishli.",
+      "%0% s bo‘yicha virial nisbat: 2⟨K⟩ / |⟨U⟩|",
+      "Virial nisbat: K va U bir necha soniya bo‘yicha o‘rtachalanmoqda…"
+    ],
+    "collisions": [
+      "e = 1 da saqlangan energiya",
+      "Taqqoslash uchun kamida 20 ta shar kerak.",
+      "Massalar har xil; Reley egri chizig‘ini qo‘llab bo‘lmaydi.",
+      "Tomonlar harorati har xil. Grafikda ikkala tezlik taqsimoti alohida ko‘rsatilgan.",
+      "O‘rtacha tezlik σ√(π/2)",
+      "Bir xil o‘rtacha energiyada shar tezliklari va Maksvell–Boltsman egri chizig‘i",
+      "Erkin tushish tezlanishini 0 qiling: qonun bo‘sh idishdagi gaz uchun chiqarilgan.",
+      "To‘siqni yo‘q qiling: bu qonun idishni to‘ldirgan bitta gazga tegishli.",
+      "PA/NkT: qattiq disklar bilan taqqoslash",
+      "Erkin tushish tezlanishini 0 qiling: formula idishni tekis to‘ldirgan gaz uchun.",
+      "To‘siqni olib tashlang: formula idishni to‘ldirgan bitta gaz uchun.",
+      "Enskog nazariyasiga nisbatan o‘rtacha erkin yo‘l",
+      "O‘rtacha erkin yo‘l: to‘qnashuvlar sanalmoqda…",
+      "Issiqlik va sharlar almashinuvini kuzatish uchun to‘siqni Tirqish holatiga o‘tkazing.",
+      "Saralash va uning entropiya xarajatini ko‘rish uchun Demon holati yoki Maksvell demoni sahnasini oching."
+    ],
+    "waves": [
+      "Kurant soni %0%, barqarorlik chegarasi 1/√2 ≈ 0,707 dan past. Hisoblash qadami tezlikka moslashadi.",
+      "Formula tirqishdan o‘tgan bitta f chastotali yassi to‘lqinga tegishli. Boshqa manbalar tasvirni o‘zgartiradi. Polosalarni o‘lchash uchun Ikki tirqish sahnasini tiklang.",
+      "Polosalar oralig‘i Δy",
+      "Polosalar oralig‘i: detektorda tasvir shakllanishi kutilmoqda…",
+      "O‘lchash uchun Ikki tirqish sahnasini oching.",
+      "Detektor chizig‘idagi vaqt bo‘yicha o‘rtacha intensivlik",
+      "Kamida ikkita nuqtaviy manba kerak; Fazali manbalar qatori sahnasini oching.",
+      "Formula bir vaqtda ishga tushgan, bir xil oraliq va chastotadagi manbalar uchun. Nurni burish uchun Fazali manbalar qatorini oching.",
+      "Δφ λ/(2πd) 1 dan katta: bu sozlamada asosiy nur hosil bo‘lmaydi.",
+      "Nur burchagi θ",
+      "Nur burchagi: to‘lqinlar yoyga yetib borishi kutilmoqda…",
+      "Tugunlar va rezonanslarni o‘lchash uchun Turg‘un to‘lqin sahnasini oching.",
+      "%0% ta yarim to‘lqin sig‘adi; son butun emas, shu bois kuchayish kichik (%1%×). Eng yaqin rezonanslar: %2% va %3% Hz.",
+      "Tugunlar oralig‘i",
+      "Tugunlar oralig‘i: turg‘un to‘lqin hosil bo‘lishi kutilmoqda…",
+      "To‘lqinlar jamlanishini kuzatish uchun Elliptik ko‘zgu sahnasini oching.",
+      "Fokus qonuni boshqa fokusdagi bitta turg‘un manbaga tegishli. O‘lchash uchun sahnani tiklang.",
+      "Markazdan uzoq fokusgacha masofa",
+      "Uzoq fokus: qaytgan to‘lqinlar ko‘zguga yoyilishi kutilmoqda…",
+      "Tepkilar uchun aynan ikkita chastota kerak. Tepkilar sahnasini tanlang yoki ikkita manba qo‘shing.",
+      "Davrni o‘lchash uchun ikkala manba yetib boradigan joyga zond qo‘ying.",
+      "Tepki davri",
+      "Tepki davri: zond ketma-ket ikki minimumni o‘lchashi kutilmoqda…"
+    ],
+    "fields": [
+      "Spektrometrda E₀ faqat tanlagich ichida ta’sir qiladi; E/B tezlikdagi ionlar to‘g‘ri o‘tadi. Yon siljishni E × B sahnasida kuzating.",
+      "E₀ va B ikkalasi kerak; E × B siljish sahnasini oching.",
+      "Siljishni o‘lchash uchun bir necha zarracha uchiring.",
+      "Bir davr bo‘yicha yon siljish tezligi",
+      "Siljish tezligi: bitta siklotron davri (%0% s) bo‘yicha o‘lchanmoqda…",
+      "Maydonning yo‘l bo‘yicha integralini potensial pasayishi bilan solishtirish uchun Yo‘l asbobi (A) bilan chiziq chizing.",
+      "Yo‘l maydon keskin tugaydigan ideal tanlagich chegarasidan o‘tdi. Bu idealizatsiyada integral bilan potensial pasayishi mos emas. Yo‘lni ikki plastina orasida yoki ulardan tashqarida chizing.",
+      "Plastinadagi maydonni tasviriy zaryad bilan solishtirish uchun Yerga ulangan plastina sahnasini oching.",
+      "Bitta zaryadning qarshisida plastinadagi maydon 2kq/d². Bir nechta zaryadning hissalari qo‘shiladi.",
+      "Plastinada zaryad qarshisidagi maydon",
+      "Ionlarni zaryadning massaga nisbati bo‘yicha saralash uchun Mass-spektrometr sahnasini oching.",
+      "Tanlagichga E₀ ham, B ham kerak.",
+      "Ikki chiziq orasidagi masofa",
+      "Ikki chiziq orasidagi masofa: har turdan ikkita ion kelishi kutilmoqda…"
+    ],
+    "chaos": [
+      "oldingi mayatnikning joriy qiymati",
+      "Kamida ikki nusxa kerak.",
+      "Nusxalar bir nuqtadan emas, kesim bo‘ylab yoyilgan. Har birining yaqin hamrohi bor; uning holatini quyi kesimda kuzating.",
+      "Nusxalar o‘sish o‘lchanishidan oldin t = %0% s da ajraldi. Kuzatish uchun δ₀ ni kamaytiring.",
+      "t = %0% s da ajralish t ≈ %1% s deb bashorat qilingan, lekin t = %2% s da nusxalar hali yaqin. Farqning eksponensial o‘sishi to‘xtagan.",
+      "Nusxalar ajralishi: t = %0% s da qilingan bashorat",
+      "Bashorat t = %0% s da qilindi: nusxalar t ≈ %1% s da ajralishi kutilmoqda…",
+      "Birinchi ikki nusxa farqi, logarifmik masshtabda",
+      "So‘nish bu yerda tebranish amplitudasini kichraytiradi. Modani o‘lchash uchun uni o‘chiring.",
+      "%0%° normal modalar amal qiladigan kichik burchakdan katta; o‘tishlar muntazam emas.",
+      "O‘tishlar o‘rtacha %0% s, lekin oraliqlar %1% ms farq qiladi. Ikki modaning aralashuvi tepki hosil qiladi.",
+      "O‘tishlar har %0% s; bu %2% modaning %3% s davridan %1% % uzun. Burchak kattalashgan sari ayniqsa tez moda davri uzayadi. Kichikroq burchakdan boshlang.",
+      "Darvozadagi davr, %0% moda bilan taqqoslash",
+      "So‘nishda energiya kamayadi, har o‘tish oldingisidan ichkariga siljiydi. Kesim ichkariga egri chiziq chizadi.",
+      "Mayatnik %0%° darvozaga yetmayapti. Darvozani pasaytiring yoki yuqoriroqdan boshlang.",
+      "Darvozadan o‘tishlar kutilmoqda…",
+      "%0% ta nuqta ichida eng katta energiyaning tinch holatga nisbati",
+      "Hisoblash uchun tasvir sozlamalaridan To‘liq aylanishgacha vaqt rejimini tanlang.",
+      "Boshlang‘ich holatlarning birinchi panjarasi hisoblanmoqda…",
+      "To‘liq aylangan taqiqlangan boshlang‘ich holatlar (jami %0%)",
+      "%0% × %1% panjarada energiyasi yetmagan %2% holatning hech biri to‘liq aylanmadi. Ular %5% s ichida aylanmagan %4% holatning %3% % ini tashkil etadi. Qolganlari dinamik sababga ko‘ra aylanmaydi yoki keyinroq aylanadi."
+    ],
+    "fluid": [
+      "Zichlikni o‘lchash uchun suyuqlik quying.",
+      "Eng zich o‘ndan bir qismning medianaga nisbati",
+      "Suyuqlik kutilmoqda…",
+      "Zarrachalar zichligi gistogrammasi; tinch zichlik belgilangan",
+      "Bosimni ko‘rish uchun suyuqlik quying.",
+      "Suyuqlik o‘rtacha %0% ρ₀ da ko‘piklanmoqda: yaqin bosim qo‘shnilarni k = %1% kuchi birlashtirgandan kuchliroq ajratmoqda.",
+      "Hech bir zarracha tinch zichlikdan ortiq siqilmadi; eng zichlari %0% ρ₀. Yaqin bosim ajratadi, k suyuqlikni deyarli siqilmas saqlaydi.",
+      "Suvdan yengil jismni Qalqovich asbobi bilan suvga qo‘ying yoki Qalqovichlar sahnasini oching.",
+      "Tanlangan qalqovich suvdan tashqarida.",
+      "Qalqovichning muvozanatga kelishi kutilmoqda…",
+      "Qalqovichning suv ostidagi ulushi",
+      "Suyuqlik tinch, xaritalanadigan kinetik energiya yo‘q. Aralashtiring yoki to‘lqin boshlang.",
+      "Tezligi chegaraga yetgan zarrachalar"
+    ],
+    "cloth": [
+      "Zanjirni katenariya bilan taqqoslash uchun Osilgan zanjir sahnasini oching.",
+      "Ikki chetki tayanch va butun bog‘lamalar kerak.",
+      "Qo‘shimcha yuk osilgan: og‘irlik zanjir bo‘ylab bir tekis tarqalmaydi. Yuklar orasidagi bo‘laklar alohida katenariya bo‘ladi.",
+      "Zanjirning tinch holatga kelishi kutilmoqda…",
+      "Egilish chuqurligi, xuddi shu uzunlik va oraliqdagi katenariya bilan taqqoslash",
+      "Kabelni parabola bilan taqqoslash uchun Yuklangan oraliq sahnasini oching.",
+      "Oraliqning ikki chetki tayanchi va butun bog‘lamalari kerak.",
+      "Qoplamadan tashqari kabelga qo‘shimcha yuk osilgan. Yuk oraliq bo‘ylab endi tekis emas.",
+      "Kabel muvozanatga kelishi kutilmoqda…",
+      "Paraboladan og‘ish, oraliq uzunligining ulushi",
+      "Tayanchlar tortishi va ular ushlab turgan vazn"
+    ]
+  },
+  "guided": {
+    "virial": [
+      "2⟨K⟩ / |⟨U⟩| = %0% · o‘lchangan vaqt: %1%",
+      "O‘rtachani hisoblash uchun simulyatsiyani boshlang."
+    ],
+    "escape": [
+      "Jism tizimdan chiqdi.",
+      "Hozircha hech bir jism tizimdan chiqmadi."
+    ],
+    "climb": [
+      "Jism potensial quduqdan chiqdi.",
+      "Hozircha hech bir jism quduqdan chiqmadi."
+    ],
+    "thermal": [
+      "Asbob yoki sozlama energiyani o‘zgartirdi; o‘lchash qayta boshlandi.",
+      "Energiya og‘ishi %0%% · o‘lchangan vaqt: %1%."
+    ],
+    "drain": [
+      "Qaytish koeffitsiyenti e ni 0,6 yoki undan pastga tushiring. Hozir: %0%.",
+      "Havo qarshiligini 0 qiling: energiya bu tajribada faqat to‘qnashuvda kamayishi kerak.",
+      "Energiya qo‘lda o‘zgartirildi; o‘lchash qayta boshlandi.",
+      "Hech narsa harakatlanmayapti: idishni silkiting yoki sahnani tiklang.",
+      "Boshlang‘ich energiyaning %0%% i qoldi."
+    ],
+    "equalize": [
+      "To‘siq sozlamasida Tirqish variantini tanlang.",
+      "Har ikki tomonda zarrachalar bo‘lishi kerak.",
+      "Chap va o‘ngdagi kT nisbati: %0%."
+    ],
+    "demon": [
+      "To‘siq parametrini Demon holatiga o‘tkazing.",
+      "Har ikki tomonda zarrachalar bo‘lishi kerak.",
+      "%1% ta qarordan so‘ng o‘ng tomon chapdan %0%× issiq."
+    ],
+    "dam": [
+      "Siqilish %0%× ga yetdi; vaqt o‘lchovi qayta boshlandi.",
+      "Eng katta siqilish: %0%× · vaqt: %1%."
+    ],
+    "posts": [
+      "3 ta to‘siqdan %0% tasiga oqim tegdi · qo‘yilgan to‘siqlar: %1%."
+    ],
+    "archimedes": [
+      "Yangi jism suvda muvozanatga kelishi kutilmoqda.",
+      "Suzuvchi jism asbobi bilan suvga yangi jism qo‘ying.",
+      "Zichligi %0%× jismning %1% % qismi suv ostida."
+    ],
+    "spread": [
+      "Suyuqlik tinch; to‘g‘onni qayta ochish uchun sahnani tiklang.",
+      "Eng faol 10 % zarrachalardagi energiya ulushi: %0% %; oqim zarbasi kutilmoqda.",
+      "Eng faol 10 % zarrachalarda hozir %0% %, oqim zarbasida %1% % energiya bor edi."
+    ],
+    "fringes": [
+      "Chastota sahnadagi %1% Hz dan %0%×. Detektorda hozircha ikki polosa aniqlanmadi.",
+      "Polosalar oralig‘i %0% katak, %2% Hz dagi oraliqdan %1%×. Hozirgi chastota %3%×."
+    ],
+    "steer": [
+      "Kamida ikkita nuqtaviy manba kerak; sahnani qayta tiklang.",
+      "Bu faza qadamida asosiy nur ajralmadi.",
+      "Nur idish bo‘ylab yetib borishi kutilmoqda.",
+      "Nur burchagi o‘lchandi: %0%°."
+    ],
+    "resonate": [
+      "Rezonans bo‘shlig‘i kerak; sahnani tiklang.",
+      "Sahnaning dastlabki %0% Hz chastotasi faol; boshqa qiymatlarni sinang.",
+      "%1% Hz da %0% ta yarim to‘lqin sig‘di; kuchayish %2%×.",
+      "%1% Hz da %0% ta yarim to‘lqin sig‘di; kuchayish %2%×."
+    ],
+    "beat": [
+      "Datchik kerak; sahnani tiklang.",
+      "Aynan ikkita chastota kerak; sahnani tiklang.",
+      "Datchik %0% Hz da tepkilar davrini o‘lchamoqda.",
+      "Tepki davri %0% s; boshlanishida %1% s edi."
+    ],
+    "diverge": [
+      "Ajralish vaqti t = %0% s; λ ≈ %1% s⁻¹.",
+      "log₁₀ δ = %0%."
+    ],
+    "calm": [
+      "Yagona nusxani taqqoslab bo‘lmaydi; nusxalar sonini kamida 2 qiling.",
+      "Nusxalar ajraldi; boshlang‘ich burchaklarni kichraytiring.",
+      "%0% dan keyin nusxalar hali bir-biriga yaqin."
+    ],
+    "island": [
+      "Nusxalarni nuqtadan boshlash uchun Puankare kesimida bosing.",
+      "Yagona nusxani taqqoslab bo‘lmaydi; nusxalar sonini kamida 2 qiling.",
+      "Nusxalar t = %0% da ajraldi: bu nuqta xaotik sohada. Muntazam orol markaziga yaqinroq nuqtani sinang.",
+      "%0% ta o‘tishdan keyin nusxalar hali yaqin."
+    ],
+    "timemode": [
+      "So‘nishni 0 qiling: qarshilik davrni o‘zgartiradi.",
+      "Bir tomonga og‘gan yelkalar sekin modaga mos. θ₂ ni θ₁ ga teskari yo‘naltiring.",
+      "θ₂/θ₁ = %0%; tez moda uchun −1,41 kerak.",
+      "Nur darvozasi tebranish davrini o‘lchamoqda.",
+      "Davr %0%; nazariy T₊ = %1%; farqi %2% %.",
+      "Davr %0%, nazariy T₊ = %2% dan %1% % uzun. Katta burchakda davr uzayadi; kichikroq burchakni sinang."
+    ],
+    "stretch": [
+      "Bog‘lama uzildi; yana sinash uchun sahnani tiklang.",
+      "Tortishdagi eng katta cho‘zilish: %0%%.",
+      "Matoni ushlab torting."
+    ],
+    "tear": [
+      "Bog‘lamalarning %0%% i uzildi."
+    ],
+    "weigh": [
+      "Yuk asbobi bilan matoga yuk iling.",
+      "Eng og‘ir yuk %0% g. Kamida 200 g iling.",
+      "Tayanch kuchi %0%, osilgan yuk %1%; farqi %2% %."
+    ],
+    "zero": [
+      "To‘rtta zaryad joyida emas; sahnani tiklang.",
+      "Datchikni joylashtiring.",
+      "|E| boshlang‘ich qiymatning %0%% iga teng."
+    ],
+    "period": [
+      "Magnit maydonini qayta yoqing.",
+      "Kamida ikkita boshlang‘ich zarracha kerak; sahnani tiklang.",
+      "Davrlar: %0% ta; davr %1% s; qaytish xatosi %2%; tezlik og‘ishi %3%% gacha."
+    ],
+    "drift": [
+      "Magnit maydonini qayta yoqing.",
+      "E₀ = 0 bo‘lsa siljish bo‘lmaydi; elektr maydonini qayta yoqing.",
+      "Musbat va manfiy zarrachalar kerak; sahnani tiklang.",
+      "Siljish: musbat %0% · manfiy %1% · E/B × t = %2%."
+    ],
+    "roads": [
+      "Yo‘l asbobi (A) bilan yo‘l chizing.",
+      "Uchlari o‘sha nuqtalarda qolsin, lekin kamida beshdan birga uzunroq yo‘l chizing.",
+      "Yo‘llar: %0% va %1%; ∫E·dl: %2% va %3%; V(A) − V(B): %4%.",
+      "Yangi yo‘lni oldingi yo‘lning A nuqtasidan B nuqtasigacha torting; uchlar bir joyda tutashadi."
+    ],
+    "halve": [
+      "Plastina va uning bitta zaryadi kerak; sahnani tiklang.",
+      "Oraliq: dastlabki %1% dan %0%; tasviriy zaryad maydoni ×%2%; (d₀/d)² = %3%."
+    ]
+  }
+}
