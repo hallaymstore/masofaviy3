@@ -1,3 +1,4 @@
+import { academicScope, canUseAcademicTarget, mayReviewAcademicRequests, recordScopeSql, requestScopeSql, scopeId } from '../academic/record-scope.js';
 import { isScopeLimitedLeadership } from './leadership-policy.js';
 import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
@@ -1245,12 +1246,19 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
   app.get('/attendance', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
+    const scope = academicScope(user, 'attendance');
+    if (scope.kind === 'none') return reply.code(403).send('Ruxsat yo‘q');
+    const writeScope = academicScope(user, 'attendance', true);
     const q = (req.query || {}) as {
       ok?: string; err?: string; qr?: string; excuseId?: string;
       mode?: string; groupId?: string; scheduleId?: string; date?: string; markMode?: string;
     };
     const modeFilter = q.mode === 'online' || q.mode === 'offline' ? q.mode : 'all';
-    const isStaffAtt = user.permissions.has('attendance.manage');
+    const isStaffAtt = writeScope.kind !== 'none';
+    const recordsParams: unknown[] = [], groupParams: unknown[] = [], scheduleParams: unknown[] = [];
+    const recordsScope = recordScopeSql(scope, 'attendance', recordsParams);
+    const groupScope = recordScopeSql(writeScope, 'groups', groupParams);
+    const scheduleScope = recordScopeSql(writeScope, 'schedules', scheduleParams);
     const todayIso = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Tashkent' });
     const targetDate = /^\d{4}-\d{2}-\d{2}$/.test(String(q.date || '')) ? String(q.date) : todayIso;
     const markMode = q.markMode === 'online' ? 'online' : 'offline';
@@ -1275,27 +1283,26 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
          LEFT JOIN subjects sub2 ON sub2.id = a.subject_id
          LEFT JOIN schedules sc ON sc.id = a.schedule_id
          LEFT JOIN subjects sub ON sub.id = sc.subject_id
-         WHERE ($1::bigint IS NULL OR a.student_id = $1)
+         WHERE ${recordsScope}
          ORDER BY a.attendance_date DESC, a.id DESC LIMIT 350`,
-        [user.primaryRole === 'talaba' ? user.studentId ?? 0 : null]
+        recordsParams
       ),
       isStaffAtt
         ? query<{ id: number; name: string; edu_form: string }>(
             `SELECT DISTINCT g.id, g.name, g.education_form AS edu_form
              FROM groups g
-             LEFT JOIN schedules sc ON sc.group_id = g.id AND sc.is_active = TRUE
-             WHERE g.is_active = TRUE AND ($1::bigint IS NULL OR sc.teacher_id = $1)
+             WHERE g.is_active = TRUE AND ${groupScope}
              ORDER BY g.name LIMIT 150`,
-            [user.primaryRole === 'oqituvchi' ? user.teacherId ?? 0 : null]
+            groupParams
           )
         : Promise.resolve({ rows: [] }),
       isStaffAtt
         ? query<{ id: number; subject_id: number; group_id: number; subject_name: string; group_name: string; delivery_mode: string }>(
             `SELECT sc.id, sc.subject_id, sc.group_id, sub.name AS subject_name, g.name AS group_name, sc.delivery_mode
              FROM schedules sc JOIN subjects sub ON sub.id = sc.subject_id JOIN groups g ON g.id = sc.group_id
-             WHERE sc.is_active = TRUE AND ($1::bigint IS NULL OR sc.teacher_id = $1)
+             WHERE sc.is_active = TRUE AND ${scheduleScope}
              ORDER BY sc.weekday, sc.start_time LIMIT 150`,
-            [user.primaryRole === 'oqituvchi' ? user.teacherId ?? 0 : null]
+            scheduleParams
           )
         : Promise.resolve({ rows: [] }),
       user.studentId && user.groupId
@@ -1303,11 +1310,18 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
         : Promise.resolve({ rows: [{ cnt: '0' }] })
     ]);
 
+    const requestedGroup = scopeId(q.groupId);
+    const requestedSchedule = scopeId(q.scheduleId);
     const selGroupId = isStaffAtt
-      ? Number(q.groupId || schedules.rows.find((s) => String(s.id) === String(q.scheduleId))?.group_id || groups.rows[0]?.id || 0)
+      ? requestedGroup ?? Number(schedules.rows.find((s) => Number(s.id) === requestedSchedule)?.group_id || groups.rows[0]?.id || 0)
       : 0;
-    const selScheduleId = Number(q.scheduleId || 0) || null;
-    const groupRoster = isStaffAtt && selGroupId > 0
+    const selScheduleId = requestedSchedule ?? (writeScope.kind === 'teacher' ? scopeId(schedules.rows.find((s) => Number(s.group_id) === selGroupId)?.id) : null);
+    const rosterAllowed = isStaffAtt && selGroupId > 0 && (writeScope.kind !== 'teacher' || selScheduleId !== null)
+      && await canUseAcademicTarget(writeScope, { groupId: selGroupId, scheduleId: selScheduleId });
+    if (isStaffAtt && (q.groupId || q.scheduleId) && (!rosterAllowed || (q.groupId && requestedGroup === null) || (q.scheduleId && requestedSchedule === null))) {
+      return reply.code(403).send('Bu guruh yoki jadval sizga biriktirilmagan.');
+    }
+    const groupRoster = rosterAllowed
       ? await query<{ student_id: number; full_name: string; student_id_number: string; cur_status: string | null; cur_note: string | null }>(
           `SELECT st.id AS student_id, u.full_name, st.student_id_number, att.status AS cur_status, att.note AS cur_note
            FROM students st
@@ -1316,7 +1330,7 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
              SELECT a.status, a.note FROM attendance a
              WHERE a.student_id = st.id AND a.attendance_date = $2::date
                AND COALESCE(a.lesson_mode, CASE WHEN a.method = 'live_auto' OR a.room_id IS NOT NULL THEN 'online' ELSE 'offline' END) = $3
-               AND ($4::bigint IS NULL OR a.schedule_id = $4 OR a.schedule_id IS NULL)
+               AND a.schedule_id IS NOT DISTINCT FROM $4::bigint
              ORDER BY (a.schedule_id = $4) DESC NULLS LAST, a.id DESC LIMIT 1
            ) att ON TRUE
            WHERE st.group_id = $1 AND u.is_active = TRUE
@@ -1598,6 +1612,10 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
       .map((x) => Number(x))
       .filter((n) => Number.isFinite(n) && n > 0);
 
+    const writeScope = academicScope(user, 'attendance', true);
+    if ((writeScope.kind === 'teacher' && !scheduleId) || !await canUseAcademicTarget(writeScope, { groupId, scheduleId, studentIds })) {
+      return reply.code(403).send('Guruh, jadval yoki talabalar sizga biriktirilmagan.');
+    }
     let savedCnt = 0;
     for (const sid of studentIds) {
       const stVal = String(b[`status_${sid}`] || 'present');
@@ -1608,7 +1626,7 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
       const existing = await query<{ id: number }>(
         `SELECT id FROM attendance
          WHERE student_id = $1 AND attendance_date = $2::date
-           AND ($3::bigint IS NULL OR schedule_id = $3 OR schedule_id IS NULL)
+           AND schedule_id IS NOT DISTINCT FROM $3::bigint
            AND lesson_mode = $4
          ORDER BY (schedule_id = $3) DESC NULLS LAST, id DESC LIMIT 1`,
         [sid, dateStr, scheduleId, lessonMode]
@@ -1649,6 +1667,13 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
     if (!verifyCsrf(req, user)) return reply.code(403).send('CSRF xato');
     if (!user.permissions.has('attendance.manage')) return reply.code(403).send('Ruxsat yo‘q');
     const b = (req.body || {}) as Record<string, string>;
+    const writeScope = academicScope(user, 'attendance', true);
+    const targetSchedule = b.scheduleId ? scopeId(b.scheduleId) : null;
+    const targetStudent = scopeId(b.studentId);
+    if (!targetStudent || (b.scheduleId && targetSchedule === null) || (writeScope.kind === 'teacher' && !targetSchedule)
+      || !await canUseAcademicTarget(writeScope, { studentIds: [targetStudent], scheduleId: targetSchedule })) {
+      return reply.code(403).send('Bu talaba va dars sizga biriktirilmagan.');
+    }
     const lessonMode = b.lessonMode === 'online' ? 'online' : 'offline';
     await query(
       `INSERT INTO attendance (lesson_id, schedule_id, student_id, attendance_date, status, method, lesson_mode, updated_by)
@@ -1663,13 +1688,21 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
   app.get('/grades', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
+    const scope = academicScope(user, 'grades');
+    if (scope.kind === 'none') return reply.code(403).send('Ruxsat yo‘q');
+    const writeScope = academicScope(user, 'grades', true);
     const q = (req.query || {}) as {
       ok?: string; err?: string; subjectId?: string; control?: string;
       groupId?: string; maxScore?: string; date?: string;
     };
     const subjFilter = Number(q.subjectId || 0) || null;
     const ctrlFilter = String(q.control || '').trim();
-    const isGrader = user.permissions.has('grades.manage');
+    const isGrader = writeScope.kind !== 'none';
+    const recordsParams: unknown[] = [subjFilter, ctrlFilter, scopeId(q.groupId)];
+    const groupParams: unknown[] = [], subjectParams: unknown[] = [];
+    const recordsScope = recordScopeSql(scope, 'grades', recordsParams);
+    const groupScope = recordScopeSql(writeScope, 'groups', groupParams);
+    const termSubjectScope = recordScopeSql(writeScope, 'schedules', subjectParams);
     const todayIso = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Tashkent' });
     const targetDate = /^\d{4}-\d{2}-\d{2}$/.test(String(q.date || '')) ? String(q.date) : todayIso;
     const gradeScale = q.maxScore === '5' ? 5 : 100;
@@ -1687,31 +1720,30 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
          JOIN subjects sub ON sub.id = gr.subject_id
          JOIN students st ON st.id = gr.student_id
          JOIN users u ON u.id = st.user_id
-         WHERE ($1::bigint IS NULL OR gr.student_id = $1)
-           AND ($2::bigint IS NULL OR gr.subject_id = $2)
-           AND ($3 = '' OR gr.control_type = $3)
-           AND ($4::bigint IS NULL OR st.group_id = $4)
+         WHERE ${recordsScope}
+           AND ($1::bigint IS NULL OR gr.subject_id = $1)
+           AND ($2 = '' OR gr.control_type = $2)
+           AND ($3::bigint IS NULL OR st.group_id = $3)
          ORDER BY COALESCE(gr.graded_at, gr.created_at) DESC, sub.name ASC, gr.id DESC LIMIT 300`,
-        [user.primaryRole === 'talaba' ? user.studentId ?? 0 : null, subjFilter, ctrlFilter, Number(q.groupId || 0) || null]
+        recordsParams
       ),
       isGrader
         ? query<{ id: number; name: string }>(
             `SELECT DISTINCT sub.id, sub.name
              FROM subjects sub
              LEFT JOIN schedules sc ON sc.subject_id = sub.id AND sc.is_active = TRUE
-             WHERE ($1::bigint IS NULL OR sc.teacher_id = $1)
+             WHERE sub.is_active = TRUE AND ${termSubjectScope}
              ORDER BY sub.name LIMIT 150`,
-            [user.primaryRole === 'oqituvchi' ? user.teacherId ?? 0 : null]
+            subjectParams
           )
         : Promise.resolve({ rows: [] }),
       isGrader
         ? query<{ id: number; name: string; edu_form: string }>(
             `SELECT DISTINCT g.id, g.name, g.education_form AS edu_form
              FROM groups g
-             LEFT JOIN schedules sc ON sc.group_id = g.id AND sc.is_active = TRUE
-             WHERE g.is_active = TRUE AND ($1::bigint IS NULL OR sc.teacher_id = $1)
+             WHERE g.is_active = TRUE AND ${groupScope}
              ORDER BY g.name LIMIT 150`,
-            [user.primaryRole === 'oqituvchi' ? user.teacherId ?? 0 : null]
+            groupParams
           )
         : Promise.resolve({ rows: [] }),
       user.primaryRole === 'talaba' && user.studentId ? computeStudentGpaSummary(user.studentId).catch(() => null) : Promise.resolve(null)
@@ -1720,7 +1752,12 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
     const selGroupId = isGrader ? Number(q.groupId || groups.rows[0]?.id || 0) : 0;
     const selSubjId = isGrader ? Number(q.subjectId || subjects.rows[0]?.id || 0) : 0;
     const selControl = ['current', 'midterm', 'final'].includes(ctrlFilter) ? ctrlFilter : 'current';
-    const groupGradeRoster = isGrader && selGroupId > 0 && selSubjId > 0
+    const rosterAllowed = isGrader && selGroupId > 0 && selSubjId > 0
+      && await canUseAcademicTarget(writeScope, { groupId: selGroupId, subjectId: selSubjId });
+    if (isGrader && (q.groupId || q.subjectId) && !rosterAllowed) {
+      return reply.code(403).send('Bu guruh va fan sizga biriktirilmagan.');
+    }
+    const groupGradeRoster = rosterAllowed
       ? await query<{
           student_id: number; full_name: string; student_id_number: string;
           avg_pct: string | null; grade_cnt: string; last_score: string | null; last_max: string | null;
@@ -1925,6 +1962,10 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
       .map((x) => Number(x))
       .filter((n) => Number.isFinite(n) && n > 0);
 
+    const writeScope = academicScope(user, 'grades', true);
+    if (!await canUseAcademicTarget(writeScope, { groupId, subjectId, studentIds })) {
+      return reply.code(403).send('Guruh, fan yoki talabalar sizga biriktirilmagan.');
+    }
     let gradedCnt = 0;
     for (const sid of studentIds) {
       const rawScore = String(b[`score_${sid}`] ?? '').trim();
@@ -1968,6 +2009,11 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
     if (!verifyCsrf(req, user)) return reply.code(403).send('CSRF xato');
     if (!user.permissions.has('grades.manage')) return reply.code(403).send('Ruxsat yo‘q');
     const b = (req.body || {}) as Record<string, string>;
+    const subjectId = scopeId(b.subjectId);
+    const studentId = scopeId(b.studentId);
+    if (!subjectId || !studentId || !await canUseAcademicTarget(academicScope(user, 'grades', true), { subjectId, studentIds: [studentId] })) {
+      return reply.code(403).send('Bu talaba va fan sizga biriktirilmagan.');
+    }
     const rawScore = Number(b.score || 0);
     const maxScore = b.maxScore === '5' ? 5 : 100;
     await query(
@@ -2363,15 +2409,18 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
     const user = await requireAuth(req, reply);
     if (!user) return;
     const qObj = (req.query || {}) as { ok?: string; err?: string };
-    const isStaff = user.primaryRole !== 'talaba';
+    if (user.isPreviewRole || user.actualRole !== user.primaryRole) return reply.code(403).send('Oldindan ko‘rish rejimida arizalar ochilmaydi.');
+    const isStaff = mayReviewAcademicRequests(user);
+    const requestParams: unknown[] = [];
+    const requestsScope = requestScopeSql(user, requestParams);
     const [anns, reqs] = await Promise.all([
       query<{ title: string; body: string; created_at: Date }>('SELECT title, body, created_at FROM announcements WHERE NOT is_task ORDER BY is_pinned DESC, created_at DESC LIMIT 20'),
       query<{ id: number; subject_text: string; body: string; status: string; resolution_note: string; author_name: string; file_id: string | null; created_at: Date }>(
         `SELECT r.id, r.subject_text, r.body, r.status, r.resolution_note, u.full_name AS author_name, r.file_id, r.created_at
          FROM student_requests r JOIN users u ON u.id = r.user_id
-         WHERE r.user_id = $1 OR $2 = TRUE
+         WHERE ${requestsScope}
          ORDER BY r.created_at DESC LIMIT 30`,
-        [user.id, isStaff]
+        requestParams
       )
     ]);
     const annForm = isStaff
@@ -2452,16 +2501,21 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
     const user = await requireAuth(req, reply);
     if (!user) return;
     if (!verifyCsrf(req, user)) return reply.code(403).send('CSRF xato');
-    if (user.primaryRole === 'talaba') return reply.code(403).send('Ruxsat yo‘q');
+    if (!mayReviewAcademicRequests(user)) return reply.code(403).send('Ruxsat yo‘q');
     const b = (req.body || {}) as { status?: string };
     const status = b.status === 'approved' ? 'approved' : 'rejected';
+    const requestId = scopeId(req.params.id);
+    if (!requestId) return reply.code(400).send('Ariza raqami noto‘g‘ri.');
+    const params: unknown[] = [status, user.id, requestId];
+    const allowed = requestScopeSql(user, params, true);
     const upd = await query<{ user_id: number; attendance_id: number | null; subject_text: string }>(
-      `UPDATE student_requests SET status = $1, reviewed_by = $2, updated_at = NOW() WHERE id = $3
+      `UPDATE student_requests r SET status = $1, reviewed_by = $2, updated_at = NOW() WHERE r.id = $3 AND ${allowed}
        RETURNING user_id, attendance_id, subject_text`,
-      [status, user.id, Number(req.params.id)]
+      params
     );
     const reqRow = upd.rows[0];
-    if (reqRow) {
+    if (!reqRow) return reply.code(404).send('Ariza topilmadi.');
+    {
       if (status === 'approved' && reqRow.attendance_id) {
         await query(`UPDATE attendance SET status = 'excused', updated_by = $1, updated_at = NOW() WHERE id = $2`, [user.id, reqRow.attendance_id]).catch(() => {});
       }

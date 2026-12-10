@@ -34,6 +34,12 @@
   // Login tabs + password toggle + menu
   const loginForm = document.getElementById('loginForm');
   if (loginForm) {
+    try {
+      for (let i = sessionStorage.length - 1; i >= 0; i--) {
+        const key = sessionStorage.key(i);
+        if (key && key.indexOf('m3_session_exam_draft_') === 0) sessionStorage.removeItem(key);
+      }
+    } catch {}
     const authTypeInput = document.getElementById('authTypeInput');
     const otpWrap = document.getElementById('otpFieldWrap');
     const loginHint = document.getElementById('loginHint');
@@ -68,13 +74,20 @@
 
   // Lazy-load modern WebRTC bundle ONLY when on a live room page
   // Auto-save exam answers in background so brief network drops don't lose work
+  // Remove exam drafts persisted by older builds on shared devices (keep UI preferences).
+  try {
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const key = localStorage.key(i);
+      if (key && key.indexOf('m3_exam_draft_') === 0) localStorage.removeItem(key);
+    }
+  } catch {}
   const examForm = document.getElementById('examAttemptForm');
   if (examForm) {
     const draftUrl = examForm.getAttribute('data-draft-url') || '';
     const csrf = examForm.getAttribute('data-csrf') || '';
-    const storageKey = 'm3_exam_draft_' + (examForm.getAttribute('data-attempt-id') || '0');
+    const storageKey = 'm3_session_exam_draft_' + (examForm.getAttribute('data-attempt-id') || '0');
     try {
-      const saved = JSON.parse(localStorage.getItem(storageKey) || '{}');
+      const saved = JSON.parse(sessionStorage.getItem(storageKey) || '{}');
       Object.keys(saved).forEach((k) => {
         const inp = examForm.querySelector(`input[name="${k}"][value="${saved[k]}"]`);
         if (inp) inp.checked = true;
@@ -85,7 +98,7 @@
       examForm.querySelectorAll('input[type="radio"]:checked').forEach((el) => {
         answers[el.name] = el.value;
       });
-      try { localStorage.setItem(storageKey, JSON.stringify(answers)); } catch {}
+      try { sessionStorage.setItem(storageKey, JSON.stringify(answers)); } catch {}
       if (draftUrl) {
         fetch(draftUrl, {
           method: 'POST',
@@ -95,7 +108,7 @@
       }
     });
     examForm.addEventListener('submit', () => {
-      try { localStorage.removeItem(storageKey); } catch {}
+      try { sessionStorage.removeItem(storageKey); } catch {}
     });
   }
 

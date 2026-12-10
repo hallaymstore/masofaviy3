@@ -13,7 +13,7 @@ export async function registerDocPreviewRoutes(app: FastifyInstance): Promise<vo
 
     const file = await getStoredFile(req.params.id);
     if (!file) return reply.code(404).send('Fayl topilmadi');
-    if (!canAccessStoredFile(user, file)) return reply.code(403).send('Bu faylni ko‘rish uchun ruxsat yo‘q');
+    if (!await canAccessStoredFile(user, file)) return reply.code(403).send('Bu faylni ko‘rish uchun ruxsat yo‘q');
 
     const q = (req.query || {}) as { board?: string; scheduleId?: string; date?: string; presId?: string; ok?: string };
     const boardMode = q.board === '1';

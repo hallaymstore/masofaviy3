@@ -1,0 +1,28 @@
+.lecture-whiteboard .lecture-board-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: .65rem;
+  margin-block: .65rem;
+}
+.lecture-whiteboard .lecture-board-controls label { display: inline-flex; flex-direction: column; gap: .25rem; }
+.lecture-whiteboard .lecture-board-controls select, .lecture-whiteboard .lecture-board-controls input { max-width: 100%; }
+.lecture-whiteboard .lecture-board-text { flex: 1 1 100%; }
+.lecture-whiteboard [hidden] { display: none !important; }
+.lecture-whiteboard [data-board-surface] {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-width: 100%;
+  min-height: 160px;
+  background: white;
+  border: 1px solid #acc1d8;
+  border-radius: 5px;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+.lecture-whiteboard [data-board-surface]:focus-visible { outline: 3px solid #2563eb; outline-offset: 2px; }
+.lecture-whiteboard .lecture-board-paper { fill: #fff; }
+.lecture-whiteboard .lecture-board-help, .lecture-whiteboard [data-board-status] { margin: .45rem 0 0; }
+.lecture-whiteboard [data-board-status] { min-height: 1.3em; }

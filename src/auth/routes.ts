@@ -4,7 +4,7 @@ import { config } from '../config.js';
 import { query } from '../db/pool.js';
 import { authenticateWithHemis, getHemisPublicStats, syncHemisStudentEducationData, upsertHemisStudent } from '../hemis/hemis-client.js';
 import { writeAuditLog } from '../security/audit.js';
-import { decryptMfaSecret, encryptMfaSecret, generateTotpSecret, verifyPassword, verifyTotpCode } from '../security/crypto.js';
+import { decryptMfaSecret, encryptMfaSecret, generateTotpSecret, safeEqual, verifyPassword, verifyTotpCode } from '../security/crypto.js';
 import { MFA_REQUIRED_ROLES } from '../security/rbac.js';
 import {
   createUserSession,
@@ -37,6 +37,17 @@ function checkIpRate(key: string): boolean {
 }
 
 export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
+  // Only validate the open page's account/role. This response contains no profile data.
+  app.get('/api/auth/session-context', async (req, reply) => {
+    reply.header('Cache-Control', 'no-store, private');
+    const user = await requireAuth(req, reply);
+    if (!user) return;
+    const key = req.headers['x-v3-page-context'];
+    const expected = user.csrfToken + ':' + user.primaryRole + ':' + user.actualRole;
+    if (typeof key !== 'string' || !safeEqual(key, expected)) return reply.code(409).send();
+    return reply.code(204).send();
+  });
+
   app.get('/api/hemis/status', async () => {
     const stats = await getHemisPublicStats(false).catch(() => null);
     return {

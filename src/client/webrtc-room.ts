@@ -72,7 +72,7 @@ class LiveRoomClient {
     this.micPermitted = true;
     this.cameraPermitted = cfg.isHost;
     try {
-      this.pinnedUserId = window.localStorage.getItem('hallaym:room-pin:' + cfg.roomId) || '';
+      this.pinnedUserId = window.localStorage.getItem('hallaym:room-pin:' + cfg.userId + ':' + cfg.roomId) || '';
     } catch {}
     const grid = document.getElementById('stageRosterGrid');
     let delay = 0;
@@ -878,8 +878,8 @@ class LiveRoomClient {
   private togglePin(peerId: string) {
     this.pinnedUserId = this.pinnedUserId === peerId ? '' : peerId;
     try {
-      if (this.pinnedUserId) window.localStorage.setItem('hallaym:room-pin:' + this.cfg.roomId, this.pinnedUserId);
-      else window.localStorage.removeItem('hallaym:room-pin:' + this.cfg.roomId);
+      if (this.pinnedUserId) window.localStorage.setItem('hallaym:room-pin:' + this.cfg.userId + ':' + this.cfg.roomId, this.pinnedUserId);
+      else window.localStorage.removeItem('hallaym:room-pin:' + this.cfg.userId + ':' + this.cfg.roomId);
     } catch {}
     this.updateStageFocus();
     this.renderParticipants(this.lastParticipants);

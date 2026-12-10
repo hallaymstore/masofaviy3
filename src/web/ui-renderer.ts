@@ -406,7 +406,7 @@ button,.btn{display:inline-block;font:inherit;font-weight:700;padding:7px 12px;b
   ${flashHtml}
   ${opts.bodyHtml}
 </main>
-<script src="${bp}/public/js/session-page.js?v=1"></script>
+<script id="v3-session-page" src="${bp}/public/js/session-page.js?v=2" data-check="${bp}/api/auth/session-context" data-key="${esc(opts.user.csrfToken + ':' + opts.user.primaryRole + ':' + opts.user.actualRole)}"></script>
 <script src="${bp}/public/js/legacy-es5.js?v=${ASSET_VER}"></script>
 </body>
 </html>`;
@@ -494,7 +494,7 @@ button,.btn{display:inline-block;font:inherit;font-weight:700;padding:7px 12px;b
   </div>
 </div>
 <script src="${bp}/public/js/app.js?v=${ASSET_VER}" defer></script>
-<script src="${bp}/public/js/session-page.js?v=1" defer></script>
+<script id="v3-session-page" src="${bp}/public/js/session-page.js?v=2" data-check="${bp}/api/auth/session-context" data-key="${esc(opts.user.csrfToken + ':' + opts.user.primaryRole + ':' + opts.user.actualRole)}" defer></script>
 <script src="${bp}/public/js/ai-assistant.js?v=20261210d" data-endpoint="${bp}/api/ai/assistant" data-csrf="${esc(opts.user.csrfToken)}" defer></script>
 </body>
 </html>`;

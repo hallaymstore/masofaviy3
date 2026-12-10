@@ -1,3 +1,6 @@
+import { renderLectureWhiteboard } from './lecture-whiteboard-renderer.js';
+import { renderTopicSimulationPreview, topicSimulationCatalog, topicSimulationScript } from './topic-simulation-renderer.js';
+import { topicSimulationKey } from './topic-simulation-registry.js';
 import type { FastifyInstance } from 'fastify';
 import { requireAuth } from '../auth/session.js';
 import { config } from '../config.js';
@@ -19,6 +22,8 @@ export async function registerInteractiveLessonRoutes(app: FastifyInstance): Pro
       || user.permissions.has('library.view') || user.permissions.has('live.join') || user.permissions.has('live.host');
     if (!canView) return reply.code(403).send('Interaktiv ma’ruzalarga kirish uchun ruxsat yo‘q');
 
+    const chosen = topicSimulationKey(((req.query || {}) as { simulation?: unknown }).simulation);
+    const simulations = topicSimulationCatalog(bp, chosen) + (chosen ? renderTopicSimulationPreview(chosen) : '') + topicSimulationScript(bp);
     const studioLink = user.primaryRole === 'oqituvchi' && user.actualRole === 'oqituvchi' && !user.isPreviewRole && user.teacherId
       ? '<a class="btn btn-sm btn-primary" href="' + bp + '/lecture-studio">Ma’ruza studiyasi</a>' : '';
     const young = '<section class="card il-simulator" id="il-sim-young"><h3>Interaktiv simulyator 1 · Yung tajribasi</h3><p>To‘lqin uzunligi, tirqishlar masofasi va ekrangacha masofani o‘zgartiring. Rang, polosalar va intensivlik grafigi darhol qayta chiziladi.</p><div class="il-controls"><label>λ: <output id="y-lambda-out">550 nm</output><input id="y-lambda" type="range" min="380" max="760" value="550" step="5"></label><label>d: <output id="y-d-out">0,50 mm</output><input id="y-d" type="range" min="0.1" max="1.5" value="0.5" step="0.05"></label><label>L: <output id="y-L-out">2,0 m</output><input id="y-L" type="range" min="0.5" max="5" value="2" step="0.1"></label></div><div class="il-canvases"><canvas id="young-pattern" width="960" height="190" aria-label="Interferensiya polosalari"></canvas><canvas id="young-graph" width="960" height="120" aria-label="Intensivlik grafigi"></canvas></div><div class="il-result"><b>Polosa kengligi Δx:</b> <output id="y-result">2,20 mm</output><span id="y-color-label">Yashil-sariq yorug‘lik</span></div></section>';
@@ -37,7 +42,7 @@ export async function registerInteractiveLessonRoutes(app: FastifyInstance): Pro
       '<small class="il-feedback" aria-live="polite"></small></fieldset>'
     ).join('');
 
-    const bodyHtml = `<link rel="stylesheet" href="${bp}/public/vendor/katex.min.css">
+    const bodyHtml = `${simulations}${renderLectureWhiteboard(bp)}<link rel="stylesheet" href="${bp}/public/vendor/katex.min.css">
       <div id="il-presentation" class="il-presentation">
         <div class="il-tools">
           <a href="${bp}/" class="il-brand"><img src="${bp}/public/img/qdtu-logo.png" width="34" height="34" alt="QDTU">
@@ -49,7 +54,7 @@ export async function registerInteractiveLessonRoutes(app: FastifyInstance): Pro
           <button class="btn btn-sm" id="il-clear" type="button">Tozalash</button>
           <button class="btn btn-sm btn-teal" id="il-fullscreen" type="button">⛶ To‘liq ekran</button>
         </div>
-        <div class="il-layout"><nav class="il-toc"><b>Dars rejasi</b><a href="#il-overview">Kirish</a>` +
+        <div class="il-layout"><nav class="il-toc"><b>Dars rejasi</b><a href="#lecture-whiteboard">Interaktiv doska</a><a href="#il-overview">Kirish</a>` +
       PHYSICS_25.topics.map((t) => '<a href="#' + esc(t.id) + '">' + esc(t.title) + '</a>').join('') +
       '<a href="#il-sim-young">Yung simulyatori</a><a href="#il-sim-grating">Difraksion panjara</a><a href="#il-lab">L6 laboratoriya</a><a href="#il-problems">Masalalar</a><a href="#il-control">Nazorat savollari</a><a href="#il-quiz">20 ta tezkor test</a></nav>' +
       '<div class="il-content"><section class="card" id="il-overview"><span class="badge badge-teal">Fizika · 25-bob</span><h2>Yorug‘likning elektromagnit tabiati. Interferensiya va difraksiya</h2><p>Ma’ruza yakunida talaba yorug‘likning to‘lqin tabiatini, interferensiya va difraksiya shartlarini tushuntiradi; Yung tajribasi, difraksion panjara va Bregg difraksiyasi bo‘yicha hisob-kitoblarni bajaradi.</p><div class="il-formula">Asosiy g‘oya: yorug‘lik to‘lqinlari superpozitsiyasi → interferensiya va difraksiya manzarasi.</div></section>' +
