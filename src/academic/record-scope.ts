@@ -35,7 +35,7 @@ export function academicScope(user: RecordActor, area: Records, write = false): 
     : ['dekan', 'dekan_orinbosari'].includes(user.primaryRole) ? ['faculty', scopeId(user.facultyId)] as const
     : user.primaryRole === 'tyutor' ? ['tutor', scopeId(user.id)] as const
     : ['none', null] as const;
-  return id === null || kind === 'none' ? { kind: 'none' } : { kind, id };
+  return id === null ? { kind: 'none' } : { kind, id };
 }
 
 /** Internal, fixed aliases. Request-specific values are always SQL parameters. */
