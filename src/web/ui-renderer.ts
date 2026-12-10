@@ -389,6 +389,10 @@ button,.btn{display:inline-block;font:inherit;font-weight:700;padding:7px 12px;b
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
       <span>${esc(opts.user.fullName)} (${esc(roleDisplay)})</span>
       <a href="${standardHref}">Standart ko‘rinish →</a>
+      <form method="post" action="${bp}/auth/logout-form" style="margin:0">
+        <input type="hidden" name="_csrf" value="${esc(opts.user.csrfToken)}">
+        <button type="submit" class="btn btn-sm">Chiqish</button>
+      </form>
     </div>
   </div>
 </header>
@@ -399,6 +403,7 @@ button,.btn{display:inline-block;font:inherit;font-weight:700;padding:7px 12px;b
   ${flashHtml}
   ${opts.bodyHtml}
 </main>
+<script src="${bp}/public/js/session-page.js?v=1"></script>
 <script src="${bp}/public/js/legacy-es5.js?v=${ASSET_VER}"></script>
 </body>
 </html>`;
@@ -486,6 +491,7 @@ button,.btn{display:inline-block;font:inherit;font-weight:700;padding:7px 12px;b
   </div>
 </div>
 <script src="${bp}/public/js/app.js?v=${ASSET_VER}" defer></script>
+<script src="${bp}/public/js/session-page.js?v=1" defer></script>
 <script src="${bp}/public/js/ai-assistant.js?v=20261210c" data-endpoint="${bp}/api/ai/assistant" data-csrf="${esc(opts.user.csrfToken)}" defer></script>
 </body>
 </html>`;

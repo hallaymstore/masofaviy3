@@ -1,14 +1,21 @@
 import crypto from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { config } from '../config.js';
-import { query } from '../db/pool.js';
+import { query, withTransaction } from '../db/pool.js';
 import { computeCsrfToken, randomToken, safeEqual, sha256Hex } from '../security/crypto.js';
-import { getRolePermissions, getUserPermissions } from '../security/rbac.js';
+import { ALL_ROLES, getRolePermissions, getUserPermissions } from '../security/rbac.js';
+import { mayPreviewRole, readRolePreview } from './role-preview.js';
 
 export const SESSION_COOKIE = 'm3_session';
 export const CSRF_COOKIE = 'm3_csrf';
 export const PROFILE_COOKIE = 'm3_profile';
 export const VIEW_ROLE_COOKIE = 'm3_view_role';
+const PREVIEW_ROLES = new Set<string>(ALL_ROLES.map(({ code }) => code));
+
+function disableAuthCaching(reply: FastifyReply): void {
+  reply.header('Cache-Control', 'no-store, private');
+  reply.header('Pragma', 'no-cache');
+}
 
 export interface AuthUser {
   id: number;
@@ -74,21 +81,29 @@ export async function createUserSession(
   const csrfToken = computeCsrfToken(rawToken, csrfSecret);
   const profile = params.deviceProfile ?? detectDeviceProfile(req);
 
-  await query(
-    `INSERT INTO user_sessions (id, user_id, token_hash, csrf_secret, ip_address, user_agent, device_profile, mfa_verified, expires_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW() + ($9 || ' seconds')::interval)`,
-    [
-      sessionId,
-      params.userId,
-      tokenHash,
-      csrfSecret,
-      (req.ip || '').slice(0, 64),
-      String(req.headers['user-agent'] || '').slice(0, 256),
-      profile,
-      params.mfaVerified,
-      config.sessionTtlSeconds
-    ]
-  );
+  const previousToken = req.cookies?.[SESSION_COOKIE];
+  await withTransaction(async (client) => {
+    if (previousToken) {
+      await client.query('UPDATE user_sessions SET revoked_at = NOW() WHERE token_hash = $1 AND revoked_at IS NULL', [sha256Hex(previousToken)]);
+    }
+    await client.query(
+      `INSERT INTO user_sessions (id, user_id, token_hash, csrf_secret, ip_address, user_agent, device_profile, mfa_verified, expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW() + ($9 || ' seconds')::interval)`,
+      [
+        sessionId,
+        params.userId,
+        tokenHash,
+        csrfSecret,
+        (req.ip || '').slice(0, 64),
+        String(req.headers['user-agent'] || '').slice(0, 256),
+        profile,
+        params.mfaVerified,
+        config.sessionTtlSeconds
+      ]
+    );
+  });
+  disableAuthCaching(reply);
+  reply.clearCookie(VIEW_ROLE_COOKIE, { path: '/' });
 
   const secure = config.isProd && config.publicBaseUrl.startsWith('https://');
   reply.setCookie(SESSION_COOKIE, rawToken, {
@@ -112,10 +127,11 @@ export async function createUserSession(
 export async function revokeCurrentSession(req: FastifyRequest, reply: FastifyReply): Promise<void> {
   const rawToken = req.cookies?.[SESSION_COOKIE];
   if (rawToken) {
-    await query('UPDATE user_sessions SET revoked_at = NOW() WHERE token_hash = $1', [sha256Hex(rawToken)]).catch(() => {});
+    await query('UPDATE user_sessions SET revoked_at = NOW() WHERE token_hash = $1 AND revoked_at IS NULL', [sha256Hex(rawToken)]);
   }
   reply.clearCookie(SESSION_COOKIE, { path: '/' });
   reply.clearCookie(CSRF_COOKIE, { path: '/' });
+  reply.clearCookie(VIEW_ROLE_COOKIE, { path: '/' });
 }
 
 export async function loadAuthUser(req: FastifyRequest): Promise<AuthUser | null> {
@@ -169,9 +185,11 @@ export async function loadAuthUser(req: FastifyRequest): Promise<AuthUser | null
   const realPermissions = await getUserPermissions(row.user_id, row.primary_role);
   const csrfToken = computeCsrfToken(rawToken, row.csrf_secret);
 
-  const requestedViewRole = String(req.cookies?.[VIEW_ROLE_COOKIE] || '').trim();
-  const canSwitch = realPermissions.has('panel.switch') && requestedViewRole && requestedViewRole !== row.primary_role;
-  const effectiveRole = canSwitch ? requestedViewRole : row.primary_role;
+  const requestedViewRole = mayPreviewRole(row.primary_role, realPermissions.has('panel.switch'))
+    ? readRolePreview(String(req.cookies?.[VIEW_ROLE_COOKIE] || ''), row.session_id, row.csrf_secret, PREVIEW_ROLES)
+    : null;
+  const effectiveRole = requestedViewRole ?? row.primary_role;
+  const canSwitch = effectiveRole !== row.primary_role;
   const permissions = canSwitch ? await getRolePermissions(effectiveRole) : realPermissions;
 
   const qMode = String((req.query as Record<string, unknown>)?.mode || '').toLowerCase();
@@ -218,12 +236,13 @@ export function verifyCsrf(req: FastifyRequest, user: AuthUser): boolean {
 }
 
 export async function requireAuth(req: FastifyRequest, reply: FastifyReply): Promise<AuthUser | undefined> {
+  disableAuthCaching(reply);
   const user = await loadAuthUser(req);
   if (!user) {
     if (String(req.headers.accept || '').includes('application/json') || req.url.startsWith('/api/')) {
       reply.code(401).send({ ok: false, message: 'Avtorizatsiya talab qilinadi' });
     } else {
-      reply.redirect('/login');
+      reply.redirect(`${config.basePath}/login`);
     }
     return undefined;
   }

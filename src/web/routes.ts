@@ -12,6 +12,7 @@ import {
   verifyCsrf,
   VIEW_ROLE_COOKIE
 } from '../auth/session.js';
+import { encodeRolePreview } from '../auth/role-preview.js';
 import { config } from '../config.js';
 import { query, withTransaction } from '../db/pool.js';
 import {
@@ -147,7 +148,6 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
     const user = await requireAuth(req, reply);
     if (!user) return;
     if (!verifyCsrf(req, user)) return reply.code(403).send('CSRF xato');
-    reply.clearCookie(VIEW_ROLE_COOKIE, { path: '/' });
     await revokeCurrentSession(req, reply);
     return reply.redirect(`${bp}/login`);
   });
@@ -166,7 +166,7 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
       reply.clearCookie(VIEW_ROLE_COOKIE, { path: '/' });
     } else {
       const secure = config.isProd && config.publicBaseUrl.startsWith('https://');
-      reply.setCookie(VIEW_ROLE_COOKIE, target, { path: '/', httpOnly: true, secure, sameSite: 'lax', maxAge: 14400 });
+      reply.setCookie(VIEW_ROLE_COOKIE, encodeRolePreview(target, user.sessionId, user.csrfSecret), { path: '/', httpOnly: true, secure, sameSite: 'lax', maxAge: 14400 });
     }
     await writeAuditLog({ actorUserId: user.id, action: 'ROLE_VIEW_SWITCH', details: { toRole: target } });
     return reply.redirect(`${bp}/`);
