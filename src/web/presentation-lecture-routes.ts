@@ -1,3 +1,5 @@
+import { renderTopicSimulationChoice, renderTopicSimulationPreview, topicSimulationScript } from './topic-simulation-renderer.js';
+import { recommendTopicSimulation, topicSimulationKey, type TopicSimulationKey } from './topic-simulation-registry.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requireAuth, verifyCsrf, type AuthUser } from '../auth/session.js';
@@ -33,7 +35,7 @@ function sectionInputs(sections: Sections): string {
   </fieldset>`).join('');
 }
 
-async function studio(user: AuthUser, state: { id?: string; title?: string; sections?: Sections; extracted?: string; truncated?: boolean; notice?: string } = {}): Promise<string> {
+async function studio(user: AuthUser, state: { id?: string; title?: string; sections?: Sections; extracted?: string; truncated?: boolean; notice?: string; simulation?: TopicSimulationKey | null } = {}): Promise<string> {
   const rows = await query<{ id: string; title: string }>(
     'SELECT id::text, title FROM teacher_lecture_drafts WHERE owner_user_id=$1 ORDER BY updated_at DESC, id DESC LIMIT 30', [user.id]
   );
@@ -56,10 +58,12 @@ async function studio(user: AuthUser, state: { id?: string; title?: string; sect
         <input type="hidden" name="_csrf" value="${token}">
         ${state.id ? `<input type="hidden" name="id" value="${state.id}">` : ''}
         <label for="lecture-main-title">Ma’ruza nomi</label><input id="lecture-main-title" name="title" required maxlength="160" value="${esc(state.title || '')}">
+        ${renderTopicSimulationChoice(state.simulation ?? null, recommendTopicSimulation(state.title || ''))}
         <div data-lecture-sections>${sectionInputs(sections)}</div>
         <button type="button" class="btn" data-lecture-add>Bo‘lim qo‘shish</button>
         <button type="submit" class="btn btn-primary">Qoralamani saqlash</button>
       </form>
+      ${renderTopicSimulationPreview(state.simulation ?? null, true)}
       <div data-lecture-voice-controls data-lecture-voice-api="${bp}/api/lecture-voice" data-lecture-voice-csrf="${token}"></div>
       <p>Saqlash darsni e’lon qilmaydi. Darsga ulashdan oldin matn, misollar va ovozni tekshiring.</p>
     </section>
@@ -78,6 +82,7 @@ async function studio(user: AuthUser, state: { id?: string; title?: string; sect
       ${rows.rows.length ? `<ul>${rows.rows.map(row => `<li><a href="${url}?draft=${row.id}">${esc(row.title)}</a></li>`).join('')}</ul>` : '<p>Hali saqlangan qoralama yo‘q.</p>'}
       <a href="${url}">Yangi qoralama</a>
     </section>
+    ${topicSimulationScript(bp)}
     <script src="${bp}/public/js/presentation-lecture.js?v=1" defer></script>
     <script src="${bp}/public/js/lecture-voice.js?v=1" defer></script>`;
   return renderAppShell({ user, activeKey: 'interactive-lessons', title: 'Ma’ruza studiyasi', bodyHtml, flash: state.notice ? { ok: state.notice } : undefined });
@@ -134,13 +139,13 @@ export async function registerPresentationLectureRoutes(app: FastifyInstance): P
     if (q.draft !== undefined) {
       const id = draftId.safeParse(q.draft);
       if (!id.success) return reply.code(404).send('Qoralama topilmadi.');
-      const row = (await query<{ title: string; sections: unknown }>(
-        'SELECT title, sections FROM teacher_lecture_drafts WHERE id=$1 AND owner_user_id=$2', [id.data, user.id]
+      const row = (await query<{ title: string; sections: unknown; simulation_key: string | null }>(
+        'SELECT title, sections, simulation_key FROM teacher_lecture_drafts WHERE id=$1 AND owner_user_id=$2', [id.data, user.id]
       )).rows[0];
       if (!row) return reply.code(404).send('Qoralama topilmadi.');
       const parsed = sectionsSchema.safeParse(row.sections);
       if (!parsed.success) return reply.code(500).send('Qoralama matnini o‘qib bo‘lmadi.');
-      state = { id: id.data, title: row.title, sections: parsed.data, notice: q.saved === '1' ? 'Qoralama faqat siz uchun saqlandi.' : undefined };
+      state = { id: id.data, title: row.title, sections: parsed.data, simulation: topicSimulationKey(row.simulation_key), notice: q.saved === '1' ? 'Qoralama faqat siz uchun saqlandi.' : undefined };
     }
     reply.type('text/html; charset=utf-8');
     return studio(user, state);
@@ -182,13 +187,17 @@ export async function registerPresentationLectureRoutes(app: FastifyInstance): P
     const texts = Array.isArray(b.narration) ? b.narration : [b.narration];
     const sections = sectionsSchema.safeParse(heads.map((v, i) => ({ title: v, narration: texts[i] })));
     const id = draftId.safeParse(b.id);
+    const simulation = topicSimulationKey(b.simulation);
+    if (b.simulation !== undefined && b.simulation !== '' && !simulation) {
+      return reply.code(400).send('Simulyatorni faqat ro‘yxatdan tanlang.');
+    }
     if (!title.success || !sections.success || heads.length !== texts.length || (b.id !== undefined && !id.success)) {
       return reply.code(400).send('Qoralama nomi va bo‘limlarini tekshiring. Uzun matnni qismlarga ajrating.');
     }
-    const values = [user.id, title.data, JSON.stringify(sections.data)];
+    const values = [user.id, title.data, JSON.stringify(sections.data), simulation];
     const data = id.success
-      ? await query<{ id: string }>('UPDATE teacher_lecture_drafts SET title=$2, sections=$3::jsonb, updated_at=NOW() WHERE owner_user_id=$1 AND id=$4 RETURNING id::text', [...values, id.data])
-      : await query<{ id: string }>('INSERT INTO teacher_lecture_drafts (owner_user_id,title,sections) VALUES ($1,$2,$3::jsonb) RETURNING id::text', values);
+      ? await query<{ id: string }>('UPDATE teacher_lecture_drafts SET title=$2, sections=$3::jsonb, simulation_key=$4, updated_at=NOW() WHERE owner_user_id=$1 AND id=$5 RETURNING id::text', [...values, id.data])
+      : await query<{ id: string }>('INSERT INTO teacher_lecture_drafts (owner_user_id,title,sections,simulation_key) VALUES ($1,$2,$3::jsonb,$4) RETURNING id::text', values);
     const saved = data.rows[0]?.id;
     if (!saved) return reply.code(404).send('Qoralama topilmadi.');
     return reply.redirect(url + '?draft=' + saved + '&saved=1', 303);
