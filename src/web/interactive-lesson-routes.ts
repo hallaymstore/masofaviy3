@@ -42,7 +42,7 @@ export async function registerInteractiveLessonRoutes(app: FastifyInstance): Pro
       '<small class="il-feedback" aria-live="polite"></small></fieldset>'
     ).join('');
 
-    const bodyHtml = `${simulations}${renderLectureWhiteboard(bp)}<link rel="stylesheet" href="${bp}/public/vendor/katex.min.css">
+    const bodyHtml = `<p><a class="btn btn-primary" href="${bp}/lab">Virtual laboratoriyani ochish</a></p>${simulations}${renderLectureWhiteboard(bp)}<link rel="stylesheet" href="${bp}/public/vendor/katex.min.css">
       <div id="il-presentation" class="il-presentation">
         <div class="il-tools">
           <a href="${bp}/" class="il-brand"><img src="${bp}/public/img/qdtu-logo.png" width="34" height="34" alt="QDTU">
