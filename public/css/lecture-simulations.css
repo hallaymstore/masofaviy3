@@ -1,0 +1,72 @@
+.lsim {
+  background: #edf6fb;
+  color: #17304a;
+  border: 1px solid #b8d4e4;
+  border-radius: 12px;
+  padding: 16px;
+  margin: 16px 0;
+}
+.lsim h3, .lsim h4 { color: #123955; margin: 0 0 7px; }
+.lsim-intro { margin: 0 0 11px; color: #244359; }
+.lsim-plot-frame { overflow-x: auto; width: 100%; margin-bottom: 10px; background: #071626; border-radius: 8px; }
+.lsim-plot { display: block; width: 100%; height: auto; max-width: none; }
+.lsim-controls { margin: 0 -5px; font-size: 0; }
+.lsim-control {
+  display: inline-block;
+  width: 50%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  color: #17304a;
+  font-size: 15px;
+  vertical-align: top;
+}
+.lsim-control-name { display: inline-block; margin-right: 8px; font-weight: bold; }
+.lsim-control-value { display: inline-block; margin: 2px 0; color: #125470; font-weight: bold; }
+.lsim-range, .lsim-select { display: block; width: 100%; margin: 4px 0 0; }
+.lsim-range { height: 28px; accent-color: #137d98; }
+.lsim-range:focus, .lsim-btn:focus { outline: 2px solid #07628f; outline-offset: 3px; }
+.lsim-actions { margin: 5px 4px 10px; }
+.lsim-btn {
+  display: inline-block;
+  border: 1px solid #2e6685;
+  border-radius: 5px;
+  background: #f7fcff;
+  color: #183952;
+  font: inherit;
+  min-height: 42px;
+  padding: 6px 10px;
+  cursor: pointer;
+  margin: 4px 7px 4px 0;
+}
+.lsim-btn[aria-pressed=true] { background: #126680; color: white; }
+.lsim-btn[disabled] { opacity: 0.65; cursor: default; }
+.lsim-metrics { margin: 10px 0 0; font-size: 0; }
+.lsim-metric {
+  display: inline-block;
+  vertical-align: top;
+  box-sizing: border-box;
+  width: 50%;
+  min-height: 76px;
+  padding: 10px 11px;
+  border: 1px solid #c5dae5;
+  background: #fff;
+  color: #183c53;
+  font-size: 14px;
+}
+.lsim-metric dt { margin: 0; }
+.lsim-metric dd { color: #0a5b73; margin: 6px 0 0; font-size: 18px; font-weight: bold; }
+.lsim-note { margin: 10px 2px 0; color: #29495d; font-size: 13px; }
+.lsim-depth-panel { margin-top: 12px; padding: 10px; background: #d9edf7; border: 1px solid #abcfe1; border-radius: 7px; }
+@media(max-width:580px){
+  .lsim { padding: 10px; }
+  .lsim-control { width: 100%; padding: 3px 8px; }
+  .lsim-plot { min-width: 530px; }
+  .lsim-metric { width: 100%; min-height: 60px; }
+}
+@media(prefers-color-scheme:dark){
+  .lsim { background: #142738; border-color: #46637d; color: #eef7fc; }
+  .lsim h3,.lsim h4,.lsim-intro,.lsim-control,.lsim-note { color: #ddedf6; }
+  .lsim-control-value { color: #93e6ff; }
+  .lsim-metric,.lsim-depth-panel { background: #1b3548; border-color: #4e7289; color: #edf5fa; }
+  .lsim-metric dd { color: #8ee6ea; }
+}
