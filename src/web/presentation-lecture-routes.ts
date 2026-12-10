@@ -64,6 +64,7 @@ async function studio(user: AuthUser, state: { id?: string; title?: string; sect
         <button type="button" class="btn" data-lecture-add>Bo‘lim qo‘shish</button>
         <button type="submit" class="btn btn-primary">Qoralamani saqlash</button>
       </form>
+      <p><a class="btn btn-sm" href="${bp}/lab">Virtual laboratoriya</a></p>
       ${renderTopicSimulationPreview(state.simulation ?? null, true)}
       ${renderLectureWhiteboard(bp)}
       <div data-lecture-voice-controls data-lecture-voice-api="${bp}/api/lecture-voice" data-lecture-voice-csrf="${token}"></div>

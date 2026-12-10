@@ -1,0 +1,40 @@
+/* V3 simulations: local, scoped UI with readable text independent of color. */
+[data-v3-simulation][data-sim-ready] {
+  padding: .9rem;
+  border: 1px solid #8094a8;
+  border-radius: .7rem;
+  background: #f7fafc;
+  color: #172c40;
+}
+[data-v3-simulation] p { margin: .25rem 0 .7rem; }
+.v3-sim-pair { display: flex; flex-wrap: wrap; gap: .65rem; margin: .65rem 0; }
+.v3-sim-cell, .v3-tri-range { flex: 1 1 10rem; min-width: 0; }
+.v3-sim-cell label, .v3-tri-range { display: block; font-weight: bold; }
+.v3-sim-cell select, .v3-sim-reset {
+  min-height: 44px; max-width: 100%; font: inherit; color: #172c40; background: #fff;
+  border: 1px solid #8094a8; border-radius: .35rem; padding: .35rem .55rem;
+}
+.v3-sim-cell select { display: block; margin: .2rem 0 .35rem; }
+[data-v3-simulation] :focus { outline: 3px solid #12629a; outline-offset: 2px; }
+.v3-ph-chip { display: inline-block; padding: .25em .6em; border-radius: .3rem; font-weight: bold; }
+.v3-ph-a { background: #ffd3d5; color: #66212b; }
+.v3-ph-b { background: #ffe0a9; color: #5c3700; }
+.v3-ph-c { background: #cef2cf; color: #184623; }
+.v3-ph-d { background: #cbebfd; color: #164457; }
+.v3-ph-e { background: #e3d6fa; color: #472976; }
+.v3-ph-scale { display: flex; flex-wrap: wrap; margin: .75rem 0 .35rem; }
+.v3-ph-tick { box-sizing: border-box; flex: 1 1 auto; min-width: 1.1rem; padding: .25rem .05rem;
+  text-align: center; outline: 1px solid #f7fafc; font-size: .76rem; }
+.v3-ph-tick[data-active="true"] { box-shadow: inset 0 0 0 2px #172c40; font-weight: bold; }
+.v3-sim-scale-legend, .v3-sim-note { font-size: .86rem; }
+.v3-sim-result { font-weight: bold; }
+.v3-tri-graph { display: block; width: 100%; max-width: 34rem; margin: 0 auto; }
+.v3-tri-graph text { font: bold 13px sans-serif; fill: #172c40; }
+.v3-tri-outline { fill: #e0f1ff; stroke: #225980; stroke-width: 2; }
+.v3-tri-point { fill: #12629a; stroke: white; stroke-width: 2; cursor: move; touch-action: none; }
+.v3-tri-range input { display: block; width: 96%; height: 44px; margin: .1rem 0; }
+.v3-tri-angles { display: flex; flex-wrap: wrap; margin: .4rem 0 .75rem; }
+.v3-tri-angles div { padding: .35rem .6rem; min-width: 3rem; }
+.v3-tri-angles dt { font-size: .81rem; }
+.v3-tri-angles dd { margin: 0; font-weight: bold; }
+.v3-sim-reset { cursor: pointer; }

@@ -1,0 +1,62 @@
+.lcb { margin: 16px 0; padding: 14px; border: 1px solid #8fa9b9; border-radius: 11px; background: #eaf2f6; color: #183447; }
+.lcb-heading { margin: 0 0 10px; }
+.lcb-kicker { margin: 0 0 4px; font-size: 12px; font-weight: bold; letter-spacing: .09em; color: #824122; }
+.lcb h3,.lcb h4 { margin: 0 0 8px; color: #153c53; }
+.lcb-intro { margin: 0; color: #254657; }
+.lcb-layout { margin: 0 -7px; font-size: 0; }
+.lcb-visual,.lcb-guide { display:inline-block; box-sizing:border-box; vertical-align:top; padding: 0 7px; font-size: 15px; }
+.lcb-visual { width: 74%; }
+.lcb-guide { width: 26%; }
+.lcb-guide h4 { margin-top: 4px; }
+.lcb-art { background: #202834; border-radius: 9px; overflow-x:auto; }
+.lcb-svg { display:block; width:100%; height:auto; }
+.lcb-caption { font: 700 16px sans-serif; fill:#ccdbe7; letter-spacing:1px; }
+.lcb-muted { fill:#95aebb; }
+.lcb-instrument { font: 700 18px sans-serif; letter-spacing:1.1px; fill:#ebf4fa; }
+.lcb-port-mark { font: 700 16px sans-serif; fill:#ebf4fc; }
+.lcb-digit { font: 700 21px monospace; fill:#a8e4ed; }
+.lcb-meter { font: 700 26px monospace; fill:#1c3326; }
+.lcb-meter-mode { font: 700 10px sans-serif; fill:#264132; }
+.lcb-s-port { cursor:pointer; }
+.lcb-s-port.lcb-selected .lcb-svg-port-ring,.lcb-s-port:focus .lcb-svg-port-ring { stroke:#fff29c; stroke-width: 6px; }
+.lcb-wire { pointer-events:none; }
+.lcb-lead-base,.lcb-lead-color,.lcb-flow { fill:none; stroke-linecap:round; }
+.lcb-lead-base { stroke:#14191f; stroke-width:11px; }
+.lcb-lead-color { stroke:#e18d4d; stroke-width:5px; }
+.lcb-wire[data-circuit-wire=return] .lcb-lead-color { stroke:#709cba; }
+.lcb-flow { stroke:#fff3a2; stroke-width:3px; stroke-dasharray:3 18; stroke-opacity:0; }
+.lcb-current-on .lcb-flow { stroke-opacity:1; animation:lcb-path 900ms linear infinite; }
+@keyframes lcb-path { to { stroke-dashoffset:-42; } }
+@media (prefers-reduced-motion: reduce) { .lcb-current-on .lcb-flow { animation:none; } }
+.lcb-note { margin: 8px 0; color:#314c5c; font-size:13px; }
+.lcb-steps { margin:0; padding-left:22px; color:#233c4c; }
+.lcb-steps li { margin: 0 0 7px; }
+.lcb-steps .lcb-connected { color:#0d6556; font-weight:bold; }
+.lcb-ports { border:1px solid #a0b7c6; border-radius:7px; padding:7px 9px; margin:10px 0; }
+.lcb-ports legend { padding:0 4px; font-weight:bold; color:#163e57; }
+.lcb-button { border:1px solid #5c8094; border-radius:5px; background:#f5fbff; color:#18384a; min-height:36px; margin:3px 5px 3px 0; padding:6px 10px; font:inherit; cursor:pointer; }
+.lcb-button[aria-pressed=true],.lcb-button.lcb-selected { color:white; background:#11667b; }
+.lcb-button:focus,.lcb-range:focus,.lcb-select:focus { outline:2px solid #137d98; outline-offset:2px; }
+.lcb-metrics,.lcb-controls { margin:0; font-size:0; }
+.lcb-metric,.lcb-control { display:inline-block; vertical-align:top; box-sizing:border-box; padding:9px; font-size:15px; }
+.lcb-metric { width:25%; background:#fff; border:1px solid #c4d8e6; min-height:68px; }
+.lcb-metric dt { color:#214657; margin:0; }
+.lcb-metric dd { color:#075a74; margin:4px 0 0; font:700 19px monospace; }
+.lcb-control { width:50%; color:#183d54; }
+.lcb-control-label { font-weight:bold; margin-right:9px; }
+.lcb-control-val { color:#125875; font-weight:bold; }
+.lcb-range { display:block; width:100%; height:26px; margin:4px 0 0; }
+.lcb-actions { margin:4px 0; }
+.lcb-meter-label { display:inline-block; margin:3px 0; font-size:14px; }
+.lcb-select { min-height:36px; }
+.lcb-status { color:#254854; min-height:1.25em; margin:8px 0; }
+.lcb-table-wrap { overflow-x:auto; }
+.lcb-log { border-collapse:collapse; width:100%; background:#f5fbff; font-size:14px; }
+.lcb-log caption { text-align:left; padding:6px; color:#173c54; font-weight:bold; }
+.lcb-log th,.lcb-log td { border:1px solid #bdced6; color:#203846; padding:6px 8px; text-align:right; white-space:nowrap; }
+@media (max-width:700px) { .lcb-visual,.lcb-guide { width:100%; } .lcb-svg{min-width:470px;} .lcb-metric{width:50%;} .lcb-control{width:100%;} }
+@media(prefers-color-scheme:dark){
+  .lcb{background:#172a39;border-color:#48667a;color:#e9f3f9;}
+  .lcb h3,.lcb h4,.lcb-intro,.lcb-note,.lcb-steps,.lcb-ports legend,.lcb-status,.lcb-control,.lcb-log caption{color:#e2eff5;}
+  .lcb-kicker{color:#ffc193;}.lcb-control-val,.lcb-steps .lcb-connected{color:#a3eadc;}
+}
