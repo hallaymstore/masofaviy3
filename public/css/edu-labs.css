@@ -1,0 +1,31 @@
+/* Dark, local, and scoped to these teaching modules. */
+[data-edu-lab].edu-lab { color:#eaf0fb; background:#101b30; border:1px solid #344867; border-radius:.8rem; padding:1rem; }
+.edu-lab .edu-lab-svg { display:block; width:100%; max-width:38rem; margin:0 auto; background:#0a1325; border:1px solid #2b3e5e; border-radius:.6rem; }
+.edu-lab .edu-lab-viz-label { fill:#eaf0fb; font-size:11px; font-family:system-ui,sans-serif; }
+.edu-lab .edu-lab-controls { display:flex; flex-wrap:wrap; margin:.35rem -.3rem .65rem; }
+.edu-lab .edu-lab-controls label { flex:1 1 12rem; display:block; padding:.35rem .3rem; }
+.edu-lab .edu-lab-controls strong { color:#a7e7ff; }
+.edu-lab input { display:block; width:100%; min-height:40px; accent-color:#6bddf6; }
+.edu-lab .edu-lab-result { min-height:2.7em; padding:.55rem .7rem; margin:.7rem 0; background:#182b44; border-radius:.35rem; }
+.edu-lab .edu-lab-reset { min-height:44px; padding:.3rem .7rem; color:#eaf0fb; background:#19304c; border:1px solid #54779c; border-radius:.4rem; font:inherit; cursor:pointer; }
+.edu-lab :focus { outline:2px solid #8ee7ff; outline-offset:2px; }
+.edu-lab .edu-lab-a { fill:#255e82; stroke:#8cddf8; }
+.edu-lab .edu-lab-b { fill:#69427e; stroke:#e6aaff; }
+.edu-lab .edu-lab-c { fill:#755a24; stroke:#ffda70; }
+.edu-lab .edu-lab-shape { fill:#182b45; stroke:#a9c9ea; }
+.edu-lab .edu-lab-empty { fill:#1b2e49; stroke:#54779c; }
+.edu-lab .edu-lab-axis, .edu-lab .edu-lab-stroke { stroke:#d7e9f8; stroke-width:1.25; }
+.edu-lab .edu-lab-grid { stroke:#354965; stroke-width:.65; }
+.edu-lab .edu-lab-function { stroke:#6bddf6; stroke-width:2.4; }
+.edu-lab .edu-lab-point { fill:#ffda70; }
+.edu-lab .edu-lab-water { fill:#225e93; stroke:#84bafa; }
+.edu-lab .edu-lab-land { fill:#315c47; stroke:#79ad8b; }
+.edu-lab .edu-lab-sun { fill:#fbd973; stroke:#ffeb9d; }
+.edu-lab .edu-lab-cloud { fill:#b3c7db; }
+.edu-lab .edu-lab-current, .edu-lab .edu-lab-muted { stroke-width:3; fill:none; stroke-linecap:round; }
+.edu-lab .edu-lab-current { stroke:#ffda70; }
+.edu-lab .edu-lab-muted { stroke:#748ba7; }
+.edu-lab .edu-lab-orbit { fill:none; stroke:#748ba7; stroke-dasharray:3 3; }
+.edu-lab .edu-lab-light { stroke:#fbd973; }
+.edu-lab .edu-lab-lit { fill:#e7ecf5; }
+.edu-lab .edu-lab-disk { fill:#22354d; stroke:#889bb0; }
