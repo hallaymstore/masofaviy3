@@ -1,3 +1,4 @@
+import { renderLectureWhiteboard } from './lecture-whiteboard-renderer.js';
 import { renderTopicSimulationChoice, renderTopicSimulationPreview, topicSimulationScript } from './topic-simulation-renderer.js';
 import { recommendTopicSimulation, topicSimulationKey, type TopicSimulationKey } from './topic-simulation-registry.js';
 import type { FastifyInstance } from 'fastify';
@@ -64,6 +65,7 @@ async function studio(user: AuthUser, state: { id?: string; title?: string; sect
         <button type="submit" class="btn btn-primary">Qoralamani saqlash</button>
       </form>
       ${renderTopicSimulationPreview(state.simulation ?? null, true)}
+      ${renderLectureWhiteboard(bp)}
       <div data-lecture-voice-controls data-lecture-voice-api="${bp}/api/lecture-voice" data-lecture-voice-csrf="${token}"></div>
       <p>Saqlash darsni e’lon qilmaydi. Darsga ulashdan oldin matn, misollar va ovozni tekshiring.</p>
     </section>
