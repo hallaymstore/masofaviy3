@@ -1,4 +1,4 @@
-import { isScopeLimitedLeadership } from '../web/leadership-policy.js';
+import { academicScope, canUseAcademicTarget, maySearchAccounts, recordScopeSql, requestScopeSql, scopeId } from './record-scope.js';
 import ExcelJS from 'exceljs';
 import type { FastifyInstance } from 'fastify';
 import PDFDocument from 'pdfkit';
@@ -14,8 +14,10 @@ export async function registerLearningRoutes(app: FastifyInstance): Promise<void
   app.get('/api/attendance', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
+    const scope = academicScope(user, 'attendance');
+    if (scope.kind === 'none') return reply.code(403).send({ ok: false, message: 'Ruxsat yo‘q' });
 
-    if (user.primaryRole === 'talaba' && user.studentId) {
+    if (scope.kind === 'student') {
       const res = await query(
         `SELECT a.id, a.attendance_date, a.status, a.total_seconds, a.late_minutes, a.reconnect_count, a.activity_checks_passed, a.method, a.note,
                 COALESCE(sub.name, 'Umumiy dars') AS subject_name
@@ -25,7 +27,7 @@ export async function registerLearningRoutes(app: FastifyInstance): Promise<void
          WHERE a.student_id = $1
          ORDER BY a.attendance_date DESC, a.id DESC
          LIMIT 100`,
-        [user.studentId]
+        [scope.id]
       );
       return { ok: true, rows: res.rows };
     }
@@ -35,9 +37,11 @@ export async function registerLearningRoutes(app: FastifyInstance): Promise<void
     }
     const q = req.query as { groupId?: string; date?: string };
     const params: unknown[] = [];
-    const clauses = ['1=1'];
+    const clauses = [recordScopeSql(scope, 'attendance', params)];
     if (q.groupId) {
-      params.push(Number(q.groupId));
+      const groupId = scopeId(q.groupId);
+      if (groupId === null) return reply.code(400).send({ ok: false, message: 'Guruh noto‘g‘ri' });
+      params.push(groupId);
       clauses.push(`st.group_id = $${params.length}`);
     }
     if (q.date) {
@@ -78,6 +82,10 @@ export async function registerLearningRoutes(app: FastifyInstance): Promise<void
     }).safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ ok: false, message: 'Davomat maydonlari noto‘g‘ri' });
     const d = parsed.data;
+    const scope = academicScope(user, 'attendance', true);
+    if ((scope.kind === 'teacher' && !d.scheduleId) || !await canUseAcademicTarget(scope, {
+      studentIds: [d.studentId], scheduleId: d.scheduleId ?? null
+    })) return reply.code(403).send({ ok: false, message: 'Bu talaba va dars sizga biriktirilmagan.' });
 
     const up = await query<{ id: number }>(
       `INSERT INTO attendance (lesson_id, schedule_id, student_id, attendance_date, status, method, note, updated_by)
@@ -423,8 +431,10 @@ export async function registerLearningRoutes(app: FastifyInstance): Promise<void
   app.get('/api/grades', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
+    const scope = academicScope(user, 'grades');
+    if (scope.kind === 'none') return reply.code(403).send({ ok: false, message: 'Ruxsat yo‘q' });
 
-    if (user.primaryRole === 'talaba' && user.studentId) {
+    if (scope.kind === 'student') {
       const res = await query(
         `SELECT gr.id, gr.control_type, gr.source_type, gr.score, gr.max_score, gr.comment, gr.created_at,
                 sub.name AS subject_name
@@ -432,12 +442,13 @@ export async function registerLearningRoutes(app: FastifyInstance): Promise<void
          JOIN subjects sub ON sub.id = gr.subject_id
          WHERE gr.student_id = $1
          ORDER BY gr.created_at DESC LIMIT 150`,
-        [user.studentId]
+        [scope.id]
       );
       return { ok: true, grades: res.rows };
     }
 
-    if (!user.permissions.has('grades.view')) return reply.code(403).send({ ok: false, message: 'Ruxsat yo‘q' });
+    const params: unknown[] = [];
+    const allowed = recordScopeSql(scope, 'grades', params);
     const res = await query(
       `SELECT gr.id, gr.control_type, gr.source_type, gr.score, gr.max_score, gr.comment, gr.created_at,
               sub.name AS subject_name, u.full_name AS student_name, st.student_id_number, g.name AS group_name
@@ -446,7 +457,9 @@ export async function registerLearningRoutes(app: FastifyInstance): Promise<void
        JOIN students st ON st.id = gr.student_id
        JOIN users u ON u.id = st.user_id
        LEFT JOIN groups g ON g.id = st.group_id
-       ORDER BY gr.created_at DESC LIMIT 300`
+       WHERE ${allowed}
+       ORDER BY gr.created_at DESC LIMIT 300`,
+      params
     );
     return { ok: true, grades: res.rows };
   });
@@ -467,6 +480,10 @@ export async function registerLearningRoutes(app: FastifyInstance): Promise<void
     }).safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ ok: false, message: 'Baho maydonlari noto‘g‘ri' });
     const d = parsed.data;
+    const scope = academicScope(user, 'grades', true);
+    if (!await canUseAcademicTarget(scope, { studentIds: [d.studentId], subjectId: d.subjectId })) {
+      return reply.code(403).send({ ok: false, message: 'Bu talaba va fan sizga biriktirilmagan.' });
+    }
 
     const ins = await query<{ id: number }>(
       `INSERT INTO grades (subject_id, student_id, control_type, source_type, score, max_score, comment, graded_by)
@@ -480,7 +497,7 @@ export async function registerLearningRoutes(app: FastifyInstance): Promise<void
   app.get('/api/reports/grades.xlsx', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
-    if (isScopeLimitedLeadership(user.primaryRole)) return reply.code(403).send({ ok: false, message: 'Faqat o‘z doirangizdagi hisobotni ko‘ring' });
+    if (academicScope(user, 'grades').kind !== 'university') return reply.code(403).send({ ok: false, message: 'Bu hisobot faqat universitet miqyosidagi vakolat bilan ochiladi.' });
     if (!user.permissions.has('reports.export')) return reply.code(403).send({ ok: false, message: 'Ruxsat yo‘q' });
 
     const res = await query<{ student_id_number: string; student_name: string; group_name: string | null; subject_name: string; control_type: string; score: string; max_score: string; created_at: Date }>(
@@ -509,7 +526,7 @@ export async function registerLearningRoutes(app: FastifyInstance): Promise<void
   app.get('/api/reports/summary.pdf', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
-    if (isScopeLimitedLeadership(user.primaryRole)) return reply.code(403).send({ ok: false, message: 'Faqat o‘z doirangizdagi hisobotni ko‘ring' });
+    if (academicScope(user, 'grades').kind !== 'university') return reply.code(403).send({ ok: false, message: 'Bu hisobot faqat universitet miqyosidagi vakolat bilan ochiladi.' });
     if (!user.permissions.has('reports.export')) return reply.code(403).send({ ok: false, message: 'Ruxsat yo‘q' });
 
     const stats = await query<{ students: string; att_total: string; att_present: string; grades_cnt: string }>(
@@ -606,6 +623,9 @@ export async function registerLearningRoutes(app: FastifyInstance): Promise<void
   app.get('/api/communications', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
+    if (user.isPreviewRole || user.actualRole !== user.primaryRole) return reply.code(403).send({ ok: false, message: 'Oldindan ko‘rish rejimida arizalar ochilmaydi.' });
+    const requestParams: unknown[] = [];
+    const requestsScope = requestScopeSql(user, requestParams);
     const [announcements, requests, notifications, messages] = await Promise.all([
       query(
         `SELECT a.id, a.title, a.body, a.priority, a.created_at, u.full_name AS author_name
@@ -616,9 +636,9 @@ export async function registerLearningRoutes(app: FastifyInstance): Promise<void
       query(
         `SELECT r.id, r.category, r.subject_text, r.body, r.status, r.resolution_note, r.created_at, u.full_name AS author_name
          FROM student_requests r JOIN users u ON u.id = r.user_id
-         WHERE ($1 = 'talaba' AND r.user_id = $2) OR ($1 <> 'talaba')
+         WHERE ${requestsScope}
          ORDER BY r.created_at DESC LIMIT 50`,
-        [user.primaryRole, user.id]
+        requestParams
       ),
       query('SELECT id, kind, title, body, link_url, is_read, created_at FROM notifications WHERE user_id = $1 ORDER BY created_at DESC LIMIT 30', [user.id]),
       query(
@@ -667,8 +687,8 @@ export async function registerLearningRoutes(app: FastifyInstance): Promise<void
     const [subjects, library, users] = await Promise.all([
       query(`SELECT id, code, name FROM subjects WHERE name ILIKE '%' || $1 || '%' OR code ILIKE '%' || $1 || '%' LIMIT 15`, [q]),
       query(`SELECT id, title, author, resource_type FROM library_resources WHERE title ILIKE '%' || $1 || '%' OR author ILIKE '%' || $1 || '%' LIMIT 15`, [q]),
-      user.permissions.has('users.manage') || user.primaryRole !== 'talaba'
-        ? query(`SELECT id, full_name, primary_role, login FROM users WHERE full_name ILIKE '%' || $1 || '%' OR login ILIKE '%' || $1 || '%' LIMIT 15`, [q])
+      maySearchAccounts(user)
+        ? query(`SELECT id, full_name, primary_role FROM users WHERE is_active = TRUE AND full_name ILIKE '%' || $1 || '%' LIMIT 15`, [q])
         : Promise.resolve({ rows: [] })
     ]);
     return { ok: true, subjects: subjects.rows, library: library.rows, users: users.rows };
