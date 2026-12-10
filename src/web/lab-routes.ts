@@ -15,7 +15,6 @@ const endpoint = '/lab';
 type Assets = Readonly<{ js: string; css?: string }>;
 const assets: Partial<Record<LabEntry['id'], Assets>> = {
   'circuit-bench': { js: 'js/lecture-circuit-bench.js', css: 'css/lecture-circuit-bench.css' },
-  'ph-indicator': { js: 'js/v3-lab-simulations.js', css: 'css/v3-lab-simulations.css' },
   'triangle-angles': { js: 'js/v3-lab-simulations.js', css: 'css/v3-lab-simulations.css' },
   'interference': { js: 'js/lecture-simulations.js', css: 'css/lecture-simulations.css' },
   'market-equilibrium': { js: 'js/lecture-simulations.js', css: 'css/lecture-simulations.css' },
@@ -23,22 +22,33 @@ const assets: Partial<Record<LabEntry['id'], Assets>> = {
   'sampling-mean': { js: 'js/topic-simulations.js' },
 };
 
-function mount(entry: LabEntry, bp: string): string {
+function nativeMount(entry: LabEntry, bp: string): string {
   const id = entry.id;
-  if (entry.physics) {
-    const frameUrl = esc(bp + '/lab/physics/' + encodeURIComponent(id));
-    return '<div class="lab-frame-tools"><a class="btn btn-sm" href="' + frameUrl + '" target="_blank" rel="noopener noreferrer">Katta oynada ochish ↗</a>'
-      + '<small>2D standart. Qurilmangiz qo‘llasa, sahnadan 3D rejimini tanlang.</small></div>'
-      + '<iframe class="lab-physics-frame" title="' + esc(entry.title) + '" referrerpolicy="no-referrer" sandbox="allow-scripts" src="' + frameUrl + '"></iframe>';
-  }
   const a = assets[id];
   if (!a) return '';
   const js = '<script src="' + esc(bp) + '/public/' + a.js + '?v=1" defer></script>';
   const css = a.css ? '<link rel="stylesheet" href="' + esc(bp) + '/public/' + a.css + '?v=1">' : '';
   if (id === 'circuit-bench') return css + '<div data-lecture-instrument="circuit-bench"></div><noscript>Stend uchun JavaScript’ni yoqing.</noscript>' + js;
-  if (id === 'ph-indicator' || id === 'triangle-angles') return css + '<div data-v3-simulation="' + id + '"><p>Interaktiv tajriba uchun JavaScript’ni yoqing.</p></div>' + js;
+  if (id === 'triangle-angles') return css + '<div data-v3-simulation="' + id + '"><p>Interaktiv tajriba uchun JavaScript’ni yoqing.</p></div>' + js;
   const topic: TopicSimulationKey | null = topicSimulationKey(id);
   return topic ? css + renderTopicSimulationPreview(topic) + js : '';
+}
+
+const chemId = (id: string) => ['ph-indicator', 'chem-elements', 'chem-molecules', 'chem-polarity', 'chem-density'].includes(id);
+
+const darkId = (id: string) => chemId(id) || id === 'physics-snells-law' || id === 'physics-hookes-law';
+
+function sandboxHeaders(reply: import('fastify').FastifyReply): void {
+  reply.header('Content-Security-Policy', "sandbox allow-scripts; default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src data: blob:; connect-src 'none'; object-src 'none'; frame-ancestors 'self'; form-action 'none'; base-uri 'none'");
+  reply.header('Referrer-Policy', 'no-referrer');
+  reply.header('X-Content-Type-Options', 'nosniff');
+}
+function mount(entry: LabEntry, bp: string): string {
+  const frameUrl = esc(bp + (entry.physics ? '/lab/physics/' : '/lab/sim/') + encodeURIComponent(entry.id));
+  const help = entry.physics ? '2D standart. Mos qurilmada 3D rejimini tanlang.' : darkId(entry.id) ? 'Interaktiv stend · 2D / 3D' : 'Virtual amaliyot';
+  return '<div class="lab-frame-tools"><a class="btn btn-sm" href="' + frameUrl + '" target="_blank" rel="noopener noreferrer">Katta oynada ochish ↗</a><small>' + help + '</small></div>'
+    + '<iframe class="lab-physics-frame' + (entry.physics || darkId(entry.id) ? '' : ' lab-native-frame') + '" title="' + esc(entry.title)
+    + '" referrerpolicy="no-referrer" sandbox="allow-scripts" src="' + frameUrl + '"></iframe>';
 }
 
 const physicsBundle = (publicDir: string) => join(publicDir, 'lab-physics/playground.js.gz');
@@ -57,6 +67,7 @@ export async function registerLabRoutes(app: FastifyInstance, publicDir: string)
   const url = bp + endpoint;
   const installed = new Set(LAB_ENTRIES.filter((entry) => {
     if (entry.physics) return existsSync(physicsBundle(publicDir));
+    if (darkId(entry.id)) return ['js/chem-bench.js','js/chem-periodic-data.js','css/chem-bench.css'].every(p => existsSync(join(publicDir,p)));
     const resource = assets[entry.id];
     return resource && existsSync(join(publicDir, resource.js)) && (!resource.css || existsSync(join(publicDir, resource.css)));
   }).map(entry => entry.id));
@@ -69,14 +80,32 @@ export async function registerLabRoutes(app: FastifyInstance, publicDir: string)
     if (!entry?.physics || !installed.has(entry.id)) return reply.code(404).send('Tajriba topilmadi.');
     // Reply CSP sandboxes direct navigations too. The document gets an opaque origin and no persistent storage,
     // network requests, form submissions, popups, navigation of the parent, or access to the V3 page.
-    reply.header('Content-Security-Policy', "sandbox allow-scripts; default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src data: blob:; connect-src 'none'; object-src 'none'; frame-ancestors 'self'; form-action 'none'; base-uri 'none'");
-    reply.header('Referrer-Policy', 'no-referrer');
-    reply.header('X-Content-Type-Options', 'nosniff');
+    sandboxHeaders(reply);
     const params = new URLSearchParams({group:entry.physics.group, scene:entry.physics.scene});
     if ('task' in entry.physics) params.set('task', entry.physics.task);
     reply.type('text/html; charset=utf-8');
     const html = PHYSICS_UZ_FRAME.replaceAll('@@ASSET@@', esc(bp + '/public/lab-physics'));
     return html.replace('<html lang="uz">', '<html lang="uz" data-run="' + esc(params.toString()) + '">');
+  });
+
+  app.get<{Params: { id: string }}>('/lab/sim/:id', async (req, reply) => {
+    const user = await requireAuth(req, reply);
+    if (!user) return;
+    if (!mayOpenLab(user)) return reply.code(403).send('Laboratoriyaga kirish uchun ruxsat yo‘q.');
+    const entry = labEntry(req.params.id);
+    if (!entry || entry.physics || !installed.has(entry.id)) return reply.code(404).send('Tajriba topilmadi.');
+    sandboxHeaders(reply);
+    reply.type('text/html; charset=utf-8');
+    const prefix = esc(bp) + '/public/';
+    const dark = darkId(entry.id);
+    const styles = dark ? '<link rel="stylesheet" href="' + prefix + 'css/chem-bench.css?v=1">' :
+      '<link rel="stylesheet" href="' + prefix + 'css/app.css"><style>body{padding:.5rem;margin:0;min-height:0}.card{margin:0}#topic-simulation .card>h3{display:none}</style>';
+    const contents = dark
+      ? '<main data-chem="' + entry.id + '"><noscript>Virtual laboratoriya uchun JavaScript’ni yoqing.</noscript></main>'
+        + '<script src="' + prefix + 'js/chem-periodic-data.js?v=1" defer></script><script src="' + prefix + 'js/chem-bench.js?v=1" defer></script>'
+      : nativeMount(entry, bp);
+    return '<!doctype html><html lang="uz"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'
+      + esc(entry.title) + '</title>' + styles + '</head><body>' + contents + '</body></html>';
   });
 
   app.get(endpoint, async (req, reply) => {
@@ -85,7 +114,7 @@ export async function registerLabRoutes(app: FastifyInstance, publicDir: string)
     if (!mayOpenLab(user)) {
       return reply.code(403).send('Laboratoriyaga kirish uchun ruxsat yo‘q.');
     }
-    const q = (req.query ?? {}) as { q?: unknown; category?: unknown; experiment?: unknown };
+    const q = (req.query ?? {}) as { q?: unknown; category?: unknown; experiment?: unknown; panel?: unknown };
     const search = typeof q.q === 'string' ? q.q.trim().slice(0, 100) : '';
     const category = labCategory(q.category);
     const filtered = LAB_ENTRIES.filter(entry => labSearchMatches(entry, category, search));
@@ -113,9 +142,13 @@ export async function registerLabRoutes(app: FastifyInstance, publicDir: string)
         + '<details class="lab-details"><summary>Tajriba haqida va bajarish tartibi</summary><p>' + esc(selected.description) + '</p><ol>'
         + selected.steps.map(step => '<li>' + esc(step) + '</li>').join('') + '</ol></details>'
       : '<h2>Tajriba tanlang</h2><p>Hozircha ishga tushirilgan tajriba mavjud emas.</p>';
+    if (q.panel === '1') {
+      reply.header('Cache-Control', 'private, no-store');
+      return { id: selected?.id ?? '', title: selected?.title ?? 'Tajriba tanlang', html: detail };
+    }
     const categorySelect = Object.entries(LAB_CATEGORIES)
       .map(([key, label]) => '<option value="' + key + '"' + (category === key ? ' selected' : '') + '>' + esc(label) + '</option>').join('');
-    const bodyHtml = `<link rel="stylesheet" href="${esc(bp)}/public/css/lab-catalog.css?v=2">
+    const bodyHtml = `<link rel="stylesheet" href="${esc(bp)}/public/css/lab-catalog.css?v=3">
       <section aria-labelledby="lab-heading" class="lab-shell" data-lab-catalog>
         <header class="lab-top"><div><p class="lab-eyebrow">HALLAYM EDU</p><h2 id="lab-heading">Virtual laboratoriya</h2></div>
           <a class="btn btn-sm" href="${esc(bp)}/search">Umumiy qidiruv</a></header>
@@ -129,6 +162,7 @@ export async function registerLabRoutes(app: FastifyInstance, publicDir: string)
               <button type="submit" class="btn btn-sm" data-lab-submit>Qidirish</button>
             </form>
             <p class="lab-count" role="status" aria-live="polite" data-lab-count>${filtered.length} ta tajriba</p>
+            <a class="lab-jump" href="#lab-workspace">Tajriba sahnasiga ↓</a>
             <nav class="lab-entries" aria-label="Tajribalar ro‘yxati" tabindex="0"><ul>${list}</ul>
               <p data-lab-empty${filtered.length ? ' hidden' : ''}>Mos tajriba topilmadi.</p>
             </nav>
@@ -136,15 +170,16 @@ export async function registerLabRoutes(app: FastifyInstance, publicDir: string)
               <summary>Ochiq manbalar</summary>
               <ul>
                 <li><a href="https://github.com/dnoice/physics-playground" target="_blank" rel="noopener noreferrer">Physics Playground asl loyihasi ↗</a><small>Fizika · 2D / 3D · Apache 2.0</small></li>
-                <li><a href="https://sciencelab-two.vercel.app/experiments/ohms-law" target="_blank" rel="noopener noreferrer">ScienceLab 3D tashqi namuna ↗</a><small>Fizika, kimyo va matematika · MIT</small></li>
+                <li><a href="https://valencelab.app/" target="_blank" rel="noopener noreferrer">ValenceLab tashqi namuna ↗</a><small>2D kimyo tajribalari va 3D molekulalar · MIT</small></li>
               </ul>
               <p>Tashqi demo yangi oynada ochiladi. V3 hisob ma’lumotlari unga yuborilmaydi.</p>
             </details>
           </aside>
-          <section class="lab-workspace" id="lab-workspace" aria-label="Tajriba ish maydoni" tabindex="0">${detail}</section>
+          <section class="lab-workspace" id="lab-workspace" aria-label="Tajriba ish maydoni" tabindex="0" data-lab-panel data-selection="${esc(selected?.id ?? '')}">${detail}</section>
         </div>
+        <p class="lab-feedback" data-lab-feedback aria-live="polite"></p>
       </section>
-      <script src="${esc(bp)}/public/js/lab-catalog.js?v=2" defer></script>`;
+      <script src="${esc(bp)}/public/js/lab-catalog.js?v=3" defer></script>`;
     reply.type('text/html; charset=utf-8');
     return renderAppShell({ user, activeKey: 'lab', title: 'Virtual laboratoriya', bodyHtml });
   });

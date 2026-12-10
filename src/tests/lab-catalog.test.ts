@@ -17,7 +17,7 @@ test('category and instant query normalize Uzbek apostrophes and match all terms
   const physics = LAB_ENTRIES.filter(e => labSearchMatches(e, 'fizika', 'OM qarshilik'));
   assert.deepEqual(physics.map(e => e.id), ['circuit-bench']);
   assert.ok(LAB_ENTRIES.some(e => labSearchMatches(e, 'all', 'toʻlqin optika')));
-  assert.ok(!LAB_ENTRIES.some(e => labSearchMatches(e, 'kimyo', 'elektr')));
+  assert.ok(!LAB_ENTRIES.some(e => labSearchMatches(e, 'kimyo', 'tok qarshilik')));
   assert.equal(LAB_ENTRIES.filter(e => labSearchMatches(e, 'geometriya', '')).length, 1);
 });
 
@@ -36,4 +36,15 @@ test('all 80 localized Physics Playground experiments have separate searchable e
   }
   assert.ok(activities.some(e => labSearchMatches(e, 'all', 'arximed qalqovich')));
   assert.ok(activities.some(e => labSearchMatches(e, 'all', 'magnit siklotron')));
+});
+
+test('chemistry benches can be found separately by their topic', () => {
+  const cases = [
+    ['Davriy jadval', 'chem-elements'], ['ammiak burchak', 'chem-molecules'],
+    ['suv moy eruvchanlik', 'chem-polarity'], ['zichlik hajm', 'chem-density'], ['ph indikator', 'ph-indicator']
+  ];
+  for (const [q,id] of cases) {
+    assert.ok(LAB_ENTRIES.some(e => e.id === id && labSearchMatches(e,'kimyo',q)));
+  }
+  assert.equal(LAB_ENTRIES.filter(e => e.subject === 'kimyo').length,5);
 });

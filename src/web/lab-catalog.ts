@@ -11,7 +11,7 @@ export const LAB_CATEGORIES = {
 export type LabCategory = keyof typeof LAB_CATEGORIES;
 type TopicLabKind = 'interference' | 'market-equilibrium' | 'keynesian-cross' | 'sampling-mean';
 export type PhysicsActivity = (typeof PHYSICS_UZ_DATA)[number];
-export type LabId = PhysicsActivity['id'] | TopicLabKind | 'circuit-bench' | 'ph-indicator' | 'triangle-angles';
+export type LabId = PhysicsActivity['id'] | TopicLabKind | 'circuit-bench' | 'ph-indicator' | 'triangle-angles' | 'chem-elements' | 'chem-molecules' | 'chem-polarity' | 'chem-density' | 'physics-snells-law' | 'physics-hookes-law';
 export type LabEntry = {
   id: LabId;
   title: string;
@@ -33,13 +33,45 @@ export const LAB_ENTRIES: readonly LabEntry[] = [
     search: 'fizika elektr zanjir tok qarshilik kuchlanish om qonuni circuit voltmetr ampermetr rezistor',
     steps: ['Zanjir sozlamalarini tekshiring.', 'Bitta qiymatni o‘zgartirib, tok va o‘lchov natijasini taqqoslang.', 'Natijani Om qonuni bilan izohlang.'],
   },
+  {
+    id: 'physics-snells-law', title: 'Snell qonuni: yorug‘lik sinishi', subject: 'fizika', pilot: false,
+    description: 'Tushish burchagi va muhitlarni almashtirib nur sinishi, qaytishi va kritik burchakni tekshiring.',
+    search: 'fizika optika snell nur sinishi yorug‘lik suv shisha kritik burchak to‘la ichki qaytish',
+    steps: ['Havodan suvga o‘tayotgan nurni kuzating.', 'Muhitlarni almashtiring.', 'Tushish burchagini kattalashtirib to‘la ichki qaytishni toping.'],
+  },
+  {
+    id: 'physics-hookes-law', title: 'Guk qonuni: prujina cho‘zilishi', subject: 'fizika', pilot: false,
+    description: 'Massani va prujina bikrligini o‘zgartirib, statik muvozanatda cho‘zilish qancha bo‘lishini o‘lchang.',
+    search: 'fizika mexanika elastiklik prujina guk hooke qonuni bikrlik massa cho‘zilish',
+    steps: ['Bikrlik o‘zgarmas holda massani oshiring.', 'Massani o‘zgartirmay bikrlikni oshiring.', 'Ko‘rsatkichni Δx = mg/k bilan solishtiring.'],
+  },
   topic('interference', 'fizika', 'optika fizika interferensiya yung tirqish polosa to‘lqin lazer nur',
     ['Bitta parametrni o‘zgartiring.', 'Ekrandagi polosa oralig‘ini qayd eting.', 'Boshqa parametrni o‘zgartirib natijalarni taqqoslang.']),
   {
-    id: 'ph-indicator', title: 'pH va universal indikator', subject: 'kimyo', pilot: true,
+    id: 'ph-indicator', title: 'pH va universal indikator', subject: 'kimyo', pilot: false,
     description: 'Virtual eritmaning pH qiymatini o‘zgartirib, indikator rangiga va kislotalik darajasiga qanday ta’sir qilishini kuzating.',
     search: 'kimyo ph pi ash kislota ishqor neytral universal indikator eritma lakmus rang',
     steps: ['Virtual eritma yoki pH qiymatini tanlang.', 'Indikator rangini kuzating.', 'Natijani kislotali, neytral yoki ishqoriy deb tasniflang.'],
+  },
+  {
+    id: 'chem-elements', title: 'Davriy jadval: 118 element va atom modeli', subject: 'kimyo', pilot: false,
+    description: 'Elementni toping va elektron qobiqlarini 2D yoki aylantiriladigan 3D modelda solishtiring.', search: 'kimyo atom davriy jadval element proton elektron qobiq mendeleyev 118 uglerod kislorod vodorod natriy geliy temir oltin',
+    steps: ['Vodorod va kislorodni navbat bilan tanlang.', 'Protonlar soni va elektron qobiqlarini solishtiring.', '3D modelni aylantiring.'],
+  },
+  {
+    id: 'chem-molecules', title: 'Molekulalar va bog‘lanish burchaklari', subject: 'kimyo', pilot: false,
+    description: 'Suv, karbonat angidrid, metan va ammiakning fazoviy shaklini tekshiring.', search: 'kimyo molekula vodorod suv h2o karbonat angidrid co2 metan ch4 ammiak nh3 kovalent bog‘lanish burchak geometriya',
+    steps: ['Suv va karbonat angidridni tanlang.', 'Bog‘lanish burchaklarini solishtiring.', 'Metan va ammiak uchun 3D modelni aylantiring.'],
+  },
+  {
+    id: 'chem-polarity', title: 'Qutblilik va eruvchanlik', subject: 'kimyo', pilot: false,
+    description: 'Suv yoki moyda tuz, shakar va moyning tarqalishini zarracha modelida solishtiring.', search: 'kimyo kutblilik eruvchanlik eritma suv moy tuz shakar ion qutbli apolyar',
+    steps: ['Suv va osh tuzini tanlang.', 'Shakarni tanlab, molekulalar butun qolishini solishtiring.', 'Moy va suvning qatlamlarini 2D va 3D da ko‘ring.'],
+  },
+  {
+    id: 'chem-density', title: 'Zichlik: suzish va cho‘kish', subject: 'kimyo', pilot: false,
+    description: 'Jismning massasini va hajmini o‘zgartirib suvda suzishi yoki cho‘kishini tekshiring.', search: 'kimyo zichlik massa hajm suv suzish cho‘kish arximed laboratoriya o‘lchov',
+    steps: ['Hajm o‘zgarmagan holda massani oshiring.', 'Zichlik suvnikidan kichik, teng va katta holatlarni solishtiring.', '2D va 3D natijalarini tekshiring.'],
   },
   {
     id: 'triangle-angles', title: 'Uchburchak burchaklari', subject: 'geometriya', pilot: true,

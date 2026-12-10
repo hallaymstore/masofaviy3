@@ -80,8 +80,14 @@ export async function buildApp() {
     allowList: ['127.0.0.1']
   });
 
+  const isolatedLabAssets = new Set([
+    '/public/css/app.css', '/public/css/chem-bench.css', '/public/css/lecture-circuit-bench.css',
+    '/public/css/lecture-simulations.css', '/public/css/v3-lab-simulations.css',
+    '/public/js/chem-bench.js', '/public/js/chem-periodic-data.js', '/public/js/lecture-circuit-bench.js',
+    '/public/js/lecture-simulations.js', '/public/js/topic-simulations.js', '/public/js/v3-lab-simulations.js'
+  ]);
   app.addHook('onSend', async (req, reply, payload) => {
-    if (/^\/public\/lab-physics\/(?:[a-z0-9_-]+\/)*[a-z0-9_.-]+\.(?:css|js|woff2?|ttf)(?:\?|$)/i.test(req.url)) {
+    if (/^\/public\/lab-physics\/(?:[a-z0-9_-]+\/)*[a-z0-9_.-]+\.(?:css|js|woff2?|ttf)(?:\?|$)/i.test(req.url) || isolatedLabAssets.has(req.url.split('?')[0])) {
       // Public, immutable simulator assets only; the sandbox iframe itself remains authenticated.
       reply.header('Cross-Origin-Resource-Policy', 'cross-origin');
       reply.header('Access-Control-Allow-Origin', '*');
