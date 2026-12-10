@@ -35,6 +35,7 @@ import {
 import { ALL_ROLES } from '../security/rbac.js';
 import { getStorageQuotaStatus, saveUploadedStream } from '../storage/file-store.js';
 import { sendPortalNotification } from './portal-extras.js';
+import { registerLeadershipOverview, renderLeadershipHome } from './leadership-dashboard.js';
 import {
   attendanceMethodLabel,
   attendanceStatusBadge,
@@ -55,6 +56,7 @@ import {
 
 export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
   const bp = config.basePath;
+  registerLeadershipOverview(app);
 
   // Mode switcher helper for GET links
   app.addHook('onRequest', async (req, reply) => {
@@ -290,67 +292,11 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
       return renderAppShell({ user, activeKey: 'home', title: 'Superadmin / Admin Boshqaruvi', bodyHtml });
     }
 
-    // 2. REKTOR / PROREKTOR / DEKAN / DEKAN O'RINBOSARI / KAFEDRA MUDIRI DASHBOARD
-    if (['rektor', 'prorektor', 'dekan', 'dekan_orinbosari', 'kafedra_mudiri'].includes(role)) {
-      const facScope = (role === 'dekan' || role === 'dekan_orinbosari') ? user.facultyId ?? null : null;
-      const [stats, reqs, tasks, rooms] = await Promise.all([
-        query<{ students: string; groups: string; teachers: string; schedules: string; live_now: string; lessons_done: string; conflicts: string }>(
-          `SELECT
-             (SELECT COUNT(*) FROM students WHERE ($1::bigint IS NULL OR faculty_id = $1))::text AS students,
-             (SELECT COUNT(*) FROM groups WHERE is_active = TRUE AND ($1::bigint IS NULL OR faculty_id = $1))::text AS groups,
-             (SELECT COUNT(*) FROM teachers WHERE ($1::bigint IS NULL OR faculty_id = $1))::text AS teachers,
-             (SELECT COUNT(*) FROM schedules sc JOIN groups g ON g.id = sc.group_id WHERE sc.is_active = TRUE AND ($1::bigint IS NULL OR g.faculty_id = $1))::text AS schedules,
-             (SELECT COUNT(*) FROM live_rooms WHERE status = 'active')::text AS live_now,
-             (SELECT COUNT(*) FROM live_rooms WHERE status = 'ended' AND created_at >= CURRENT_DATE - INTERVAL '7 days')::text AS lessons_done,
-             (SELECT COUNT(*) FROM schedules s1 JOIN schedules s2 ON s1.id < s2.id AND s1.weekday = s2.weekday AND (s1.group_id = s2.group_id OR s1.teacher_id = s2.teacher_id) AND s1.start_time < s2.end_time AND s1.end_time > s2.start_time WHERE s1.is_active AND s2.is_active)::text AS conflicts`,
-          [facScope]
-        ),
-        query<{ id: number; subject_text: string; status: string; author_name: string }>(
-          `SELECT r.id, r.subject_text, r.status, u.full_name AS author_name FROM student_requests r JOIN users u ON u.id = r.user_id WHERE r.status = 'pending' ORDER BY r.created_at DESC LIMIT 6`
-        ),
-        query<{ id: number; title: string; priority: string; status: string; assignee_name: string }>(
-          `SELECT t.id, t.title, t.priority, t.status, COALESCE(u.full_name, t.target_role) AS assignee_name FROM staff_tasks t LEFT JOIN users u ON u.id = t.assigned_to WHERE t.status IN ('todo','in_progress') ORDER BY t.created_at DESC LIMIT 6`
-        ),
-        query<{ id: string; title: string; host_name: string }>(
-          `SELECT lr.id, lr.title, u.full_name AS host_name FROM live_rooms lr JOIN users u ON u.id = lr.host_user_id WHERE lr.status = 'active' ORDER BY lr.started_at DESC LIMIT 5`
-        )
-      ]);
-      const st = stats.rows[0];
-      const titleMap: Record<string, string> = {
-        rektor: 'Rektorat Boshqaruv Paneli',
-        prorektor: 'Prorektorat Nazorat Paneli',
-        dekan: 'Dekanat Boshqaruv Paneli',
-        dekan_orinbosari: 'Dekan O‘rinbosari Paneli',
-        kafedra_mudiri: 'Kafedra Mudiri Paneli'
-      };
-      const bodyHtml = `
-        <div class="grid grid-4">
-          <div class="kpi"><div class="kpi-val">${st.students} / ${st.groups}</div><div class="kpi-lbl">Talabalar / Guruhlar</div></div>
-          <div class="kpi teal"><div class="kpi-val">${st.teachers} / ${st.schedules}</div><div class="kpi-lbl">O‘qituvchilar / Rejadagi darslar</div></div>
-          <div class="kpi"><div class="kpi-val">${st.live_now} / ${st.lessons_done}</div><div class="kpi-lbl">Hozir jonli / 7 kunda o‘tilgan</div></div>
-          <div class="kpi warn"><div class="kpi-val">${st.conflicts}</div><div class="kpi-lbl">Jadval to‘qnashuvlari</div></div>
-        </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
-          <a class="btn btn-sm btn-primary" href="${bp}/rector">Darslar va o‘qituvchilar nazorati</a>
-          <a class="btn btn-sm btn-teal" href="${bp}/tasks">Topshiriq berish / nazorat</a>
-          <a class="btn btn-sm" href="${bp}/directory">Xodimlar va o‘qituvchilar</a>
-          <a class="btn btn-sm" href="${bp}/attendance">Davomat hisoboti</a>
-          <a class="btn btn-sm" href="${bp}/grades">Baholar</a>
-        </div>
-        <div class="grid grid-2">
-          <div class="card">
-            <h3>Ochiq xizmat topshiriqlari</h3>
-            ${tasks.rows.map((t) => `<div style="padding:6px 0;border-bottom:1px solid var(--border)"><b>${esc(t.title)}</b> <span class="badge">${esc(t.priority)}</span> · <small>${esc(t.assignee_name)}</small></div>`).join('') || '<p style="color:var(--muted)">Ochiq topshiriqlar yo‘q.</p>'}
-          </div>
-          <div class="card">
-            <h3>Kutilayotgan talaba arizalari va jonli darslar</h3>
-            ${reqs.rows.map((r) => `<div style="padding:6px 0;border-bottom:1px solid var(--border)"><b>${esc(r.subject_text)}</b> · <small>${esc(r.author_name)}</small></div>`).join('') || '<p style="color:var(--muted)">Yangi arizalar yo‘q.</p>'}
-            ${rooms.rows.length ? `<hr style="margin:10px 0;border:0;border-top:1px solid var(--border)"><b>Hozir o‘tilayotgan jonli darslar:</b>` + rooms.rows.map((rm) => `<div><a href="${bp}/room/${esc(rm.id)}">${esc(rm.title)}</a> (${esc(rm.host_name)})</div>`).join('') : ''}
-          </div>
-        </div>
-      `;
+    // Leadership dashboards use scoped, aggregate reports instead of shared personal-data cards.
+    const leadershipHome = renderLeadershipHome(user);
+    if (leadershipHome !== null) {
       reply.type('text/html; charset=utf-8');
-      return renderAppShell({ user, activeKey: 'home', title: titleMap[role] || 'Rahbariyat Paneli', bodyHtml });
+      return leadershipHome;
     }
 
     // 3. KUTUBXONACHI DASHBOARD
