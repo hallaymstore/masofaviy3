@@ -1,4 +1,5 @@
 import { assessmentStaff, assessmentStudent, studentAssessmentSql, academicScope, canUseAcademicTarget, mayReviewAcademicRequests, recordScopeSql, requestScopeSql, scopeId } from '../academic/record-scope.js';
+import { LAB_CATEGORIES, LAB_ENTRIES, labSearchMatches, mayOpenLab } from './lab-catalog.js';
 import { isScopeLimitedLeadership } from './leadership-policy.js';
 import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
@@ -2571,7 +2572,8 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
   app.get('/search', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
-    const q = String((req.query as { q?: string })?.q || '').trim();
+    const q = String((req.query as { q?: string })?.q || '').trim().slice(0, 100);
+    const labs = q.length >= 2 && mayOpenLab(user) ? LAB_ENTRIES.filter(e => labSearchMatches(e, 'all', q)) : [];
     const subjects = q.length >= 2
       ? (await query<{ code: string; name: string }>(`SELECT code, name FROM subjects WHERE name ILIKE '%' || $1 || '%' LIMIT 20`, [q])).rows
       : [];
@@ -2580,10 +2582,10 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
       : [];
     const bodyHtml = `<div class="card">
       <div class="section-head">
-        <div><h2>Umumiy qidiruv</h2><p class="section-sub">Fanlar, o‘qituvchilar va elektron kutubxona resurslari bo‘yicha tezkor qidiruv</p></div>
+        <div><h2>Umumiy qidiruv</h2><p class="section-sub">Fanlar, virtual laboratoriya tajribalari va elektron kutubxona resurslari bo‘yicha qidiruv</p></div>
       </div>
       <form method="get" action="${bp}/search" style="display:flex;gap:8px;margin-bottom:14px">
-        <input type="text" name="q" value="${esc(q)}" placeholder="Fan, kitob yoki mavzu nomini yozing (kamida 2 belgi)...">
+        <input type="text" name="q" value="${esc(q)}" placeholder="Fan, kitob yoki tajriba nomini yozing (kamida 2 belgi)...">
         <button type="submit" class="btn btn-primary">Qidirish</button>
       </form>
       ${q ? `<div class="grid grid-2">
@@ -2596,6 +2598,11 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
           ${library.length ? library.map((l) => `<div class="lesson-slot" style="padding:7px 2px"><span><b>${esc(l.title)}</b></span><small style="color:var(--muted)">${esc(l.author || '—')}</small></div>`).join('') : '<p style="color:var(--muted);margin:0">Mos resurs topilmadi.</p>'}
         </div>
       </div>` : '<p style="color:var(--muted);margin:0">Qidirish uchun yuqoridagi maydonga so‘rov kiriting.</p>'}
+      ${q && mayOpenLab(user) ? `<section style="margin-top:12px">
+        <div class="item-top"><b>Virtual laboratoriya</b><span class="badge badge-teal">${labs.length} ta</span></div>
+        ${labs.length ? `<ul style="max-height:18rem;overflow:auto;padding-inline-start:1.35rem">${labs.map(lab => `<li style="margin:.35rem 0"><a href="${bp}/lab?experiment=${lab.id}#lab-workspace">${esc(lab.title)}</a> <small>${esc(LAB_CATEGORIES[lab.subject])}</small></li>`).join('')}</ul>`
+        : '<p style="color:var(--muted);margin:0">Mos tajriba topilmadi.</p>'}
+      </section>` : ''}
     </div>`;
     reply.type('text/html; charset=utf-8');
     return renderAppShell({ user, activeKey: 'search', title: 'Umumiy qidiruv', bodyHtml });

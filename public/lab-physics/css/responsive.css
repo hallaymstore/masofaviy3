@@ -1,0 +1,107 @@
+/*
+✒ Metadata
+    - Title: Responsive Styles (digiSpace Edition - v2.20)
+    - File Name: responsive.css
+    - Relative Path: css/responsive.css
+    - Artifact Type: stylesheet
+    - Version: 2.20.0
+    - Date: 12/03/2026
+    - Update: Thursday, December 3, 2026
+    - Author: Dennis 'dendogg' Smaltz
+    - A.I. Acknowledgement: Anthropic - Claude Opus 5.5
+    - Signature: ︻デ═─── ✦ ✦ ✦ | Aim Twice, Shoot Once!
+
+✒ Changelog:
+    - 2.20.0 (12/03/2026) [dendogg + Anthropic - Claude Opus 5.5] — The
+      colophon stacks below 800 px, where one line no longer holds its two
+      credits and the release; the top bar's release tag and its rule are
+      gone.
+    - 2.19.0 (11/17/2026) [dendogg + Anthropic - Claude Opus 5.5] — On
+      Dennis's call for drag handles: in one column the inspector's grip is
+      hidden, and a dragged deck, even one kept from a wider window, stays
+      within 80 % of the screen. On Dennis's call for a duplication sweep: the
+      narrow-screen rules for the removed Units, HUD and keyboard buttons are
+      gone.
+    - 2.16.0 (11/16/2026) [dendogg + Anthropic - Claude Opus 5.5] — The ENGINE
+      tag steps aside below 1280 px, where the lab tabs need the room.
+    Earlier entries: see CHANGELOG.md
+
+✒ Description:
+    Reflows the workspace for narrower screens and compacts the lab rail.
+
+✒ Key Features:
+    - Rail tabs tighten at 1280 px; below 1120 px only the selected lab
+      keeps its name.
+    - Below 1180 px the console becomes one scrolling column: stage,
+      instruments, then the inspector, which has no grip there.
+    - Below 760 px the top bar compacts: no title and a narrow mode switch.
+    - Below 800 px the colophon stacks: the credits and the release centred
+      one above the other.
+    - Reduced motion shortens every animation and transition.
+
+✒ Other Important Information:
+    - Dependencies: none beyond the modules it imports
+    - Compatible platforms: Evergreen browsers with ES modules, import maps
+      and container queries (Chrome and Edge 105+, Firefox 110+, Safari
+      16.4+)
+---------
+*/
+/* Seven labs crowd the rail first: drop the numbers, then the selected
+   lab's equation, before the rail ever has to scroll. */
+@media (max-width: 1280px) { .tab { padding: 0 10px; } .brand h1 { font-size: 22px; } }
+@media (max-width: 1120px) { .tab-name { display: none; } .tab[aria-selected="true"] .tab-name { display: inline; } }
+/* ---------- narrower screens: the bento reflows and the page scrolls ---------- */
+@media (max-width: 1180px) {
+  html, body { height: auto; }
+  body { display: block; overflow: auto; }
+  .bento {
+    grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-auto-rows: auto;
+    grid-template-areas: "stage" "deck" "notes";
+  }
+  .bento.no-bay { grid-template-areas: "stage" "notes"; grid-template-rows: none; }
+  .tile-stage { height: min(68vh, 640px); min-height: 360px; }
+  .bento.focus .tile-stage { height: calc(100vh - 76px); }
+  .tile-inspector { max-height: 680px; }
+  /* Every deck height, preset or dragged (even one kept from a wider window), stays within the 80 % of the screen the
+     grip allows, so a phone on its side never shows a deck taller than the grip's maximum. */
+  .tile-deck { height: min(320px, 80vh); }
+  .bento.deck-tall .tile-deck { height: min(460px, 80vh); }
+  .bento.deck-compact .tile-deck { height: 136px; }
+  .bento.deck-sized .tile-deck { height: min(var(--bay-px), 80vh); }
+  /* One column has no inner edge to drag: the inspector takes the full width under the deck. */
+  .bento .grip-side { display: none; }
+}
+/* The lab rail needs the top bar's room first: the Graphics button keeps its glyph and title only. */
+@media (max-width: 1024px) {
+  .gfx-btn { padding: 0 8px; }
+  #btn-gfx-label { display: none; }
+}
+@media (max-width: 760px) {
+  .bento { padding: 0 6px 6px; gap: 6px; }
+  .brand h1 { display: none; }
+  .brand { padding-right: 6px; }
+  .tab { padding: 0 10px; }
+  .tab-n { display: none; }
+  .tile-stage { height: min(64vh, 560px); min-height: 330px; }
+  .top-actions { gap: 3px; }
+  .mode-switch button { min-width: 28px; padding: 0 5px; font-size: 11.5px; }
+  .gfx-btn { padding: 0 7px; }
+}
+/* The credits keep the release centred between them while both fit on one line (about 800 px); narrower, the three
+   stack, each centred, with the release between the credits. */
+@media (max-width: 800px) {
+  .colophon { grid-template-columns: minmax(0, 1fr); justify-items: center; row-gap: 3px; padding-top: 4px; }
+  .colophon-studio, .colophon-author { justify-self: center; }
+  .colophon-item { white-space: normal; text-align: center; }
+  .colophon-sep { display: none; }
+}
+/* A phone's top bar cannot spare the lab tabs room beside the actions, so they take a row of their own, where all
+   seven fit with the selected lab's name. */
+@media (max-width: 560px) {
+  .topbar { flex-wrap: wrap; row-gap: 2px; padding-bottom: 6px; }
+  .rail { order: 3; flex: 1 0 100%; }
+  .top-actions { margin-left: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}

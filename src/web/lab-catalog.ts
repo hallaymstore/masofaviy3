@@ -1,3 +1,4 @@
+import { PHYSICS_UZ_DATA } from './physics-uz-data.js';
 import { TOPIC_SIMULATIONS } from './topic-simulation-registry.js';
 
 export const LAB_CATEGORIES = {
@@ -9,7 +10,8 @@ export const LAB_CATEGORIES = {
 
 export type LabCategory = keyof typeof LAB_CATEGORIES;
 type TopicLabKind = 'interference' | 'market-equilibrium' | 'keynesian-cross' | 'sampling-mean';
-export type LabId = TopicLabKind | 'circuit-bench' | 'ph-indicator' | 'triangle-angles';
+export type PhysicsActivity = (typeof PHYSICS_UZ_DATA)[number];
+export type LabId = PhysicsActivity['id'] | TopicLabKind | 'circuit-bench' | 'ph-indicator' | 'triangle-angles';
 export type LabEntry = {
   id: LabId;
   title: string;
@@ -18,6 +20,7 @@ export type LabEntry = {
   search: string;
   steps: readonly string[];
   pilot: boolean;
+  physics?: PhysicsActivity;
 };
 const topic = (id: TopicLabKind, subject: LabCategory, search: string, steps: readonly string[]): LabEntry => ({
   id, subject, search, steps, title: TOPIC_SIMULATIONS[id].title, description: TOPIC_SIMULATIONS[id].description, pilot: false,
@@ -44,6 +47,10 @@ export const LAB_ENTRIES: readonly LabEntry[] = [
     search: 'geometriya matematika uchburchak uchta burchak ichki yig‘indi gradus triangle',
     steps: ['Uchburchak uchlaridan birini siljiting.', 'Ichki burchaklar qanday o‘zgarganini ko‘ring.', 'Yig‘indini Yevklid geometriyasidagi 180° bilan solishtiring.'],
   },
+  ...PHYSICS_UZ_DATA.map(physics => ({
+    id: physics.id, title: physics.title, subject: 'fizika' as const, description: physics.description,
+    search: physics.search + ' ' + physics.description + ' ' + physics.steps.join(' '), steps: physics.steps, pilot: false, physics,
+  })),
   topic('market-equilibrium', 'boshqa', 'iqtisod moliya talab taklif muvozanat narx bozor mikroiqtisodiyot',
     ['Talab yoki taklif parametrini o‘zgartiring.', 'Muvozanat narxi va miqdorini solishtiring.', 'Tanqislik va ortiqchalikka misol toping.']),
   topic('keynesian-cross', 'boshqa', 'makroiqtisodiyot keyns xoch xarajat daromad multiplikator iste’mol',
@@ -58,6 +65,11 @@ export function labCategory(value: unknown): LabCategory | 'all' {
 
 export function labEntry(value: unknown): LabEntry | undefined {
   return typeof value === 'string' ? LAB_ENTRIES.find(e => e.id === value) : undefined;
+}
+
+const labRoles = new Set(['talaba', 'oqituvchi', 'tyutor', 'dekan', 'dekan_orinbosari', 'kafedra_mudiri', 'rektor', 'prorektor', 'admin', 'superadmin']);
+export function mayOpenLab(user: {primaryRole: string; permissions: ReadonlySet<string>}): boolean {
+  return labRoles.has(user.primaryRole) || ['library.view','live.join','live.host'].some(permission => user.permissions.has(permission));
 }
 
 export function normalizeLabSearch(value: string): string {

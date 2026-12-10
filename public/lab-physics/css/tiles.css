@@ -1,0 +1,470 @@
+/*
+✒ Metadata
+    - Title: Tile Content Styles (digiSpace Edition - v2.27)
+    - File Name: tiles.css
+    - Relative Path: css/tiles.css
+    - Artifact Type: stylesheet
+    - Version: 2.27.0
+    - Date: 12/04/2026
+    - Update: Friday, December 4, 2026
+    - Author: Dennis 'dendogg' Smaltz
+    - A.I. Acknowledgement: Anthropic - Claude Opus 5.5
+    - Signature: ︻デ═─── ✦ ✦ ✦ | Aim Twice, Shoot Once!
+
+✒ Changelog:
+    - 2.27.0 (12/04/2026) [dendogg + Anthropic - Claude Fable 5.2] — On
+      Dennis's call for math that is easier to scan: .moment-math, the block
+      a moment's or a Now card's math stands in, with expression, value and
+      note in three columns beside an edge in the card's colour, stacked
+      below 560 px.
+    - 2.21.1 (12/03/2026) [dendogg + Anthropic - Claude Opus 5.5] — On
+      Dennis's call for shorter tooltips: the chart's caption takes two lines
+      before it is cut. On his call for a deck that shows a part whole or not
+      at all: .unfit hides what deck.js finds cut; the plot keeps 72 px, the
+      figure list one figure and the objects list one row, so either shows
+      whole or goes; a portrait that goes takes its indent, and a list that
+      goes gives Inspect its column back. Below 720 px the card keeps 150 px
+      before the objects list gets any.
+    - 2.20.0 (12/03/2026) [dendogg + Anthropic - Claude Opus 5.5] — On
+      Dennis's call against muddy tints: the chosen preset, the selected
+      object row, and the selected deck and Inspect view tabs stand on the
+      neutral lift instead of an amber wash; the selected row keeps its amber
+      edge.
+    Earlier entries: see CHANGELOG.md
+
+✒ Description:
+    Contents of the Scene, chart, readouts, Inspect and Insights panes and the
+    notebook tiles, including formula cards and experiment cards.
+
+✒ Key Features:
+    - Scene presets as wrapping chips.
+    - Instruments deck: segmented pane tabs and a short mode that keeps the
+      readings and drops the plot.
+    - Grips: a pill in the gap that widens and turns amber on hover, shows
+      the edge while dragging and takes the cyan ring for the keyboard.
+    - Gauges: primary readings lead with larger figures, derived ones are set
+      in italics, and units sit in a smaller face.
+    - Inspect card: portrait, name and actions beside a grid of read-only
+      figures; a figure focuses the chart below, whose caption pins it to
+      Telemetry.
+    - Objects list beside the card: column heads that sort, rows that exist
+      only where they show, the selected row lifted with an amber edge, and
+      the keyboard's row ringed.
+    - Notebook tabs with totals in pills, and a bare "+n" for what is unseen,
+      as on the Insights tab.
+    - KaTeX formula cards that scroll sideways instead of overflowing.
+    - Live Math panels: the symbols' running values, the parameters as dials
+      in equal cells side by side, the check line and the plot.
+
+✒ Other Important Information:
+    - Dependencies: none beyond the modules it imports
+    - Compatible platforms: Evergreen browsers with ES modules, import maps
+      and container queries (Chrome and Edge 105+, Firefox 110+, Safari
+      16.4+)
+---------
+*/
+/* ---------- inspector: lab heading, selection card, tabs ---------- */
+.tile-inspector { grid-template-rows: auto auto auto minmax(0, 1fr); }
+.scene-intro { display: grid; gap: 5px; padding: 18px var(--pad) 12px; }
+.scene-intro h2 { margin: 0; font: 700 18px/1.2 var(--font-display); letter-spacing: -0.005em; text-wrap: balance; }
+.scene-intro .eq { margin: 0; color: var(--amber); min-height: 1.5em; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.scene-intro .eq .katex { font-size: 1.04em; white-space: nowrap; }
+.preset-list { display: grid; gap: 1px; }
+.preset-list button {
+  appearance: none; display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 11px; border: 0; border-radius: 9px; cursor: pointer; text-align: left;
+  font: 500 13.5px/1.2 var(--font-body); color: color-mix(in oklab, var(--text) 80%, var(--muted)); background: none; transition: color 0.12s, background 0.12s;
+}
+.preset-list button::before { content: ""; width: 6px; height: 6px; flex: none; border-radius: 50%; background: transparent; }
+.preset-list button:hover { color: var(--text); background: color-mix(in oklab, var(--text) 8%, transparent); }
+.preset-list button[aria-checked="true"] { color: var(--text); background: var(--lift); }
+.preset-list button[aria-checked="true"]::before { background: var(--amber); box-shadow: 0 0 8px color-mix(in oklab, var(--amber) 70%, transparent); }
+
+.details {
+  position: relative; display: grid; grid-template-columns: minmax(170px, 220px) minmax(0, 1fr); grid-template-rows: minmax(48px, 1fr) auto; column-gap: 14px; row-gap: 8px; align-items: start;
+  min-height: 0; height: 100%; animation: tile-in 0.26s var(--ease) both;
+}
+.details[hidden] { display: none; }
+.details-portrait { grid-column: 1; grid-row: 1; width: 56px; height: 56px; border-radius: 50%; background: #03050a; box-shadow: inset 0 0 0 1px var(--hair), 0 0 24px -8px color-mix(in oklab, var(--cyan) 40%, transparent); }
+.details-name { grid-column: 1; grid-row: 1 / span 2; display: grid; gap: 3px; min-width: 0; padding-left: 68px; min-height: 56px; align-content: start; }
+.details-name span { font-size: 12px; color: var(--muted); padding-top: 6px; }
+.details-name h3 { margin: 0; font: 700 17px/1.15 var(--font-display); letter-spacing: -0.005em; }
+.details .icon-btn { position: absolute; top: 0; right: 0; width: 28px; height: 28px; }
+/* Each figure is a small read-only gauge; one pinned to Telemetry wears the object's series colour. The list scrolls,
+   and its row in .details is never shorter than one figure (48 px), so it shows a whole one or goes. */
+.details-rows { grid-column: 2; grid-row: 1; align-self: stretch; margin: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); align-content: start; gap: 6px; padding-right: 34px; }
+/* A figure: name, value and the sparkline of its history; the whole tile focuses it in the chart below. */
+.drow { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 40px; grid-template-rows: auto auto; column-gap: 6px; padding: 7px 8px 7px 10px; border-radius: 10px; background: linear-gradient(180deg, rgba(22, 27, 34, 0.7), rgba(12, 17, 24, 0.7) 30px); box-shadow: inset 0 0 0 1px var(--hair), var(--card-sheen); transition: background 0.15s; }
+.drow:hover { background: color-mix(in oklab, var(--text) 5%, var(--bench)); }
+.drow.on { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--series) 70%, transparent), inset 3px 0 0 var(--series); }
+.drow.focus { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--cyan) 60%, transparent), 0 0 18px -8px color-mix(in oklab, var(--cyan) 60%, transparent); }
+.drow dt { grid-column: 1 / 3; font-size: 11.5px; line-height: 1.3; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.drow dd { grid-column: 1; margin: 2px 0 0; font: 500 13.5px/1.25 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.drow-spark { grid-column: 2; grid-row: 2; align-self: end; height: 16px; pointer-events: none; }
+.drow-spark svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.drow-spark path { fill: none; stroke: var(--muted); stroke-width: 1.4; stroke-linejoin: round; vector-effect: non-scaling-stroke; opacity: 0.75; }
+.drow.focus .drow-spark path { stroke: var(--cyan); opacity: 1; }
+.drow-pick { position: absolute; inset: 0; appearance: none; padding: 0; border: 0; border-radius: inherit; background: none; cursor: pointer; }
+.drow-pick[hidden] { display: none; }
+.drow-pick:focus-visible { outline: 2px solid var(--cyan); outline-offset: -2px; }
+.details-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; margin-left: -68px; }
+/* The focus chart takes the rest of the pane, so a tall deck shows the object's history instead of empty space. */
+.details-focus { grid-column: 2; grid-row: 2; min-height: 0; display: grid; grid-template-rows: auto auto; gap: 4px; padding-right: 34px; }
+.details-focus-cap { margin: 0; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The caption names the focused figure, and its button pins that figure to Telemetry. */
+.details-focus-head { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 24px; }
+.details-focus-head .details-focus-cap { flex: 1 1 auto; min-width: 0; }
+.details-pin { appearance: none; flex: none; display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px 0 7px; border: 0; border-radius: 8px; background: rgba(255, 255, 255, 0.06); color: var(--muted); font: 500 11.5px/1 var(--font-body); white-space: nowrap; cursor: pointer; transition: background 0.15s, color 0.15s; }
+.details-pin[hidden] { display: none; }
+.details-pin .ms { font-size: 15px; }
+.details-pin:hover { color: var(--text); background: rgba(255, 255, 255, 0.1); }
+.details-pin[aria-pressed="true"] { color: var(--cyan); background: rgba(95, 208, 223, 0.13); }
+.details-pin:focus-visible { outline: 2px solid var(--cyan); outline-offset: 1px; }
+/* The canvas fills a positioned box, so its own pixel size can never feed back into the layout. It takes a share of
+   the pane's height, and a pane too short for it keeps the caption and its pin and lets the plot go. */
+.details-plot-wrap { position: relative; height: clamp(48px, 36cqh, 240px); }
+@container inspect (max-height: 175px) { .details-plot-wrap { display: none; } }
+.details-plot { position: absolute; inset: 0; display: block; width: 100%; height: 100%; border-radius: 10px; background: color-mix(in oklab, var(--ink) 70%, transparent); box-shadow: inset 0 0 0 1px var(--hair); }
+.details-actions .btn { min-height: 30px; border-radius: 9px; font-size: 12.5px; }
+.details-actions:empty { display: none; }
+.details-how { margin: 10px 0 0 -68px; font-size: 11.5px; line-height: 1.5; color: var(--muted); }
+.inspect-empty { display: flex; align-items: flex-start; gap: 12px; max-width: 640px; padding: 4px 2px; color: var(--muted); font-size: 12.5px; line-height: 1.55; }
+.inspect-empty[hidden] { display: none; }
+.inspect-empty .ms { font-size: 22px; color: var(--amber); flex: none; }
+.inspect-empty p { margin: 0; }
+.inspect-empty b { color: var(--text); font-weight: 600; }
+
+/* ---------- instruments: three panes over one header ---------- */
+.tile-deck { position: relative; }
+.deck-head { gap: 10px; min-width: 0; min-height: 48px; }
+.deck-body { min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); padding: 0 12px 12px; }
+.deck-pane { min-height: 0; min-width: 0; }
+.deck-pane[hidden] { display: none; }
+.deck-telemetry { display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 10px; }
+/* The panes' names, as a segmented control: what the deck shows is always in view. */
+.deck-tabs { flex: none; display: flex; gap: 2px; padding: 3px; border-radius: 11px; background: color-mix(in oklab, var(--well) 80%, transparent); box-shadow: inset 0 0 0 1px var(--hair), var(--card-sheen); }
+.deck-tab { appearance: none; position: relative; height: 30px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: var(--muted); font: 500 12.5px/1 var(--font-body); white-space: nowrap; cursor: pointer; transition: background 0.15s; }
+.deck-tab .ms { font-size: 17px; }
+.deck-tab:hover { color: var(--text); }
+.deck-tab[aria-selected="true"] { color: var(--text); background: var(--lift); box-shadow: var(--lift-ring); }
+.deck-tab[aria-selected="true"] .ms { color: var(--amber); }
+.deck-tab:focus-visible { outline: 2px solid var(--cyan); outline-offset: 1px; }
+.deck-title { margin: 0; flex: none; font: 600 13px/1 var(--font-body); color: var(--text); white-space: nowrap; }
+.tile-deck:not([data-pane="telemetry"]) :is(.deck-title, .scope-legend) { display: none; }
+/* The grips: the deck's top edge and the inspector's inner edge. Each is a 24 px band laid over the gap between two
+   tiles (workspace.css places it), so its pill sits on the page between them and never covers a tab or a button.
+   At rest the pill is a light bar; hovered it widens and turns amber with a faint line along the edge it moves;
+   dragged the line brightens; focused from the keyboard it takes the cyan ring. */
+.grip { position: relative; z-index: 4; display: grid; place-items: center; touch-action: none; outline: none; }
+.grip::before { content: ""; position: absolute; border-radius: 1px; background: var(--amber); opacity: 0; transition: opacity 0.15s; pointer-events: none; }
+.grip::after {
+  content: ""; border-radius: 999px; background: color-mix(in oklab, var(--text) 38%, transparent); pointer-events: none;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.45), 0 1px 6px rgba(0, 0, 0, 0.5); transition: background 0.15s, width 0.15s, height 0.15s, box-shadow 0.15s;
+}
+.grip-deck { cursor: row-resize; }
+.grip-deck::before { left: 0; right: 0; top: 50%; height: 2px; margin-top: -1px; }
+.grip-deck::after { width: 44px; height: 5px; }
+.grip-side { cursor: col-resize; }
+.grip-side::before { top: 0; bottom: 0; left: 50%; width: 2px; margin-left: -1px; }
+.grip-side::after { width: 5px; height: 44px; }
+.grip:hover::after, .grip:focus-visible::after, body.resizing-deck .grip-deck::after, body.resizing-side .grip-side::after { background: var(--amber); }
+.grip-deck:hover::after, body.resizing-deck .grip-deck::after { width: 72px; }
+.grip-side:hover::after, body.resizing-side .grip-side::after { height: 72px; }
+.grip:hover::before { opacity: 0.3; }
+body.resizing-deck .grip-deck::before, body.resizing-side .grip-side::before { opacity: 0.75; }
+.grip:focus-visible::after { box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px var(--cyan); }
+body.resizing-deck { cursor: row-resize; }
+body.resizing-side { cursor: col-resize; }
+/* Whole or nothing: a part the deck's height would cut goes until the grip gives it room (deck.js, fit()). A portrait
+   that goes takes its indent with it, and a list that goes gives its column back. */
+.tile-deck .unfit { display: none; }
+.details-portrait.unfit ~ .details-name { min-height: 0; padding-left: 0; }
+.details-portrait.unfit ~ .details-name :is(.details-actions, .details-how) { margin-left: 0; }
+.deck-inspect:has(> .objects.unfit) { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+/* Inspect: the card (or how to select) beside the list of every object in the scene. */
+.deck-inspect { container: inspect / size; display: grid; grid-template-columns: minmax(0, 1fr) minmax(290px, 34%); grid-template-rows: minmax(0, 1fr); column-gap: 14px; min-height: 0; }
+.deck-inspect > .details, .deck-inspect > .inspect-empty { grid-column: 1; grid-row: 1; }
+.objects { --orow: 26px; grid-column: 2; grid-row: 1; min-width: 0; min-height: 0; display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 4px; padding-left: 14px; box-shadow: inset 1px 0 0 var(--hair); }
+.objects[hidden] { display: none; }
+.objects.none { grid-template-rows: auto auto; }
+.objects.none .objects-cols { display: none; }
+.objects-h { margin: 0; display: flex; align-items: baseline; gap: 6px; font: 600 12px/1.2 var(--font-body); color: var(--text); }
+.objects-n { font: 500 11px/1 var(--font-mono); color: var(--muted); }
+.objects-cols, .orow { display: grid; grid-template-columns: var(--ocols); column-gap: 6px; }
+.objects-cols { padding: 0 8px; }
+/* A column's name over its unit, with the sort arrow beside them once it sorts the list. */
+.ocol { appearance: none; position: relative; min-width: 0; display: grid; grid-template-columns: minmax(0, auto) auto; grid-template-rows: auto auto; justify-content: start; align-items: center; align-content: start; column-gap: 1px; padding: 2px 0; border: 0; border-radius: 6px; background: none; color: var(--muted); font: 500 11px/1.25 var(--font-body); text-align: left; cursor: pointer; }
+.ocol.num { justify-content: end; text-align: right; }
+.ocol-name, .ocol-unit { grid-column: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ocol-unit { font: 400 9.5px/1.2 var(--font-mono); color: var(--muted); }
+.ocol .ms { display: none; grid-column: 2; grid-row: 1 / span 2; font-size: 13px; }
+.ocol:hover, .ocol[aria-pressed="true"] { color: var(--text); }
+.ocol[aria-pressed="true"] .ms { display: block; }
+.ocol.up .ms { transform: rotate(180deg); }
+.ocol:focus-visible { outline: 2px solid var(--cyan); outline-offset: 1px; }
+/* Rows exist only where they show: each sits at its place in a spacer as tall as the whole list. The list is never
+   shorter than one row. */
+.objects-list { position: relative; min-height: var(--orow); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; border-radius: 9px; background: rgba(8, 12, 18, 0.55); box-shadow: inset 0 0 0 1px var(--hair); }
+.objects-list[hidden] { display: none; }
+.objects-list:focus-visible { outline: 2px solid var(--cyan); outline-offset: 1px; }
+.objects-space { position: relative; }
+.orow { position: absolute; top: 0; left: 0; right: 0; height: var(--orow); align-items: center; padding: 0 8px; color: #c9d2dd; font-size: 11.5px; cursor: pointer; }
+.orow[hidden] { display: none; }
+.orow:hover { background: rgba(255, 255, 255, 0.05); }
+.orow[aria-selected="true"] { color: var(--text); background: var(--lift); box-shadow: inset 3px 0 0 var(--amber); }
+.objects-list:focus-visible .orow.act { box-shadow: inset 0 0 0 1.5px var(--cyan); }
+.objects-list:focus-visible .orow.act[aria-selected="true"] { box-shadow: inset 3px 0 0 var(--amber), inset 0 0 0 1.5px var(--cyan); }
+.ocell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ocell:nth-child(2) { color: var(--muted); }
+.ocell.num { text-align: right; font: 400 11px/1 var(--font-mono); font-variant-numeric: tabular-nums; }
+.objects-empty { margin: 0; padding: 10px 2px; font-size: 12px; line-height: 1.5; color: var(--muted); }
+@container tile (max-width: 720px) { .deck-inspect { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(min(150px, 100%), 1.3fr) minmax(0, 1fr); row-gap: 10px; } .objects { grid-column: 1; grid-row: 2; padding-left: 0; box-shadow: none; } }
+.deck-insights { display: grid; grid-template-rows: minmax(0, 1fr); min-height: 0; }
+.ins-now { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 280px); gap: 12px; align-items: start; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.deck-insights .insights { align-content: start; }
+.deck-insights .insights:empty { display: grid; }
+@container tile (max-width: 720px) { .deck-insights { grid-template-columns: minmax(0, 1fr); } .deck-tab-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); } .details { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(48px, 1fr) auto; } .details-name { grid-row: 1; } .details-rows { grid-column: 1; grid-row: 2; padding-right: 0; } .details-focus { grid-column: 1; grid-row: 3; padding-right: 0; } }
+/* The plot is never shorter than 72 px: a deck with less room loses the caption, then the chart, never squeezes it. */
+.deck-chart { min-width: 0; min-height: 0; display: grid; grid-template-rows: minmax(72px, 1fr) auto; gap: 4px; }
+.deck-chart canvas { width: 100%; height: 100%; min-height: 0; display: block; }
+.scoping .deck-chart canvas { cursor: crosshair; touch-action: none; }
+/* Two lines before it is cut; past them, panel.js makes the rest its tooltip. */
+.caption { margin: 0; font-size: 12px; line-height: 1.35; color: var(--muted); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.scoping .caption { display: none; }
+.readouts { margin: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(158px, 1fr); gap: 8px; overflow-x: auto; overflow-y: hidden; overscroll-behavior: contain; scrollbar-width: none; padding-bottom: 1px; }
+.readouts::-webkit-scrollbar { display: none; }
+/* Gauges and Inspect rows repaint with every reading, so their top light is one gradient in plain rgba stops
+   (see --glass-tile in tokens.css for why). */
+.gauge { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 30px; grid-template-rows: auto 1fr; gap: 6px 10px; padding: 10px 12px 11px; border-radius: 12px; background: linear-gradient(180deg, rgba(22, 27, 34, 0.7), rgba(12, 17, 24, 0.7) 36px); box-shadow: inset 0 0 0 1px var(--hair), var(--card-sheen); transition: box-shadow 0.15s, background 0.15s; }
+.gauge:hover { background: color-mix(in oklab, var(--text) 5%, var(--bench)); }
+.gauge.on { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--series) 70%, transparent), inset 3px 0 0 var(--series); }
+.gauge dt { grid-column: 1 / -1; color: var(--muted); font-size: 12px; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gauge dd { margin: 0; align-self: end; display: flex; align-items: center; gap: 6px; min-width: 0; font: 500 14.5px/1.15 var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: -0.03em; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gauge dd[data-state]::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+.gauge dd[data-state="warn"]::before { background: var(--warn); }
+.gauge dd[data-state="crit"]::before { background: var(--crit); }
+.gauge dd[data-state="idle"]::before { background: var(--muted); }
+.gauge-spark { align-self: end; height: 22px; pointer-events: none; }
+.gauge-spark svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.gauge-spark path { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; opacity: 0.7; }
+.gauge.on .gauge-spark path { stroke: var(--series); opacity: 1; }
+.gauge-hit { position: absolute; inset: 0; appearance: none; background: none; border: 0; border-radius: inherit; cursor: pointer; }
+.gauge-hit:disabled { cursor: default; }
+/* Primary readings lead with larger figures; derived ones say so in italics (and in their tooltip). */
+.gauge dd .val { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.gauge dd .unit { font-size: 0.74em; letter-spacing: 0; color: var(--muted); }
+.gauge.primary dd { font-size: 15.5px; letter-spacing: -0.035em; }
+.gauge.primary { background: color-mix(in oklab, var(--bench) 85%, var(--amber) 4%); }
+.gauge.derived dt { font-style: italic; }
+.scope-legend { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.scope-hint { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+.scope-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 4px 4px 9px; border-radius: 999px; background: color-mix(in oklab, var(--bench) 70%, transparent); box-shadow: inset 0 0 0 1px var(--hair); font-size: 12px; white-space: nowrap; }
+.scope-chip i { width: 8px; height: 8px; border-radius: 50%; background: var(--series); }
+.scope-name { max-width: 130px; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.scope-chip b { font: 500 12px/1 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text); }
+.scope-x { appearance: none; display: grid; place-items: center; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
+.scope-x:hover { color: var(--text); background: var(--rule); }
+.scope-x .ms { font-size: 13px; }
+
+/* ---------- diagnostics ---------- */
+/* A tab's marks mean one thing on every tab: a coloured dot, with a few words, only while a warning (amber) or a
+   critical problem (red) stands; a neutral count for what has not been seen yet; and nothing otherwise. */
+.diag-sum { font: 500 11px/1 var(--font-mono); color: var(--warn); display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.diag-sum[hidden] { display: none; }
+.diag-sum::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.diag-sum[data-level="crit"] { color: var(--crit); }
+.perf { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 9px 11px; background: var(--well); border: 1px solid var(--rule); border-radius: 10px; }
+#perf-spark { width: 100%; height: 36px; display: block; background: var(--ink); border: 1px solid var(--rule); border-radius: 6px; }
+.perf-nums { margin: 0; display: grid; grid-template-columns: auto auto; gap: 2px 12px; font: 400 11px/1.5 var(--font-mono); font-variant-numeric: tabular-nums; }
+.perf-nums dt { color: var(--muted); }
+.perf-nums dd { margin: 0; text-align: right; color: var(--text); }
+.perf-nums dd[data-state="warn"] { color: var(--warn); }
+.insights { display: grid; gap: 10px; }
+.insights:empty { display: none; }
+.insight {
+  --c: var(--cyan); position: relative; display: grid; gap: 7px; padding: 12px 13px 13px 16px; border-radius: 10px; overflow: hidden;
+  background: linear-gradient(100deg, color-mix(in oklab, var(--c) 11%, var(--ink)), var(--ink) 70%);
+  border: 1px solid color-mix(in oklab, var(--c) 28%, var(--rule)); animation: rise 0.32s var(--ease) both;
+}
+.insight::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 3px; background: var(--c); }
+.insight[data-level="warn"] { --c: var(--warn); }
+.insight[data-level="crit"] { --c: var(--crit); }
+.insight h4 { margin: 0; font-size: 13px; line-height: 1.35; font-weight: 600; color: var(--text); display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
+.insight h4 .ms { font-size: 17px; color: var(--c); }
+.insight h4 .tag { font: 500 9.5px/1 var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--c); border: 1px solid color-mix(in oklab, var(--c) 50%, transparent); border-radius: 3px; padding: 2px 4px; }
+.insight p { margin: 0; font-size: 12.5px; line-height: 1.6; color: var(--muted); }
+.insight p b { color: var(--text); font-weight: 500; }
+.insight-fixes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.insight-fixes:empty { display: none; }
+.insight-fixes .btn { color: var(--c); border-color: color-mix(in oklab, var(--c) 40%, var(--rule)); }
+.diag-ok { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); }
+.diag-ok .ms { color: var(--ok); }
+@keyframes rise { from { opacity: 0; transform: translateY(4px); } }
+
+/* ---------- insights: the Now and Story views ---------- */
+/* The two views sit beside the deck's tabs while Insights shows, as a smaller segmented control of the same make. */
+.ins-views { flex: none; display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: color-mix(in oklab, var(--well) 80%, transparent); box-shadow: inset 0 0 0 1px var(--hair); }
+.tile-deck:not([data-pane="insights"]) .ins-views { display: none; }
+.ins-view { appearance: none; height: 26px; display: inline-flex; align-items: center; gap: 6px; padding: 0 9px; border: 0; border-radius: 7px; background: none; color: var(--muted); font: 500 12px/1 var(--font-body); white-space: nowrap; cursor: pointer; }
+.ins-view:hover { color: var(--text); }
+.ins-view[aria-selected="true"] { color: var(--text); background: var(--lift); box-shadow: var(--lift-ring); }
+.ins-view:focus-visible { outline: 2px solid var(--cyan); outline-offset: 1px; }
+.iv-n { font: 500 10.5px/1 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--muted); }
+.iv-n:empty, .iv-n[hidden] { display: none; }
+.iv-n[data-level="warn"] { color: var(--warn); }
+.iv-n[data-level="crit"] { color: var(--crit); }
+/* Unseen: what came since it was last looked at, as a bare "+n" in the text colour, with no pill, ring or fill, on the
+   Insights tab, the Story view and the Library tab alike (.tab-new). A pill holds a total or progress (the inspector's
+   tab counts), and colour is kept for problems. The plus is drawn, not read: the count's own words say "new". */
+.story-new, .iv-n[data-new], .tab-new { font: 600 10.5px/1 var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; color: var(--text); }
+.story-new::before, .iv-n[data-new]::before, .tab-new::before { content: "+"; content: "+" / ""; }
+.story-new[hidden] { display: none; }
+.ins-now[hidden], .ins-story[hidden] { display: none; }
+.ins-story { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
+.story-empty { margin: 0; display: flex; align-items: flex-start; gap: 10px; max-width: 640px; padding: 4px 2px; font-size: 12.5px; line-height: 1.55; color: var(--muted); }
+.story-empty .ms { flex: none; font-size: 20px; color: var(--amber); }
+.story-empty[hidden] { display: none; }
+.story { list-style: none; margin: 0; padding: 0 4px 0 0; display: grid; align-content: start; gap: 8px; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; border-radius: 10px; }
+.story:empty { display: none; }
+.story:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.moment { --c: var(--cyan); position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 10px; padding: 8px 12px 9px 10px; border-radius: 10px; background: var(--well); border: 1px solid var(--rule); }
+.moment[data-tone="key"] { --c: var(--amber); }
+.moment[data-tone="warn"] { --c: var(--warn); border-color: color-mix(in oklab, var(--warn) 30%, var(--rule)); }
+.moment-ico { font-size: 18px; line-height: 1.2; color: var(--c); }
+.moment-main { display: grid; gap: 2px; min-width: 0; }
+/* The title and its time share a line; the time drops below a title too long to share it. */
+.moment-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; }
+.moment-time { margin: 0; font: 400 10.5px/1.4 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
+.moment-title { margin: 0; font-size: 13px; line-height: 1.35; font-weight: 600; color: var(--text); }
+.moment-body { margin: 0; max-width: 120ch; font-size: 12.5px; line-height: 1.55; color: var(--muted); }
+.moment-body b { color: var(--text); font-weight: 500; }
+/* A card's figures, set apart from its prose: each row an expression, its value and what that value is, in columns,
+   so the values can be read down the card. A row with no value is a law on its own, across the first two columns.
+   The Now view's cards carry the same block. */
+.moment-math { display: grid; grid-template-columns: max-content max-content minmax(0, 1fr); align-items: baseline; gap: 2px 16px; width: fit-content; max-width: min(100%, 120ch); margin: 5px 0 2px; padding: 6px 14px 7px 11px; border-radius: 0 7px 7px 0; border-left: 2px solid color-mix(in oklab, var(--c) 62%, transparent); background: color-mix(in oklab, var(--c) 7%, transparent); font: 400 12px/1.55 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--muted); }
+.moment-math:empty { display: none; }
+.mm-row { display: contents; }
+.mm-x { color: color-mix(in oklab, var(--text) 86%, var(--c)); white-space: nowrap; }
+.mm-law { grid-column: 1 / 3; }
+.mm-v { color: var(--text); font-weight: 700; white-space: nowrap; }
+.mm-n { font: 400 11.5px/1.55 var(--font-body); color: var(--muted); }
+.mm-n b { color: var(--text); font-weight: 500; }
+/* In a narrow tile the note drops under its row, and an expression too long for the tile scrolls with the block. */
+@container tile (max-width: 560px) {
+  .moment-math { grid-template-columns: max-content minmax(0, 1fr); overflow-x: auto; scrollbar-width: thin; }
+  .mm-law, .mm-n { grid-column: 1 / -1; }
+  .mm-n:not(:empty) { margin-bottom: 3px; }
+}
+.moment-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; }
+.moment-acts:empty { display: none; }
+.moment-acts .btn { color: var(--c); border-color: color-mix(in oklab, var(--c) 40%, var(--rule)); }
+.moment-acts .btn .ms { font-size: 15px; }
+.moment-acts .btn[hidden] { display: none; }
+.moment-more { margin-top: 3px; font-size: 11.5px; line-height: 1.5; color: var(--muted); }
+.moment-more[hidden] { display: none; }
+.moment-more summary { width: fit-content; cursor: pointer; border-radius: 4px; }
+.moment-more summary:hover { color: var(--text); }
+.moment-more ul { margin: 3px 0 0; padding-left: 16px; }
+@media (prefers-reduced-motion: no-preference) {
+  .moment.fresh { animation: moment-in 0.9s var(--ease); }
+}
+@keyframes moment-in { from { border-color: var(--c); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--c) 45%, transparent); } }
+@container tile (max-width: 720px) { .ins-now { grid-template-columns: minmax(0, 1fr); } .ins-view { padding: 0 7px; } }
+
+/* ---------- notebook tile: experiments, guide, math, library ---------- */
+.tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; padding: 0 10px; box-shadow: inset 0 -1px 0 var(--hair); }
+.tabs::-webkit-scrollbar { display: none; }
+.tabs [role="tab"] {
+  appearance: none; position: relative; display: grid; justify-items: center; gap: 4px; padding: 9px 2px 10px; border: 0; background: none; color: var(--muted); cursor: pointer; font: 500 11.5px/1 var(--font-body); white-space: nowrap;
+  transition: color 0.15s;
+}
+.tabs [role="tab"] .ms { font-size: 20px; }
+.tabs [role="tab"]:hover { color: var(--text); }
+.tabs [role="tab"][aria-selected="true"] { color: var(--text); box-shadow: inset 0 -2px 0 var(--amber); }
+.tabs [role="tab"][aria-selected="true"] .ms { color: var(--amber); }
+.tabs [role="tab"] { position: relative; }
+.tab-count { position: absolute; top: 5px; left: calc(50% + 11px); font: 500 10px/1 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--muted); border: 1px solid var(--rule); border-radius: 999px; padding: 2px 5px; }
+/* Something saved and not yet seen: the unseen "+n" (above) on the other side of the glyph from the total, until the
+   tab is opened. */
+.tab-new { position: absolute; top: 8px; right: calc(50% + 12px); }
+.tabs [role="tab"]:not(.has-new) .tab-new { display: none; }
+.notes-body [role="tabpanel"] { display: grid; gap: 14px; align-content: start; }
+.notes-body [role="tabpanel"][hidden] { display: none; }
+.guide { display: grid; gap: 16px; }
+.guide .blurb { margin: 0; font-size: 13.5px; line-height: 1.65; color: color-mix(in oklab, var(--text) 90%, var(--muted)); }
+/* The Guide's sections: a legend of the lab's tools and views (the rail picks them), its scenes, then its notes. The
+   legend is flat text on a hairline list, with no hover, press or pointer, so it never reads as a row of buttons. */
+.g-sec { display: grid; gap: 8px; }
+.g-title { margin: 0; font: 600 10.5px/1 var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+.g-title::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, var(--rule), transparent); }
+.g-lead { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--muted); }
+.g-legend { margin: 0; display: grid; }
+.g-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; padding: 8px 2px 9px; border-top: 1px solid var(--rule); }
+.g-row:last-child { border-bottom: 1px solid var(--rule); }
+.g-row dt { display: flex; align-items: center; gap: 8px; }
+.g-row dt .ms { font-size: 18px; color: var(--muted); }
+.g-name { font-weight: 600; font-size: 13px; color: var(--text); }
+.g-row kbd { margin-left: auto; }
+.g-hint { margin: 0 0 0 26px; font-size: 12px; line-height: 1.45; color: var(--muted); }
+.g-nav { margin: 0; font-size: 12.5px; line-height: 1.6; color: var(--muted); }
+.g-nav b { color: var(--text); font-weight: 600; }
+.interact { margin: 0; padding: 12px 14px 12px 30px; color: var(--muted); display: grid; gap: 8px; font-size: 13px; line-height: 1.55; background: var(--well); border: 1px solid var(--rule); border-radius: 10px; }
+.interact li::marker { color: color-mix(in oklab, var(--amber) 80%, transparent); }
+.interact b { color: var(--text); font-weight: 600; }
+.math { display: grid; gap: 12px; font-size: 13.5px; line-height: 1.65; color: color-mix(in oklab, var(--text) 70%, var(--muted)); }
+.math p { margin: 0; }
+.math cite { font-style: italic; }
+.f {
+  position: relative; color: var(--text); padding: 10px 14px; background: var(--well); border: 1px solid var(--rule); border-radius: 10px;
+  box-shadow: inset 2px 0 0 color-mix(in oklab, var(--amber) 70%, transparent); overflow-x: auto; overscroll-behavior-x: contain;
+}
+.f .katex-display { margin: 0; }
+.f .katex { font-size: 1.12em; }
+.f.is-clipped { -webkit-mask-image: linear-gradient(90deg, #000 82%, transparent); mask-image: linear-gradient(90deg, #000 82%, transparent); }
+.f.tex-fallback { font: 400 12.5px/1.6 var(--font-mono); white-space: pre-wrap; color: var(--muted); }
+/* Live Math: a formula wired to the run carries a panel joined beneath it, in the cyan of measurement. */
+.f:has(+ .f-live) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.f-live {
+  margin-top: -13px; display: grid; gap: 9px; padding: 9px 12px 11px; border: 1px solid var(--rule); border-top: 1px dashed color-mix(in oklab, var(--cyan) 32%, var(--rule));
+  border-radius: 0 0 10px 10px; background: linear-gradient(180deg, color-mix(in oklab, var(--cyan) 6%, var(--well)), var(--well) 60px);
+  box-shadow: inset 2px 0 0 color-mix(in oklab, var(--cyan) 70%, transparent), var(--card-sheen);
+}
+.fl-head { display: flex; align-items: center; gap: 7px; font: 600 10px/1 var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--cyan); }
+.fl-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: ping 2.2s ease-out infinite; }
+.fl-note { font: 400 11px/1 var(--font-body); letter-spacing: 0; text-transform: none; color: var(--muted); }
+.fl-vars { margin: 0; display: flex; flex-wrap: wrap; gap: 5px; }
+.fl-vars[hidden] { display: none; }
+.fl-var { display: inline-flex; align-items: baseline; gap: 6px; padding: 3px 8px 4px; border-radius: 7px; background: color-mix(in oklab, var(--ink) 72%, transparent); box-shadow: inset 0 0 0 1px var(--hair); }
+.fl-var dt { font: italic 500 13px/1.25 "KaTeX_Math", "Times New Roman", serif; color: var(--amber); white-space: nowrap; }
+.fl-var dt.word { font: 500 11px/1.25 var(--font-body); font-style: normal; color: var(--muted); }
+.fl-var dd { margin: 0; font: 500 11.5px/1.25 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text); white-space: nowrap; }
+/* A formula's parameters sit as the Controls page's dials do: equal cells side by side, two across in the inspector,
+   each its symbol over its wheel, so a formula with four parameters reads as a square, not a stack. */
+.fl-params { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 136px), 1fr)); gap: 10px 12px; padding-top: 4px; }
+.fl-param { display: grid; align-content: start; gap: 4px; min-width: 0; }
+.fl-sym { padding: 0 2px; overflow: hidden; text-overflow: ellipsis; font: italic 500 13.5px/1.2 "KaTeX_Math", "Times New Roman", serif; color: var(--amber); white-space: nowrap; }
+.fl-check { margin: 0; display: flex; align-items: baseline; gap: 8px; padding: 6px 9px; border-radius: 7px; font: 500 11.5px/1.45 var(--font-mono); color: color-mix(in oklab, var(--text) 86%, var(--muted)); background: color-mix(in oklab, var(--ink) 60%, transparent); }
+.fl-check[hidden] { display: none; }
+.fl-check::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); transform: translateY(-1px); }
+.fl-check[data-state="ok"]::before { background: var(--ok); box-shadow: 0 0 8px color-mix(in oklab, var(--ok) 70%, transparent); }
+.fl-check[data-state="warn"]::before { background: var(--warn); }
+.fl-check[data-state="crit"]::before { background: var(--crit); }
+.fl-plot { display: block; width: 100%; height: 132px; border-radius: 8px; background: color-mix(in oklab, var(--ink) 78%, transparent); box-shadow: inset 0 0 0 1px var(--hair); }
+.experiment {
+  display: grid; gap: 8px; padding: 12px 13px; border: 1px solid var(--rule); border-radius: 11px;
+  background: linear-gradient(180deg, color-mix(in oklab, var(--ink) 92%, white 2%), var(--ink)); animation: rise 0.3s var(--ease) both;
+}
+.experiment[data-status="active"] { border-color: color-mix(in oklab, var(--cyan) 55%, var(--rule)); box-shadow: 0 0 0 1px color-mix(in oklab, var(--cyan) 25%, transparent) inset; }
+.experiment[data-status="done"] { border-color: color-mix(in oklab, var(--ok) 45%, var(--rule)); }
+.exp-head { display: flex; align-items: center; gap: 8px; }
+.exp-head h4 { margin: 0; font-size: 13.5px; font-weight: 600; }
+.exp-head .ms { color: var(--muted); font-size: 19px; }
+.experiment[data-status="active"] .exp-head .ms { color: var(--cyan); }
+.experiment[data-status="done"] .exp-head .ms { color: var(--ok); }
+.exp-goal { margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--muted); }
+.exp-steps { margin: 0; padding-left: 18px; font-size: 12.5px; line-height: 1.55; color: color-mix(in oklab, var(--text) 80%, var(--muted)); display: grid; gap: 3px; }
+.exp-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.exp-meter { flex: 1; min-width: 80px; height: 5px; border-radius: 3px; background: var(--rule); overflow: hidden; }
+.exp-meter > span { display: block; height: 100%; background: linear-gradient(90deg, var(--cyan), var(--ok)); transition: width 0.3s var(--ease); }
+.exp-note { font: 400 11.5px/1.4 var(--font-mono); color: var(--muted); }
+.exp-summary { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); }
+.exp-summary .ms { color: var(--amber); }

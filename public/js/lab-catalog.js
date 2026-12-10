@@ -36,7 +36,13 @@
   input.addEventListener('input', update);
   input.addEventListener('change', update);
   category.addEventListener('change', update);
-  form.addEventListener('submit', function (event) { event.preventDefault(); update(); });
+  form.addEventListener('submit', function (event) {
+    var first = root.querySelector('[data-lab-entry]:not([hidden]) [data-lab-open]');
+    if (first && normalize(input.value)) {
+      event.preventDefault();
+      window.location.assign(first.getAttribute('href'));
+    }
+  });
   if (submit) submit.setAttribute('hidden', '');
   update();
 }());

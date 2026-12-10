@@ -1,0 +1,138 @@
+/*
+✒ Metadata
+    - Title: Design Tokens (digiSpace Edition - v2.20)
+    - File Name: tokens.css
+    - Relative Path: css/tokens.css
+    - Artifact Type: stylesheet
+    - Version: 2.20.0
+    - Date: 12/03/2026
+    - Update: Thursday, December 3, 2026
+    - Author: Dennis 'dendogg' Smaltz
+    - A.I. Acknowledgement: Anthropic - Claude Opus 5.5
+    - Signature: ︻デ═─── ✦ ✦ ✦ | Aim Twice, Shoot Once!
+
+✒ Changelog:
+    - 2.20.0 (12/03/2026) [dendogg + Anthropic - Claude Opus 5.5] — On
+      Dennis's call against muddy amber tints: --lift and --lift-ring, the
+      neutral surface every selected, pressed or open control stands on, and
+      --on-amber, the ink on a solid amber fill.
+    - 2.18.0 (11/16/2026) [dendogg + Anthropic - Claude Opus 5.5] — On
+      Dennis's call for one settings dialog: the selection rule names :modal
+      beside the root, since the browser's own sheet gives a modal dialog
+      selectable text.
+    - 2.14.0 (11/16/2026) [dendogg + Anthropic - Claude Opus 5.5] — On
+      Dennis's call against accidental highlighting: the selection rule for
+      the whole workspace. Nothing selects on a click, drag or double-click,
+      and a long press opens no copy menu; text fields select again,
+      .selectable opts a block in (its buttons, tabs and icons still never
+      select), and images and video never drag out.
+    Earlier entries: see CHANGELOG.md
+
+✒ Description:
+    Colour, type, spacing and radius tokens, the page grid, focus rings,
+    keyboard keys, and the workspace's one selection rule.
+
+✒ Key Features:
+    - Colour, type, spacing and radius tokens for the console.
+    - The page background: grain over layered gradient light, fixed while the
+      page scrolls.
+    - Glass tokens, all cheap to paint: the tiles' one-layer fill with a faint
+      cool light at the top, the warm sheen along their top edge as an inset
+      shadow, and a highlight for cards inside them.
+    - Selection: nothing in the workspace highlights on a click, drag or
+      double-click; text fields and .selectable blocks opt back in.
+    - State tokens: --lift and --lift-ring, the neutral surface of a chosen
+      control (never a wash of amber), and --on-amber for ink on amber.
+
+✒ Other Important Information:
+    - Dependencies: none beyond the modules it imports
+    - Compatible platforms: Evergreen browsers with ES modules, import maps
+      and container queries (Chrome and Edge 105+, Firefox 110+, Safari
+      16.4+)
+---------
+*/
+@property --sweep { syntax: "<percentage>"; inherits: false; initial-value: 0%; }
+:root {
+  /* An instrument console: one large stage with its player bar, an
+     instruments deck beneath it, and a full-height inspector beside them. */
+  --ink: #080b11;
+  --bench: #0c1118;
+  --tile: #0e131b;
+  --tile-hi: #131a24;
+  --rule: #232c39;
+  --hair: color-mix(in oklab, white 7%, transparent);
+  --rule-soft: color-mix(in oklab, var(--rule) 70%, transparent);
+  --text: #e8edf3;
+  --muted: #8f9cad;
+  --amber: #f2a541;
+  --cyan: #5fd0df;
+  --ok: #6fcf97;
+  --warn: #f2c94c;
+  --crit: #ef6461;
+  --glass: rgba(11, 15, 22, 0.68);
+  --font-display: "Raleway", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-body: "Raleway", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --gap: 10px;
+  --radius: 16px;
+  --pad: 16px;
+  --well: color-mix(in oklab, var(--ink) 72%, var(--bench));
+  --tile-shadow: inset 0 1px 0 rgba(255, 228, 186, 0.11), 0 18px 40px -24px rgba(0, 0, 0, 0.9);
+  /* Glass, kept cheap: an opaque tile in one gradient layer, with a faint cool light at the top, and a warm sheen
+     along its top edge drawn as an inset shadow (--tile-shadow). Translucent, blurred or diagonally lit tiles were
+     measured at half the frame rate where the page is drawn without a GPU, and every extra layer cost a few per
+     cent more, for a difference the soft light behind them barely shows. The stops are plain hex (#17232d is
+     --tile-hi with 5% of --cyan): a color-mix() stop makes the browser interpolate the gradient in Oklab, off
+     its fast path, which cost about a tenth of the frame rate on tiles that repaint as the readings change. */
+  --glass-tile: linear-gradient(180deg, #17232d, #0e131b 200px);
+  --card-sheen: inset 0 1px 0 color-mix(in oklab, white 4.5%, transparent);
+  /* Selected, pressed and open controls stand on a neutral lift of the surface under them, never on a wash of the
+     accent: a translucent amber over these dark tiles reads as brown. The accent stays in the glyph, a thin edge or a
+     solid fill. Hover lifts less (about 5 to 8 %), so the chosen control always stands above a hovered one. */
+  --lift: color-mix(in oklab, var(--text) 10%, transparent);
+  --lift-ring: inset 0 0 0 1px color-mix(in oklab, var(--text) 14%, transparent);
+  /* Ink on a solid amber fill (a chosen choice, a switch that is on). */
+  --on-amber: #1a1206;
+  /* A faint film grain, so the large dark areas read as a surface rather than a void. */
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.075 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  color-scheme: dark;
+  interpolate-size: allow-keywords;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  /* The page's light: a cool wash from the upper left, a warm one from the lower right, a faint band across the
+     middle, and grain over all of it. The glass tiles above pick these up. */
+  background:
+    var(--grain) 0 0 / 180px 180px,
+    radial-gradient(1400px 760px at 14% -14%, color-mix(in oklab, var(--cyan) 9%, transparent), transparent 62%),
+    radial-gradient(1100px 680px at 104% 112%, color-mix(in oklab, var(--amber) 7%, transparent), transparent 60%),
+    radial-gradient(900px 420px at 62% 46%, color-mix(in oklab, #7a8cff 3.5%, transparent), transparent 70%),
+    linear-gradient(160deg, #090d14, var(--ink) 55%, #07090e);
+  background-attachment: fixed;
+  color: var(--text); font: 500 14px/1.5 var(--font-body);
+  /* Raleway's default numerals are old-style and bounce on the baseline; JetBrains' ligatures would rewrite symbols. */
+  font-variant-numeric: lining-nums; font-variant-ligatures: none;
+  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; overflow: hidden; -webkit-font-smoothing: antialiased;
+}
+:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+::selection { background: color-mix(in oklab, var(--amber) 40%, transparent); }
+/* ---------- selection: the workspace is an instrument, not a document ----------
+   Nothing in it selects on a click, a drag or a double-click: not a lab tab, a scene name, a dial's label, a gauge, the
+   Guide's prose or a one-word chip. A drag that starts on a dial or the stage never paints a highlight across words,
+   and a long press on a touch screen opens no copy menu. This one rule is the whole policy; no element sets its own.
+   Text fields take selection back, as typing needs it (WebKit would otherwise refuse their input), and a block meant to
+   be copied opts in with .selectable, inside which buttons, tabs and icons still never select (an icon's ligature name
+   would copy as a stray word). Images and video never drag out as a ghost picture. The browser's own sheet gives a
+   modal dialog (Settings) selectable text of its own, so the rule names :modal beside the root. */
+html, :modal { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+input, textarea, [contenteditable]:not([contenteditable="false"]), .selectable { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+.selectable :is(button, [role="button"], [role="tab"], .ms) { -webkit-user-select: none; user-select: none; }
+img, video { -webkit-user-drag: none; }
+* { scrollbar-width: thin; scrollbar-color: var(--rule) transparent; }
+kbd {
+  font: 500 10.5px/1 var(--font-mono); color: var(--text); background: var(--ink);
+  border: 1px solid var(--rule); border-bottom-width: 2px; border-radius: 4px; padding: 3px 5px;
+}

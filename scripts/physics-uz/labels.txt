@@ -1,0 +1,227 @@
+Physics Simulation Playground|Virtual fizika laboratoriyasi
+Simulation labs|Fizika tajribalari
+Workspace|Ish maydoni
+View mode|Ko‘rish rejimi
+Flat 2D view (Z)|Tekis 2D ko‘rinish (Z)
+3D world (Z)|3D ko‘rinish (Z)
+Graphics|Grafika
+Auto|Avto
+Instruments|Asboblar
+Focus the stage|Sahnani ajratish
+Settings|Sozlamalar
+Simulation stage|Tajriba sahnasi
+Change the scene|Sahnani almashtirish
+Run status|Tajriba holati
+View and tools|Ko‘rinish va asboblar
+Camera|Kamera
+Zoom out|Kichraytirish
+Zoom in|Kattalashtirish
+Select mode|Tanlash rejimi
+Pan mode|Sahnani siljitish
+Frame the scene|Butun sahnani ko‘rsatish
+Tools|Asboblar
+View|Ko‘rinish
+This scene|Joriy sahna
+Play|Boshlash
+Pause|Pauza
+Step|Bir qadam
+Reset|Boshidan
+Speed|Tezlik
+Simulation speed|Simulyatsiya tezligi
+Running|Ishlamoqda
+Paused|Pauzada
+Start|Boshlash
+Stop|To‘xtatish
+Run again|Qayta boshlash
+Starting…|Boshlanmoqda…
+Experiment stopped|Tajriba to‘xtatildi
+Close|Yopish
+Stop the experiment|Tajribani to‘xtatish
+Record clip|Video yozish
+Record data|O‘lchovlarni yozish
+Save state|Holatni saqlash
+Telemetry|O‘lchovlar
+Inspect|Tekshirish
+Insights|Tahlil
+Now|Hozir
+Story|Tajriba tarixi
+Experiments|Tajribalar
+Controls|Boshqaruv
+Parameters|Parametrlar
+Library|Kutubxona
+Units|Birliklar
+Head-up display|Ekrandagi ma’lumotlar
+Capture|Yozib olish
+Keyboard|Klaviatura
+Keyboard shortcuts|Klaviatura tugmalari
+Setup|Tayyorlash
+Forces|Kuchlar
+Fabric|Mato
+Weights|Yuklar
+Display|Ko‘rinish
+Physics|Fizika
+Gravity|Tortishish
+Grab|Ushlab tortish
+Throw|Uloqtirish
+Delete|O‘chirish
+Cut|Kesish
+Pin|Mahkamlash
+Ball|Shar
+Weight|Yuk
+Stir|Aralashtirish
+Push|Itarish
+Pull|Tortish
+Pour|Quyish
+Obstacle|To‘siq
+Float|Qalqovich
+Drain|Suvni chiqarish
+Height|Balandlik
+Intensity|Intensivlik
+Pulse|Impuls
+Wall|Devor
+Erase|O‘chirg‘ich
+Source|Manba
+Glass|Shisha
+Probe|Zond
+Move|Siljitish
+Path|Yo‘l
+Launch|Uchirish
+Add +|Musbat qo‘shish
+Add −|Manfiy qo‘shish
+Medium|Muhit
+Sources|Manbalar
+Wave speed c|To‘lqin tezligi c
+Source frequency f|Manba chastotasi f
+Source phase step Δφ|Manba faza qadami Δφ
+Source speed|Manba tezligi
+Glass refractive index n|Shishaning sindirish ko‘rsatkichi n
+Damping γ|So‘nish γ
+Damping|So‘nish
+Air drag|Havo qarshiligi
+Display gain|Tasvir kuchayishi
+Relief height|Relyef balandligi
+Absorbing edges|Yutuvchi chegaralar
+Frequency|Chastota
+Wavelength|To‘lqin uzunligi
+Phase|Faza
+Mass|Massa
+Radius|Radius
+Energy|Energiya
+Distance|Masofa
+Mean|O‘rtacha
+Peak|Cho‘qqi
+Kinetic E|Kinetik energiya
+Gravity g|Erkin tushish tezlanishi g
+Gravity strength G|Tortishish doimiysi G
+Restitution e|Qaytish koeffitsiyenti e
+Contact friction μ|Ishqalanish μ
+Divider|To‘siq
+Opening in the divider|To‘siqdagi tirqish
+New balls|Yangi sharlar
+New bodies|Yangi jismlar
+New posts and floats|Yangi to‘siq va qalqovichlar
+New charges and particles|Yangi zaryad va zarralar
+Density of new floats|Yangi qalqovich zichligi
+Radius of new floats|Yangi qalqovich radiusi
+Radius of new posts|Yangi to‘siq radiusi
+Radius of new balls|Yangi shar radiusi
+Number of balls|Sharlar soni
+Stiffness k|Bikrlik k
+Near stiffness k-near|Yaqin masofadagi bikrlik
+Viscosity σ|Qovushoqlik σ
+Gravity tilt|Tortishish yo‘nalishi
+Start angle θ₁|Boshlang‘ich burchak θ₁
+Start angle θ₂|Boshlang‘ich burchak θ₂
+Starting conditions|Boshlang‘ich shartlar
+Copies|Nusxalar
+Gate|O‘lchov darvozasi
+Gate and section|Darvoza va kesim
+Gate angle φ|Darvoza burchagi φ
+Section|Kesim
+Mass ratio m₂ / m₁|Massalar nisbati m₂ / m₁
+Length ratio L₂ / L₁|Uzunliklar nisbati L₂ / L₁
+Perturbation δ₀ between copies|Nusxalarning dastlabki farqi δ₀
+Wind|Shamol
+Gustiness|Shamolning o‘zgaruvchanligi
+Links|Bog‘lamlar
+Links can tear|Bog‘lamlar uzilishi mumkin
+Tear at stretch|Uzilish chegarasi
+Constraint iterations|Hisoblash takrorlari
+Mesh spacing|To‘r qadami
+Ball size|Shar o‘lchami
+Magnetic field B|Magnit maydon B
+B gradient (down the screen)|B gradienti (ekran bo‘ylab pastga)
+Uniform field E₀ (down)|Bir jinsli E₀ maydon (pastga)
+Charge strength k|Zaryad kuchi k
+Size of new charges|Yangi zaryad miqdori
+Sign of new particles|Yangi zarrachalar ishorasi
+Beam speed|Dasta tezligi
+Show field lines|Maydon chiziqlarini ko‘rsatish
+Show field vectors|Maydon vektorlarini ko‘rsatish
+Show potential field|Potensial maydonni ko‘rsatish
+Show potential map|Potensial xaritasini ko‘rsatish
+Show equipotentials|Bir xil potensial chiziqlari
+Show particle trails|Zarracha izlarini ko‘rsatish
+Show trails|Izlarni ko‘rsatish
+Show velocity vectors|Tezlik vektorlarini ko‘rsatish
+Trail length|Iz uzunligi
+Map shading|Xarita soyalanishi
+Follow|Kuzatish
+Pointer tool|Ko‘rsatkich asbobi
+Particles|Zarralar
+Flow|Oqim
+Heat|Issiqlik
+Colour|Rang
+Spin|Aylanish
+Drop|Tomchi
+Restart the scene|Sahnani qayta boshlash
+Clear charges|Zaryadlarni tozalash
+Clear particles|Zarralarni tozalash
+Clear the path|Yo‘lni tozalash
+Clear the section|Kesimni tozalash
+Clear trails|Izlarni tozalash
+Clear walls and glass|Devor va shishani tozalash
+Calm the water|Suvni tinchlantirish
+Calm the cloth|Matoni tinchlantirish
+Remove probes|Zondlarni olib tashlash
+Remove sources|Manbalarni olib tashlash
+Remove obstacles|To‘siqlarni olib tashlash
+Shake the box|Qutini silkitish
+Freeze all balls|Sharlarni to‘xtatish
+Liquid surface rendering (GPU)|Suyuqlik yuzasini GPU orqali chizish
+Energy map: where the motion is, on the back of the tank|Idish ortidagi harakat energiyasi xaritasi
+Softening length ε|Yumshatish masofasi ε
+Merge on contact|Tegishda birlashtirish
+Merge bodies on contact|Jismlarni tegishda birlashtirish
+Mass of new bodies|Yangi jismlar massasi
+Speed of dropped bodies|Tashlangan jismlar tezligi
+Tilt of new orbits|Yangi orbitalarning qiyaligi
+Type of new bodies|Yangi jismlar turi
+Show names of named bodies|Jism nomlarini ko‘rsatish
+Star|Yulduz
+Moon|Oy
+Comet|Kometa
+Asteroid|Asteroid
+Gas giant|Gaz giganti
+Dwarf planet|Mitti sayyora
+Brown dwarf|Jigarrang mitti
+Ice giant|Muz giganti
+Terrestrial planet|Toshli sayyora
+Timeline|Vaqt chizig‘i
+Rewind|Ortga qaytarish
+Simulation transport|Tajriba boshqaruvi
+Restart the run|Tajribani qayta boshlash
+Play or pause (Space)|Boshlash yoki pauza (Space)
+Pause and advance one frame (.)|Pauza va bitta qadam (.)
+Readouts|Ko‘rsatkichlar
+Analysis|Tahlil
+Physics labs|Fizika laboratoriyalari
+Experiment|Tajriba
+This machine|Joriy qurilma
+Fine-tune|Mayda sozlamalar
+Detail|Tafsilotlar
+Graphics settings|Grafika sozlamalari
+None|Yo‘q
+Gap|Tirqish
+Demon|Maksvell jini
+Change the scene|Sahnani almashtirish

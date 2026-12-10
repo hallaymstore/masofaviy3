@@ -1,0 +1,306 @@
+/*
+✒ Metadata
+    - Title: Settings Dialog Styles (digiSpace Edition - v2.21)
+    - File Name: settings.css
+    - Relative Path: css/settings.css
+    - Artifact Type: stylesheet
+    - Version: 2.21.1
+    - Date: 12/03/2026
+    - Update: Thursday, December 3, 2026
+    - Author: Dennis 'dendogg' Smaltz
+    - A.I. Acknowledgement: Anthropic - Claude Opus 5.5
+    - Signature: ︻デ═─── ✦ ✦ ✦ | Aim Twice, Shoot Once!
+
+✒ Changelog:
+    - 2.21.1 (12/03/2026) [dendogg + Anthropic - Claude Opus 5.5] — On
+      Dennis's call for a This machine that reads easily: each part is a
+      value in the body colour over a quieter line, with lining figures.
+    - 2.20.0 (12/03/2026) [dendogg + Anthropic - Claude Opus 5.5] — On
+      Dennis's call for a Settings dialog that reads less busy and dense: a
+      calmer frame, a nav that marks the chosen section with an amber bar,
+      sentence-case headings, and Graphics as a quality row, a panel for the
+      chosen tier and two folds, with each fine-tune setting one row and a
+      joined choice.
+    - 2.19.0 (11/17/2026) [dendogg + Anthropic - Claude Opus 5.5] — On
+      Dennis's call for one timeline: the Capture section's column, the
+      director's switch and preview, and the fold of what a dataset holds. The
+      phone nav's tabs sit a little closer, so all five sections fit across a
+      phone.
+    Earlier entries: see CHANGELOG.md
+
+✒ Description:
+    The look of the Settings dialog (settings.js): its frame, header and
+    section nav, the Graphics section's quality row, tier panel and folds,
+    the Capture section's column, and the room the Units, head-up display
+    and keyboard sections sit in.
+
+✒ Key Features:
+    - The tiles' own glass: one gradient layer and an inset sheen, over a
+      plain dimmed backdrop. No backdrop blur, so the stage behind keeps its
+      frame rate while a change is judged against it.
+    - Graphics leads with one choice: a quality row from Auto, then Lite up
+      to Ultra, the machine's suggestion marked with a dot; the machine and
+      the fine-tune settings wait in folds that remember being opened.
+    - A setting of one's own carries an amber edge, a Yours tag and its own
+      reset, and a dot marks the tier's value among its choices; the top
+      bar's Graphics button shows a dot while any is set.
+    - Chosen sections, cards and folds stand on the neutral lift; amber is
+      kept for edges, glyphs and solid fills.
+    - Phones get the whole screen, with the nav as a scrolling strip; a short
+      landscape screen also fills, keeping the nav down the side.
+
+✒ Other Important Information:
+    - Dependencies: none beyond the modules it imports
+    - Compatible platforms: Evergreen browsers with ES modules, import maps
+      and container queries (Chrome and Edge 105+, Firefox 110+, Safari
+      16.4+)
+    - No backdrop blur anywhere: a blur over a stage that redraws every frame
+      would cost that frame rate (see ARCHITECTURE.md).
+---------
+*/
+/* ---------- the dialog: a centred panel over a dimmed workspace ---------- */
+.settings {
+  --set-nav: 208px;
+  width: min(960px, calc(100vw - 48px)); height: min(720px, calc(100vh - 48px)); max-width: none; max-height: none;
+  margin: auto; padding: 0; overflow: hidden; color: var(--text); font: 500 14px/1.5 var(--font-body);
+  background: var(--glass-tile); border: 1px solid var(--rule); border-radius: 18px;
+  box-shadow: inset 0 1px 0 rgba(255, 228, 186, 0.11), 0 40px 90px -30px rgba(0, 0, 0, 0.95);
+}
+.settings[open] {
+  display: grid; grid-template-columns: var(--set-nav) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr);
+  grid-template-areas: "head head" "nav body"; animation: set-in 0.24s var(--ease) both;
+}
+@keyframes set-in { from { opacity: 0; transform: translateY(10px) scale(0.985); } }
+.settings::backdrop { background: rgba(3, 5, 9, 0.5); }
+.settings:focus { outline: none; }
+
+/* The header: the gear on a small lifted tile, the title, and where the choices are kept, in plain words. */
+.settings-head { grid-area: head; display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--hair); }
+.settings-ico { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; font-size: 19px; color: var(--amber); background: var(--lift); box-shadow: var(--lift-ring); }
+.settings-head h2 { margin: 0; font: 700 17px/1 var(--font-display); letter-spacing: -0.01em; }
+.settings-kept { font: 500 12px/1 var(--font-body); color: var(--muted); }
+.settings-kept::before { content: "·"; margin-right: 10px; color: color-mix(in oklab, var(--muted) 60%, transparent); }
+.settings-head .icon-btn { margin-left: auto; }
+
+/* ---------- section nav ---------- */
+/* The chosen section stands on the neutral lift with its glyph in amber and a short amber bar at its inner edge. */
+.settings-nav { grid-area: nav; min-height: 0; overflow: auto; padding: 16px 12px; border-right: 1px solid var(--hair); background: rgba(5, 8, 12, 0.28); }
+.settings-tabs { display: grid; gap: 2px; }
+.set-tab {
+  appearance: none; position: relative; display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 0 12px 0 14px; border: 0; border-radius: 10px;
+  background: none; color: var(--muted); font: 600 13px/1.2 var(--font-body); text-align: left; white-space: nowrap; cursor: pointer;
+  transition: color 0.15s, background 0.15s, box-shadow 0.15s;
+}
+.set-tab .ms { font-size: 19px; }
+.set-tab::before {
+  content: ""; position: absolute; left: 0; top: 50%; width: 3px; height: 18px; margin-top: -9px; border-radius: 0 3px 3px 0;
+  background: var(--amber); opacity: 0; transform: scaleY(0.4); transition: opacity 0.15s, transform 0.2s var(--ease);
+}
+.set-tab:hover { color: var(--text); background: color-mix(in oklab, var(--text) 5%, transparent); }
+.set-tab[aria-selected="true"] { color: var(--text); background: var(--lift); box-shadow: var(--lift-ring); }
+.set-tab[aria-selected="true"]::before { opacity: 1; transform: none; }
+.set-tab[aria-selected="true"] .ms { color: var(--amber); }
+.set-tab[hidden] { display: none; }
+
+/* ---------- sections ---------- */
+/* Each section is a column: its heading and what it is for, then its parts, evenly spaced. Headings are words in
+   sentence case; the small monospaced capitals stay for labels on the workspace's instruments. */
+.settings-body { grid-area: body; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 24px 28px 32px; container: setbody / inline-size; }
+.set-pane:not([hidden]) { display: grid; gap: 20px; align-content: start; }
+.set-pane[hidden] { display: none; }
+.set-head h3 { margin: 0 0 6px; font: 700 18px/1.25 var(--font-display); letter-spacing: -0.01em; }
+.set-head p { margin: 0; max-width: 62ch; font-size: 13px; line-height: 1.55; color: var(--muted); text-wrap: pretty; }
+.settings h4.set-sub { margin: 0; font: 700 13.5px/1.3 var(--font-body); letter-spacing: 0; text-transform: none; color: var(--text); }
+/* A label inside a part (Clip quality, Opacity) sits a step below the part's heading. */
+.settings .seg-label { font-size: 12.5px; color: color-mix(in oklab, var(--text) 74%, var(--muted)); }
+.set-group { display: grid; gap: 10px; }
+.set-group-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; }
+#gfx-reset[hidden] { display: none; }
+.set-pane .gfx-note { margin: 0; padding: 0; max-width: 72ch; font: 500 12.5px/1.55 var(--font-body); color: var(--muted); overflow-wrap: normal; }
+.set-pane .keys-list { padding: 0; }
+
+/* Unit systems as cards, each with a radio mark: a ring, filled with an amber dot on the chosen one. */
+.set-pane .gfx-list { padding: 0; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); }
+.set-pane .gfx-row {
+  position: relative; padding: 12px 14px 13px 42px; align-content: start; border-radius: 12px;
+  background: rgba(5, 8, 12, 0.34); box-shadow: inset 0 0 0 1px var(--hair); transition: background 0.15s, box-shadow 0.15s;
+}
+.set-pane .gfx-row::before {
+  content: ""; position: absolute; left: 14px; top: 13px; width: 16px; height: 16px; border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--text) 30%, transparent); transition: box-shadow 0.15s, background 0.15s;
+}
+.set-pane .gfx-row:hover { background: color-mix(in oklab, var(--text) 5%, transparent); }
+.set-pane .gfx-row[aria-checked="true"] { background: var(--lift); box-shadow: var(--lift-ring); }
+.set-pane .gfx-row[aria-checked="true"]::before { background: radial-gradient(circle, var(--amber) 0 4px, transparent 4.5px); box-shadow: inset 0 0 0 1.5px var(--amber); }
+
+/* ---------- graphics: the quality, one choice ---------- */
+/* Auto, then the tiers from the lightest up, as one segmented control: the chosen one filled amber, the tier this
+   machine suggests marked with a cyan dot that the key above the row explains. Auto stands apart behind a hairline. */
+.gfx-key { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); }
+.gfx-key::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--cyan); }
+.gfx-key[hidden] { display: none; }
+.gfx-tiers {
+  display: grid; grid-template-columns: minmax(64px, auto) repeat(5, minmax(0, 1fr)); gap: 3px; padding: 4px; border-radius: 13px;
+  background: rgba(5, 8, 12, 0.42); box-shadow: inset 0 0 0 1px var(--hair);
+}
+.gfx-seg {
+  appearance: none; position: relative; display: flex; align-items: center; justify-content: center; min-width: 0; height: 42px; padding: 0 12px; border: 0; border-radius: 10px;
+  background: none; color: color-mix(in oklab, var(--text) 78%, var(--muted)); font: 600 13px/1 var(--font-body); white-space: nowrap; cursor: pointer;
+  transition: background 0.15s, color 0.15s, box-shadow 0.15s;
+}
+.gfx-seg:hover { color: var(--text); background: color-mix(in oklab, var(--text) 6%, transparent); }
+.gfx-seg[aria-checked="true"] { color: var(--on-amber); background: var(--amber); box-shadow: 0 6px 16px -8px color-mix(in oklab, var(--amber) 80%, transparent); }
+.gfx-seg[data-tier="auto"] { margin-right: 6px; }
+.gfx-seg[data-tier="auto"]::after { content: ""; position: absolute; right: -5px; top: 10px; bottom: 10px; width: 1px; background: var(--hair); pointer-events: none; }
+.gfx-seg[data-suggest="true"] .gfx-seg-name::after { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 0 1px 6px; border-radius: 50%; vertical-align: middle; background: var(--cyan); }
+.gfx-seg[data-suggest="true"][aria-checked="true"] .gfx-seg-name::after { box-shadow: 0 0 0 1.5px var(--on-amber); }
+.gfx-descs[hidden] { display: none; }
+/* The chosen tier in words, then the tier running now with what it spends, and the reset while anything is one's own. */
+.gfx-pick { display: grid; gap: 12px; padding: 14px 16px; border-radius: 12px; background: rgba(5, 8, 12, 0.3); box-shadow: inset 0 0 0 1px var(--hair), var(--card-sheen); }
+.gfx-pick-text { margin: 0; max-width: 70ch; font-size: 13px; line-height: 1.55; color: color-mix(in oklab, var(--text) 78%, var(--muted)); text-wrap: pretty; }
+.gfx-pick-text b { margin-right: 3px; font-weight: 700; color: var(--text); }
+.gfx-pick-now { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; padding-top: 12px; border-top: 1px solid var(--hair); }
+.gfx-now { display: grid; gap: 8px; min-width: 0; }
+.gfx-now-head { margin: 0; font-size: 12px; line-height: 1.3; color: var(--muted); }
+.gfx-spend { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.gfx-spend li { padding: 5px 10px; border-radius: 999px; font: 500 12px/1.2 var(--font-body); color: var(--text); background: color-mix(in oklab, var(--text) 7%, transparent); box-shadow: inset 0 0 0 1px var(--hair); }
+.gfx-spend li.off { color: var(--muted); background: none; }
+.gfx-pick-now .btn-quick .ms { font-size: 16px; }
+@container setbody (max-width: 440px) {
+  .gfx-tiers { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .gfx-seg { padding: 0 4px; font-size: 12.5px; }
+  .gfx-seg[data-tier="auto"] { grid-column: 1 / -1; margin: 0 0 3px; }
+  .gfx-seg[data-tier="auto"]::after { display: none; }
+}
+
+/* ---------- folds: this machine, and fine-tuning ---------- */
+/* A fold is a card whose summary is a sentence: its name, then what is inside at a glance, then the chevron. */
+.set-fold { border-radius: 12px; background: rgba(5, 8, 12, 0.3); box-shadow: inset 0 0 0 1px var(--hair), var(--card-sheen); }
+.set-fold > summary {
+  display: flex; align-items: center; gap: 10px; min-height: 50px; padding: 0 12px 0 14px; border-radius: 12px; cursor: pointer; list-style: none;
+  transition: background 0.15s;
+}
+.set-fold > summary::-webkit-details-marker { display: none; }
+.set-fold > summary:hover { background: color-mix(in oklab, var(--text) 4%, transparent); }
+.set-fold[open] > summary { border-radius: 12px 12px 0 0; }
+.set-fold > summary::after {
+  content: "expand_more"; content: "expand_more" / ""; flex: none; margin-left: auto; font-family: "Material Symbols Rounded"; font-size: 20px; line-height: 1;
+  font-feature-settings: "liga"; -webkit-font-feature-settings: "liga"; color: var(--muted); transition: transform 0.2s var(--ease);
+}
+.set-fold[open] > summary::after { transform: rotate(180deg); }
+html.no-icons .set-fold > summary::after { content: "▾"; content: "▾" / ""; font-family: inherit; font-size: 13px; }
+.set-fold-ico { font-size: 19px; color: var(--muted); }
+.set-fold-name { flex: none; font: 600 13.5px/1.2 var(--font-body); color: var(--text); }
+.set-fold-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--muted); }
+.set-fold-note.is-own { color: var(--amber); }
+.set-fold-body { display: grid; gap: 16px; padding: 4px 14px 16px; }
+.set-fold-intro { margin: 0; max-width: 64ch; font-size: 12.5px; line-height: 1.55; color: var(--muted); text-wrap: pretty; }
+
+/* This machine: four verdicts, the part that set the suggestion with its tier filled amber. */
+.dev-list { margin: 0; border-radius: 10px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--hair); }
+.dev-row { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: baseline; gap: 12px; padding: 9px 12px; }
+.dev-row + .dev-row { border-top: 1px solid var(--hair); }
+.dev-row dt { font: 500 12px/1.45 var(--font-body); color: var(--muted); }
+.dev-row dd { display: flex; align-items: baseline; gap: 12px; min-width: 0; margin: 0; }
+/* Each part is a value in the body colour, then a quieter line saying what it is. Lining figures, so 1.1× and 8192 px
+   stand at the height of the words around them. */
+.dev-what { flex: 1; display: grid; gap: 2px; min-width: 0; font-variant-numeric: lining-nums; }
+.dev-val { font: 500 13.5px/1.35 var(--font-body); color: var(--text); overflow-wrap: anywhere; }
+.dev-note { font-size: 12px; line-height: 1.4; color: var(--muted); text-wrap: pretty; }
+.dev-tier { flex: none; padding: 4px 8px; border-radius: 999px; font: 600 11px/1 var(--font-body); color: var(--muted); box-shadow: inset 0 0 0 1px var(--hair); }
+.dev-row[data-sets="true"] .dev-tier { color: var(--on-amber); background: var(--amber); box-shadow: none; }
+@container setbody (max-width: 440px) {
+  .dev-row { grid-template-columns: minmax(0, 1fr); gap: 3px; }
+}
+
+/* Fine-tune: a list per group, a row per setting. Its name and what it does on the left, its choices (one joined
+   control, like the 2D/3D switch) or its switch on the right. A setting of one's own carries an amber bar at the row's
+   edge, a Yours tag, the tier's own value, its reset, and a dot under the tier's value among its choices. */
+.knob-groups { display: grid; gap: 18px; }
+.knob-group { display: grid; gap: 8px; }
+.knob-group-title { margin: 0; padding-left: 2px; font: 600 12px/1.2 var(--font-body); color: color-mix(in oklab, var(--text) 68%, var(--muted)); }
+.knobs { display: grid; border-radius: 10px; background: rgba(5, 8, 12, 0.32); box-shadow: inset 0 0 0 1px var(--hair); }
+.knob { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 18px; row-gap: 10px; padding: 12px 14px; }
+.knob + .knob { box-shadow: inset 0 1px 0 var(--hair); }
+.knob[data-own="true"]::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--amber); }
+.knob-main { display: grid; gap: 3px; min-width: 0; }
+.knob-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-height: 22px; }
+.knob-name { font: 600 13px/1.3 var(--font-body); color: var(--text); }
+label.knob-name { cursor: pointer; }
+.knob-tag { font: 600 9.5px/1 var(--font-mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--amber); }
+.knob-tier { font: 500 11px/1 var(--font-mono); color: var(--muted); white-space: nowrap; }
+.knob:not([data-own="true"]) .knob-tier { display: none; }
+.knob-reset {
+  appearance: none; flex: none; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 1px solid var(--rule); border-radius: 7px;
+  background: var(--ink); color: var(--muted); cursor: pointer; transition: color 0.15s, border-color 0.15s;
+}
+.knob-reset .ms { font-size: 15px; }
+.knob-reset:hover { color: var(--amber); border-color: color-mix(in oklab, var(--amber) 50%, var(--rule)); }
+.knob-reset[hidden], .knob-tag[hidden] { display: none; }
+.knob-note { margin: 0; max-width: 56ch; font-size: 12px; line-height: 1.45; color: var(--muted); text-wrap: pretty; }
+.knob-ctl { display: flex; justify-content: flex-end; min-width: 0; }
+.knob .seg { flex-wrap: nowrap; gap: 2px; padding: 3px; border-radius: 10px; background: rgba(5, 8, 12, 0.5); box-shadow: inset 0 0 0 1px var(--hair); }
+.knob .seg button {
+  position: relative; min-width: 40px; padding: 7px 9px; border: 0; border-radius: 7px; background: none;
+  font: 500 11.5px/1 var(--font-mono); font-variant-numeric: tabular-nums; color: color-mix(in oklab, var(--text) 75%, var(--muted));
+}
+.knob .seg button:hover:not(:disabled) { color: var(--text); background: color-mix(in oklab, var(--text) 7%, transparent); }
+.knob .seg button[aria-checked="true"] { color: var(--on-amber); background: var(--amber); }
+.knob .seg button:disabled:not([aria-checked="true"]) { opacity: 0.4; }
+.knob[data-own="true"] .seg button.is-tier::after { content: ""; position: absolute; left: 50%; bottom: 2px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: currentColor; opacity: 0.75; }
+/* Narrow, a row's choices drop under its words; a switch stays at the row's end. */
+@container setbody (max-width: 560px) {
+  .knob:not(:has(.switch)) { grid-template-columns: minmax(0, 1fr); }
+  .knob:not(:has(.switch)) .knob-ctl { justify-content: flex-start; }
+}
+
+/* ---------- capture: clips, the director, data ---------- */
+/* The Capture section's own column: a heading for each part, then its choices, switches and notes, kept to a reading
+   width. The player bar's capture settings button opens it. */
+.cap-set-body { display: grid; gap: 12px; justify-items: start; max-width: 620px; }
+.cap-set-body > h4.set-sub { margin: 14px 0 0; }
+.cap-set-body > h4.set-sub:first-child { margin-top: 0; }
+.cap-set-body .ctl-note { margin: -4px 0 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+/* The director: its switch, then Preview direction, which shows amber while it runs rather than the recorders' red: an
+   amber glyph, word and edge on the neutral lift. */
+.dir-set { display: grid; gap: 8px; justify-items: start; }
+.dir-preview[hidden] { display: none; }
+.dir-preview[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); background: var(--lift); }
+.dir-preview[aria-pressed="true"] .ms { animation: none; }
+/* What a dataset from this lab holds, folded under the data settings. */
+.cap-cols { font-size: 11.5px; color: var(--muted); }
+.cap-cols summary { cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: 4px; padding: 2px 0; }
+.cap-cols summary::-webkit-details-marker { display: none; }
+.cap-cols summary::before { content: "expand_more"; content: "expand_more" / ""; font-family: "Material Symbols Rounded"; font-size: 16px; line-height: 1; font-feature-settings: "liga"; transform: rotate(-90deg); transition: transform 0.15s; }
+.cap-cols[open] summary::before { transform: none; }
+html.no-icons .cap-cols summary::before { content: "›"; font-family: inherit; }
+.cap-cols summary:hover { color: var(--text); }
+.cap-chips { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 0 2px; }
+.cap-chips code { font: 400 10.5px/1 var(--font-mono); padding: 4px 6px; border-radius: 5px; color: var(--text); background: color-mix(in oklab, var(--cyan) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--cyan) 22%, transparent); }
+
+/* The top bar's Graphics button carries a dot while any setting is the person's own. */
+.gfx-btn.has-own { position: relative; }
+.gfx-btn.has-own::after { content: ""; position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 0 2px var(--bench); }
+
+/* ---------- phones and short screens: the whole screen ---------- */
+/* Sized by its containing block, the viewport less any scrollbar, where 100vw would run a scrollbar's width past it. */
+@media (max-width: 640px), (max-height: 500px) {
+  .settings { width: 100%; height: 100%; border: 0; border-radius: 0; }
+  .settings-kept { display: none; }
+}
+@media (max-width: 640px) {
+  .settings[open] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); grid-template-areas: "head" "nav" "body"; }
+  .settings-head { min-height: 52px; padding-left: 12px; }
+  .settings-nav { padding: 6px 8px; overflow-x: auto; overflow-y: hidden; border-right: 0; border-bottom: 1px solid var(--hair); scrollbar-width: none; }
+  .settings-nav::-webkit-scrollbar { display: none; }
+  .settings-tabs { display: flex; gap: 2px; width: max-content; }
+  /* Words alone, a little closer set, so all five sections fit across a phone; the chosen one's bar lies along its foot. */
+  .set-tab { min-height: 38px; padding: 0 7px; font-size: 12.5px; }
+  .set-tab .ms { display: none; }
+  .set-tab::before { left: 50%; top: auto; bottom: 0; width: 18px; height: 3px; margin: 0 0 0 -9px; border-radius: 3px 3px 0 0; transform: scaleX(0.4); }
+  .settings-body { padding: 18px 16px 28px; }
+}
+@media (max-height: 500px) and (min-width: 641px) {
+  .settings { --set-nav: 184px; }
+  .settings-head { min-height: 48px; }
+}

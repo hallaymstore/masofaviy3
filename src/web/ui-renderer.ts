@@ -1,5 +1,7 @@
 import { academicScope } from '../academic/academic-periods.js';
 import { isScopeLimitedLeadership } from './leadership-policy.js';
+import { isPublicAssistantStaff } from './public-assistant-policy.js';
+import { mayOpenLab } from './lab-catalog.js';
 import { config } from '../config.js';
 import type { AuthUser } from '../auth/session.js';
 import { ALL_ROLES } from '../security/rbac.js';
@@ -271,6 +273,7 @@ export function buildNavGroups(user: AuthUser): NavGroup[] {
   if (isStudent || isTeacher || user.permissions.has('library.view') || user.permissions.has('live.join') || user.permissions.has('live.host')) {
     learningItems.push({ href: '/interactive-lessons', label: 'Interaktiv ma’ruzalar', ico: '✧', key: 'interactive-lessons' });
   }
+  if (mayOpenLab(user)) learningItems.push({ href: '/lab', label: 'Virtual laboratoriya', ico: '⚗', key: 'lab' });
   if (isStudent || isTeacher || user.permissions.has('attendance.view') || user.permissions.has('schedule.manage')) {
     learningItems.push({ href: '/classroom-streams', label: 'Auditoriya kameralari', ico: '◉', key: 'classroom-streams' });
   }
@@ -495,7 +498,7 @@ button,.btn{display:inline-block;font:inherit;font-weight:700;padding:7px 12px;b
 </div>
 <script src="${bp}/public/js/app.js?v=${ASSET_VER}" defer></script>
 <script id="v3-session-page" src="${bp}/public/js/session-page.js?v=2" data-check="${bp}/api/auth/session-context" data-key="${esc(opts.user.csrfToken + ':' + opts.user.primaryRole + ':' + opts.user.actualRole)}" defer></script>
-<script src="${bp}/public/js/ai-assistant.js?v=20261210d" data-endpoint="${bp}/api/ai/assistant" data-csrf="${esc(opts.user.csrfToken)}" defer></script>
+${isPublicAssistantStaff(opts.user.actualRole, opts.user.primaryRole) ? `<script src="${bp}/public/js/ai-assistant.js?v=20261210d" data-endpoint="${bp}/api/ai/assistant" data-csrf="${esc(opts.user.csrfToken)}" defer></script>` : ''}
 </body>
 </html>`;
 }

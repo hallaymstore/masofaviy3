@@ -1,0 +1,381 @@
+/*
+✒ Metadata
+    - Title: Stage Styles (digiSpace Edition - v2.21)
+    - File Name: stage.css
+    - Relative Path: css/stage.css
+    - Artifact Type: stylesheet
+    - Version: 2.21.1
+    - Date: 12/03/2026
+    - Update: Thursday, December 3, 2026
+    - Author: Dennis 'dendogg' Smaltz
+    - A.I. Acknowledgement: Anthropic - Claude Opus 5.5
+    - Signature: ︻デ═─── ✦ ✦ ✦ | Aim Twice, Shoot Once!
+
+✒ Changelog:
+    - 2.21.1 (12/03/2026) [dendogg + Anthropic - Claude Opus 5.5] — On
+      Dennis's call for shorter tooltips: a [data-tip] tooltip wraps at
+      240 px in balanced lines instead of running on as one.
+    - 2.20.0 (12/03/2026) [dendogg + Anthropic - Claude Opus 5.5] — On
+      Dennis's call against muddy tints: hovered chips lift in grey, the
+      pressed dice stands on the neutral lift with its amber glyph and edge,
+      and the chosen view, tool and camera buttons take the shared --on-amber
+      ink.
+    - 2.19.0 (11/17/2026) [dendogg + Anthropic - Claude Opus 5.5] — On
+      Dennis's call for a select button in the gizmo area: the camera row sets
+      Select, Pan and Frame side by side, three equal buttons on the rail and
+      fixed squares in the narrow bar. On Dennis's call for one timeline: the
+      player bar as a grid with the timeline on top, the run's marks on the
+      rewind track, and the capture cluster, one colour per kind (red clip,
+      cyan data, green state), narrowing to a row of its own below 780 px of
+      tile and to live lines only on a phone. On his call for chips that do
+      not look clickable: the status line's readings are plain monospaced text
+      with no pill, hover or pointer, the recording light is status, and only
+      the notices and the director's chip are buttons, with a focus ring.
+    Earlier entries: see CHANGELOG.md
+
+✒ Description:
+    The stage tile: the live stage with its title and status line,
+    experiment banner, the stage rail and overview map, and the player bar:
+    the rewind timeline with the run's marks, the transport, the speed and
+    the capture cluster.
+
+✒ Key Features:
+    - The header never wraps on content; long scene names truncate so the
+      stage keeps its size.
+    - The status line's readings are plain text; only its real buttons
+      wear a pill, a hover and a focus ring.
+    - The player bar keeps every name and live line from a desktop to a
+      phone: keys go below 1000 px of tile, Play's word below 860 px, and
+      below 780 px the capture cluster takes a row of its own.
+    - Experiment banner below the run's status chips.
+    - The rail sits at a fixed offset from the top-right corner; Camera first,
+      then Tools with the Random dice, View and This scene.
+    - View options carry their names; at 720 px and below the rail becomes a
+      bottom bar of icons.
+    - Short stages drop the group captions, then shrink and hide the axis
+      ball.
+
+✒ Other Important Information:
+    - Dependencies: none beyond the modules it imports
+    - Compatible platforms: Evergreen browsers with ES modules, import maps
+      and container queries (Chrome and Edge 105+, Firefox 110+, Safari
+      16.4+)
+---------
+*/
+/* ---------- stage tile: the stage, with one player bar beneath it ---------- */
+.tile-stage { grid-template-rows: minmax(0, 1fr) auto; }
+.stage-top { position: absolute; top: 14px; left: 14px; z-index: 3; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; max-width: calc(100% - 150px); pointer-events: none; }
+.stage-title {
+  pointer-events: auto; position: relative; z-index: 2; display: flex; align-items: center; gap: 9px; padding: 5px 6px 5px 12px; border-radius: 14px; background: var(--glass);
+  box-shadow: inset 0 0 0 1px var(--hair), 0 10px 30px -14px rgba(0, 0, 0, 0.7); -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4);
+}
+.stage-title > .ms { color: var(--amber); font-size: 20px; }
+.stage-title h2 { margin: 0; font: 700 17px/1 var(--font-display); letter-spacing: -0.005em; white-space: nowrap; }
+.scene-pick { position: relative; }
+.scene-btn {
+  appearance: none; display: inline-flex; align-items: center; gap: 3px; height: 32px; padding: 0 5px 0 11px; border: 0; border-radius: 10px; cursor: pointer;
+  background: color-mix(in oklab, var(--text) 7%, transparent); color: var(--text); font: 500 13px/1 var(--font-body); white-space: nowrap; transition: background 0.15s;
+}
+.scene-btn:hover, .scene-btn[aria-expanded="true"] { background: color-mix(in oklab, var(--text) 13%, transparent); }
+.scene-btn .ms { font-size: 19px; color: var(--muted); transition: transform 0.2s var(--ease); }
+.scene-btn[aria-expanded="true"] .ms { transform: rotate(180deg); }
+.scene-menu {
+  position: absolute; top: calc(100% + 8px); left: 0; min-width: 210px; padding: 6px; border-radius: 14px; background: #0d121a;
+  box-shadow: inset 0 0 0 1px var(--hair), 0 22px 50px -16px rgba(0, 0, 0, 0.85); -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4);
+  transform-origin: top left;
+}
+.scene-menu[hidden] { display: none; }
+.transport { display: flex; align-items: center; gap: 4px; flex: none; }
+/* ---------- the player bar: one transport for time, laid out as a video player's ---------- */
+/* The timeline runs the full width on top; beneath it are the transport and the speed at the left and the capture
+   cluster at the right. One colour per kind runs through the cluster and the marks it leaves: red for a clip, cyan for
+   data, green for a saved state. */
+.player {
+  display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "time time time time" "transport speed . capture";
+  align-items: center; column-gap: 14px; row-gap: 1px; padding: 3px 12px 7px; min-width: 0;
+  background: color-mix(in oklab, var(--bench) 55%, transparent); box-shadow: inset 0 1px 0 var(--hair);
+}
+.player > .timeline { grid-area: time; }
+.player > .transport { grid-area: transport; }
+.player > .speed { grid-area: speed; }
+.player > .capture { grid-area: capture; }
+.player .btn { min-height: 36px; border-radius: 10px; }
+.player .range-wrap > input { display: block; }
+.btn-ghost { background: transparent; border-color: transparent; color: var(--muted); padding-inline: 9px; }
+.btn-ghost:hover { color: var(--text); background: color-mix(in oklab, var(--text) 7%, transparent); border-color: transparent; }
+.speed { display: flex; align-items: center; gap: 7px; flex: none; min-width: 0; color: var(--muted); }
+.speed .ms { font-size: 18px; }
+.speed .range-wrap { width: 92px; }
+.speed .ctl-val { min-width: 3.4em; text-align: right; color: var(--text); }
+/* The run's marks on the rewind track, inset by the thumb's half-width as the track is. A running recording's span
+   lies under the track from where it began to the live end, and each state saved in this run stands above it as a
+   tick. They take no press: the track is the control. */
+.tl-marks { position: absolute; inset: 0 7px; pointer-events: none; }
+.tl-span { position: absolute; right: 0; top: 16px; height: 3px; border-radius: 2px; background: var(--crit); box-shadow: 0 0 6px color-mix(in oklab, var(--crit) 55%, transparent); }
+.tl-span.data { background: var(--cyan); box-shadow: 0 0 6px color-mix(in oklab, var(--cyan) 50%, transparent); }
+#tl-clip:not([hidden]) ~ .tl-span.data { top: 20px; }
+.tl-tick { position: absolute; top: 2px; width: 2px; height: 7px; margin-left: -1px; border-radius: 1px; background: var(--ok); }
+/* The capture cluster: each button a mark, its name over a live line, and its key. */
+.capture { display: flex; align-items: center; gap: 3px; justify-self: end; padding-left: 10px; box-shadow: inset 1px 0 0 var(--hair); }
+.cap-btn {
+  --k: var(--crit); appearance: none; position: relative; display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px 0 8px; min-width: 0;
+  border: 0; border-radius: 10px; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer;
+  transition: background 0.15s, box-shadow 0.15s, transform 0.12s var(--ease);
+}
+.cap-btn[data-kind="run"] { --k: var(--cyan); }
+.cap-btn[data-kind="state"] { --k: var(--ok); }
+.cap-btn:hover:not(:disabled) { background: color-mix(in oklab, var(--text) 7%, transparent); }
+.cap-btn:active:not(:disabled) { transform: scale(0.97); }
+.cap-btn:disabled { cursor: not-allowed; opacity: 0.45; }
+.cap-text { display: grid; gap: 3px; min-width: 0; }
+.cap-name { font: 600 12.5px/1.05 var(--font-body); white-space: nowrap; }
+.cap-sub { font: 400 10.5px/1.1 var(--font-mono); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.cap-btn kbd { flex: none; padding: 2px 4px; font-size: 10px; color: var(--muted); }
+/* The mark: a ring holding the kind's record dot, or the state's bookmark. Recording, it becomes a stop square on a
+   pulsing disc of the kind's colour. */
+.cap-mark { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: var(--k); box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--text) 26%, transparent); transition: background 0.2s, box-shadow 0.2s; }
+.cap-btn:hover:not(:disabled) .cap-mark { box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--k) 75%, transparent); }
+.cap-btn:not([data-kind="state"]) .cap-mark::before {
+  content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--k); box-shadow: 0 0 8px color-mix(in oklab, var(--k) 55%, transparent);
+  transition: width 0.2s var(--ease), height 0.2s var(--ease), border-radius 0.2s var(--ease), background 0.2s;
+}
+.cap-btn[data-kind="state"] .cap-mark::before {
+  content: "bookmark"; content: "bookmark" / ""; font-family: "Material Symbols Rounded"; font-size: 15px; line-height: 1;
+  font-feature-settings: "liga"; -webkit-font-feature-settings: "liga"; font-variation-settings: "FILL" 1, "wght" 500, "GRAD" 0, "opsz" 20;
+}
+html.no-icons .cap-btn[data-kind="state"] .cap-mark::before { content: ""; width: 9px; height: 9px; border-radius: 2px; background: var(--k); }
+.cap-btn[aria-pressed="true"] { background: color-mix(in oklab, var(--k) 15%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--k) 52%, transparent); }
+.cap-btn[aria-pressed="true"] .cap-mark { background: var(--k); box-shadow: none; animation: ping 1.6s ease-out infinite; }
+.cap-btn[aria-pressed="true"] .cap-mark::before { width: 8px; height: 8px; border-radius: 1.5px; background: #fff; box-shadow: none; }
+.cap-btn[aria-pressed="true"] .cap-sub { color: var(--text); }
+/* Saved: the state's button confirms for a moment. */
+.cap-btn.is-saved { background: color-mix(in oklab, var(--ok) 13%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--ok) 50%, transparent); }
+.cap-btn.is-saved .cap-sub { color: var(--text); }
+/* Its settings: the clip quality, the director, the data rate and tracks, in the Capture section of Settings. */
+.cap-set {
+  appearance: none; flex: none; display: grid; place-items: center; width: 34px; height: 34px; margin-left: 1px; padding: 0; border: 0; border-radius: 10px;
+  background: none; color: var(--muted); cursor: pointer; transition: color 0.15s, background 0.15s;
+}
+.cap-set .ms { font-size: 20px; }
+.cap-set:hover, .cap-set[aria-expanded="true"] { color: var(--text); background: color-mix(in oklab, var(--text) 8%, transparent); }
+/* Narrower bars keep every name and live line: the keys go first, then Play's word and the speed glyph; below 780 px the
+   cluster takes a row of its own, and on a phone a button's line shows only while it says something live. */
+@container tile (max-width: 1000px) { .cap-btn kbd { display: none; } .cap-btn { padding-right: 9px; } }
+@container tile (max-width: 860px) {
+  .player { column-gap: 10px; }
+  .speed > .ms { display: none; }
+  .speed .range-wrap { width: 76px; }
+  #btn-play-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  #btn-play { padding-inline: 9px; }
+}
+@container tile (max-width: 780px) {
+  .player { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "time time" "transport speed" "capture capture"; row-gap: 3px; }
+  .speed .range-wrap { flex: 1; width: auto; min-width: 60px; max-width: 240px; }
+  .capture { justify-self: stretch; padding: 4px 0 0; box-shadow: inset 0 1px 0 var(--hair); }
+  .cap-btn { flex: 1 1 0; justify-content: center; }
+}
+@container tile (max-width: 520px) {
+  .player { padding-inline: 10px; }
+  .timeline { gap: 7px; }
+  .capture { gap: 2px; }
+  .cap-btn { gap: 5px; padding: 0 4px; }
+  .cap-mark, .cap-btn:hover:not(:disabled) .cap-mark { width: 14px; height: 14px; box-shadow: none; }
+  .cap-btn[aria-pressed="true"] .cap-mark::before { width: 6px; height: 6px; }
+  .cap-btn[data-kind="state"] .cap-mark::before { font-size: 14px; }
+  .cap-name { font-size: 11.5px; }
+  .cap-sub { font-size: 9px; }
+  .cap-btn:not([aria-pressed="true"], .is-saved, :disabled) .cap-sub { display: none; }
+}
+.stage { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--ink); container: stage / size; }
+/* The 3D stage is a window into a room: a recessed edge sells the depth behind it. */
+.stage[data-mode="3d"]::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, white 5%, transparent), inset 0 22px 34px -26px rgba(0, 0, 0, 0.85), inset 0 -22px 34px -26px rgba(0, 0, 0, 0.7);
+}
+#stage-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
+.timeline { display: flex; align-items: center; gap: 9px; min-width: 0; color: var(--muted); }
+.timeline .ms { font-size: 18px; }
+.timeline .range-wrap { flex: 1; min-width: 60px; }
+.timeline .ctl-out { flex: none; color: var(--muted); font-size: 11.5px; white-space: nowrap; }
+.exp-banner {
+  position: absolute; left: 50%; top: 14px; transform: translateX(-50%); z-index: 4; max-width: min(560px, calc(100% - 140px));
+  display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 12px; font-size: 12.5px;
+  background: var(--glass); border: 1px solid color-mix(in oklab, var(--cyan) 40%, var(--rule)); color: var(--text);
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); box-shadow: 0 8px 30px rgba(0, 0, 0, 0.4); animation: tile-in 0.3s var(--ease) both;
+}
+.exp-banner[hidden] { display: none; }
+.exp-banner .ms { color: var(--cyan); }
+.exp-banner[data-done="true"] { border-color: color-mix(in oklab, var(--ok) 55%, var(--rule)); }
+.exp-banner[data-done="true"] .ms { color: var(--ok); }
+.exp-banner .bar { width: 70px; height: 4px; border-radius: 2px; background: var(--rule); overflow: hidden; flex: none; }
+.exp-banner .bar > span { display: block; height: 100%; background: linear-gradient(90deg, var(--cyan), var(--ok)); transition: width 0.3s var(--ease); }
+/* ---------- the stage's status line ---------- */
+/* Readings are plain text, as the scale bar is: monospaced figures over a soft shadow, with no pill, no hover and no
+   pointer, so nothing that only reports looks pressable. The recording light is status too, a dot that blinks while
+   anything records (red for a clip, cyan for data alone); its stop is the button that started it. Only the real buttons
+   (the notices, the director) are pills, with a hover and a focus ring. */
+.hud { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; pointer-events: none; }
+.hud-status, .hud-rec {
+  margin: 0; padding: 0 2px; font: 500 11.5px/1.5 var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap;
+  color: color-mix(in oklab, var(--text) 84%, var(--muted)); text-shadow: 0 1px 2px rgba(2, 5, 9, 0.95), 0 0 8px rgba(2, 5, 9, 0.75);
+}
+.hud-status { display: inline-flex; gap: 14px; }
+#hud-fps { color: var(--muted); }
+.hud-rec { display: inline-flex; align-items: center; gap: 7px; color: var(--crit); }
+.hud-rec::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: blink 1s steps(2, start) infinite; }
+.hud-rec[data-kind="run"] { color: var(--cyan); }
+.chip {
+  --ring: var(--hair); pointer-events: auto; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px;
+  font: 500 11.5px/1 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text); background: var(--glass);
+  border: 0; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--ring); transition: transform 0.15s var(--ease), background 0.2s, box-shadow 0.2s;
+}
+.chip:hover { transform: translateY(-1px); background: color-mix(in oklab, var(--glass) 70%, var(--text) 12%); box-shadow: inset 0 0 0 1px currentColor; }
+.chip:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.hud-alert { --ring: color-mix(in oklab, var(--warn) 45%, var(--rule)); color: var(--warn); }
+.hud-alert::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 0 currentColor; animation: ping 1.8s ease-out infinite; }
+.hud-alert[data-level="crit"] { --ring: color-mix(in oklab, var(--crit) 50%, var(--rule)); color: var(--crit); }
+@keyframes ping { 0% { box-shadow: 0 0 0 0 color-mix(in oklab, currentColor 60%, transparent); } 70%, 100% { box-shadow: 0 0 0 7px transparent; } }
+.stage-hint {
+  position: absolute; left: 12px; bottom: 10px; margin: 0; max-width: calc(100% - 24px); pointer-events: none;
+  font-size: 12px; color: var(--muted); background: var(--glass); border: 1px solid var(--rule); border-radius: 8px; padding: 6px 10px;
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  max-width: calc(100% - 170px);
+}
+/* ---------- view gizmo, scale bar and overview ---------- */
+/* ---------- gizmo: one layout in every lab, the axis ball first, the view next, scene controls last ---------- */
+/* The rail hangs from the top-right corner at a fixed offset, so the camera group sits in the same place in every
+   lab and every view; only the lab's own groups below it (Tools, View, This scene) change length between labs. */
+.nav {
+  position: absolute; right: 14px; top: 14px; z-index: 2; width: 124px;
+  display: flex; flex-direction: column; gap: 12px; padding: 11px 10px 12px; border-radius: 18px; background: var(--glass);
+  box-shadow: inset 0 0 0 1px var(--hair), 0 16px 40px -18px rgba(0, 0, 0, 0.8); -webkit-backdrop-filter: blur(16px) saturate(1.4); backdrop-filter: blur(16px) saturate(1.4);
+}
+.nav-sec { display: flex; flex-direction: column; align-items: stretch; gap: var(--sec-gap, 8px); }
+.nav-sec[hidden] { display: none; }
+.nav-sec + .nav-sec { padding-top: 11px; box-shadow: inset 0 1px 0 var(--hair); }
+.nav-cap { font: 500 11px/1 var(--font-body); color: var(--muted); padding-left: 2px; }
+.nav-row, .nav-zoomrow { display: flex; align-items: center; justify-content: space-between; gap: 2px; }
+.nav-row { justify-content: flex-start; flex-wrap: wrap; gap: 4px; }
+.nav-btn, .nav-zoom { appearance: none; border: 0; background: none; color: var(--muted); border-radius: 10px; cursor: pointer; position: relative; transition: color 0.15s, background 0.15s, transform 0.12s var(--ease); }
+.nav-btn { width: 44px; height: 38px; flex: 1 1 40%; display: grid; place-items: center; }
+.nav-zoomrow .nav-btn { width: 30px; height: 30px; flex: none; }
+.nav-btn .ms { font-size: 20px; }
+.nav-btn:hover, .nav-zoom:hover { color: var(--text); background: color-mix(in oklab, var(--text) 9%, transparent); }
+.nav-btn:active { transform: scale(0.94); }
+.nav-btn[aria-pressed="true"] { color: var(--on-amber); background: var(--amber); }
+/* The camera row holds Select, Pan and Frame side by side: three equal buttons on the rail, fixed squares in the bar. */
+.nav-row .nav-btn { flex: 1 1 0; width: auto; min-width: 0; }
+@container stage (max-width: 720px) { .nav-row .nav-btn { flex: none; width: 36px; } }
+.nav-zoom { flex: 1; height: 30px; font: 500 11.5px/1 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text); cursor: ns-resize; touch-action: none; }
+.nav-extra { display: flex; flex-wrap: wrap; gap: 4px; }
+.nav-extra:empty { display: none; }
+.dock { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.dock-btn { appearance: none; position: relative; height: var(--dock-h, 40px); display: grid; place-items: center; padding: 0; border: 0; border-radius: 11px; background: color-mix(in oklab, var(--text) 5%, transparent); color: color-mix(in oklab, var(--text) 78%, var(--muted)); cursor: pointer; transition: background 0.15s, transform 0.12s var(--ease); }
+.dock-btn .ms { font-size: 21px; }
+.dock-btn:hover { color: var(--text); background: color-mix(in oklab, var(--text) 11%, transparent); }
+.dock-btn:active { transform: scale(0.95); }
+.dock-btn[aria-checked="true"], .view-btn[aria-checked="true"] { color: var(--on-amber); background: linear-gradient(180deg, color-mix(in oklab, var(--amber) 88%, white), var(--amber)); box-shadow: 0 6px 16px -8px color-mix(in oklab, var(--amber) 80%, transparent); }
+.dock-btn:focus-visible, .view-btn:focus-visible, .nav-btn:focus-visible, .nav-zoom:focus-visible, .dock-dice:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+/* Random placement: a toggle the size of a tool, dashed while off and lit amber while on. With an odd number of
+   tools it takes the empty cell of their last row (pulled up by one row and the section gap), so the rail only
+   grows when the tools fill their rows. */
+.dock-dice {
+  appearance: none; position: relative; width: calc(50% - 2px); height: var(--dock-h, 40px); display: grid; place-items: center; padding: 0;
+  border: 1px dashed color-mix(in oklab, var(--text) 22%, transparent); border-radius: 11px; background: none; cursor: pointer;
+  color: var(--muted); transition: color 0.15s, border-color 0.15s, background 0.15s, transform 0.12s var(--ease);
+}
+.nav-tools.odd .dock-dice { margin-top: calc(-1 * (var(--dock-h, 40px) + var(--sec-gap, 8px))); margin-left: auto; }
+.nav-tools:not(.odd) .dock-dice { margin-top: calc(4px - var(--sec-gap, 8px)); }
+.dock-dice[hidden] { display: none; }
+.dock-dice .ms { font-size: 20px; }
+.dock-dice:hover { color: var(--text); border-color: color-mix(in oklab, var(--text) 40%, transparent); }
+.dock-dice:active { transform: scale(0.96); }
+.dock-dice[aria-pressed="true"] { color: var(--amber); border-style: solid; border-color: color-mix(in oklab, var(--amber) 55%, transparent); background: var(--lift); }
+.dock-dice[aria-pressed="true"] .ms { animation: dice-roll 0.45s var(--ease); }
+@keyframes dice-roll { from { transform: rotate(-200deg) scale(0.7); } }
+@media (prefers-reduced-motion: reduce) { .dock-dice[aria-pressed="true"] .ms { animation: none; } }
+/* Views are named, not just drawn: a mode is a way of looking, and its name says which one is on. */
+.views { display: flex; flex-direction: column; gap: 4px; }
+.view-btn { appearance: none; position: relative; height: 34px; display: flex; align-items: center; gap: 6px; padding: 0 8px; border: 0; border-radius: 10px; background: color-mix(in oklab, var(--text) 5%, transparent); color: color-mix(in oklab, var(--text) 78%, var(--muted)); font: 500 12px/1 var(--font-body); text-align: left; cursor: pointer; transition: background 0.15s, transform 0.12s var(--ease); }
+.view-btn .ms { font-size: 18px; flex: none; }
+.view-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.view-btn:hover { color: var(--text); background: color-mix(in oklab, var(--text) 11%, transparent); }
+.view-btn:active { transform: scale(0.97); }
+[data-tip]::after {
+  content: attr(data-tip); position: absolute; right: calc(100% + 12px); top: 50%; transform: translate(4px, -50%); opacity: 0; pointer-events: none; z-index: 6;
+  width: max-content; max-width: 240px; padding: 6px 9px; border-radius: 8px; font: 500 12px/1.35 var(--font-body); text-wrap: balance; color: var(--text); background: #05070b; box-shadow: inset 0 0 0 1px var(--hair), 0 8px 20px rgba(0, 0, 0, 0.5);
+  transition: opacity 0.12s, transform 0.12s var(--ease);
+}
+[data-tip]:hover::after, [data-tip]:focus-visible::after { opacity: 1; transform: translate(0, -50%); transition-delay: 0.18s; }
+.orbit {
+  position: relative; width: 76px; height: 76px; margin: 0 auto 2px; border-radius: 50%; cursor: grab; touch-action: none;
+  background: radial-gradient(circle at 50% 40%, color-mix(in oklab, var(--text) 10%, transparent), transparent 70%);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--rule) 70%, transparent);
+}
+.orbit:active { cursor: grabbing; }
+.orbit[hidden] { display: none; }
+.orbit-lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.orbit-lines line { stroke-width: 2; stroke-linecap: round; }
+.axis {
+  position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; padding: 0; border: 0; border-radius: 50%;
+  background: var(--c); color: #0a0e14; font: 700 9.5px/18px var(--font-mono); text-align: center; cursor: pointer; transition: filter 0.15s;
+}
+.axis:hover, .axis:focus-visible { filter: brightness(1.3); }
+/* The dots stay small so the ball reads as a ball; the target around each is 28 px. There is no -Z: the camera
+   never goes below the floor every scene stands on, so a view from underneath has nothing to show. */
+.axis::before { content: ""; position: absolute; inset: -5px; border-radius: 50%; }
+.axis.neg::before { inset: -8px; }
+.axis.neg { width: 12px; height: 12px; margin: -6px 0 0 -6px; background: color-mix(in oklab, var(--c) 20%, var(--ink)); box-shadow: inset 0 0 0 1.5px var(--c); }
+.nav-foot { position: absolute; right: 12px; bottom: 10px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; pointer-events: none; }
+.scalebar { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; font: 400 10.5px/1 var(--font-mono); color: var(--muted); text-shadow: 0 1px 2px #000; }
+.scalebar[hidden] { display: none; }
+.scalebar-bar { height: 6px; border: 1.5px solid currentColor; border-top: 0; transition: width 0.15s var(--ease); }
+.minimap {
+  pointer-events: auto; padding: 4px; border-radius: 10px; cursor: crosshair; touch-action: none;
+  background: var(--glass); border: 1px solid color-mix(in oklab, var(--rule) 80%, white 6%);
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  animation: mini-in 0.22s var(--ease);
+}
+.minimap[hidden] { display: none; }
+.minimap canvas { display: block; width: 160px; height: 100px; border-radius: 6px; }
+@keyframes mini-in { from { opacity: 0; transform: translateY(6px) scale(0.97); } }
+.stage:has(.minimap:not([hidden])) .stage-hint { max-width: calc(100% - 214px); }
+@container stage (max-width: 720px) {
+  .nav { top: auto; bottom: 10px; left: 10px; right: 10px; width: auto; transform: none; flex-direction: row; align-items: center; gap: 10px; padding: 7px; overflow-x: auto; scrollbar-width: none; }
+  .nav-sec { flex-direction: row; align-items: center; flex: none; }
+  .nav-sec + .nav-sec { padding-top: 0; box-shadow: none; }
+  .nav-cap, .orbit, .stage-hint, [data-tip]::after { display: none; }
+  .dock, .views { display: flex; flex-direction: row; }
+  .dock-btn, .view-btn, .dock-dice { width: 38px; height: 36px; }
+  .nav-tools .dock-dice, .nav-tools.odd .dock-dice { margin: 0; }
+  .view-btn { justify-content: center; padding: 0; }
+  .view-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .nav-btn { flex: none; width: 36px; height: 36px; }
+  .nav-row { flex-wrap: nowrap; }
+  /* The bar scrolls sideways when its tools outrun the stage; the side with more beyond it fades out, so a cut-off
+     tool reads as more to come (navigator.js sets the classes as the bar scrolls or changes). */
+  .nav.more-r { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); }
+  .nav.more-l { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 36px), transparent); }
+  .nav.more-l.more-r { -webkit-mask-image: linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent); }
+  .nav-foot { bottom: 64px; }
+  .stage-top { max-width: calc(100% - 20px); left: 10px; top: 10px; }
+  .minimap canvas { width: 120px; height: 76px; }
+  /* Leave room for the scale bar, and for the overview map when it shows. */
+  .stage-hint { max-width: calc(100% - 110px); }
+  .stage:has(.minimap:not([hidden])) .stage-hint { max-width: calc(100% - 160px); }
+}
+/* A short stage keeps the rail clear of the scale bar and overview: the captions go first, then the axis ball. */
+@container stage (min-width: 721px) and (max-height: 520px) { .orbit { width: 64px; height: 64px; } }
+@container stage (min-width: 721px) and (max-height: 460px) { .nav { gap: 9px; padding: 9px 9px 10px; --sec-gap: 6px; } .nav-sec + .nav-sec { padding-top: 8px; } .nav-cap { display: none; } }
+@container stage (min-width: 721px) and (max-height: 400px) { .orbit { display: none; } .nav { --dock-h: 32px; } .nav-btn { height: 32px; } .view-btn { height: 30px; } }
+
+.nav-btn .ms { font-size: 19px; }
+.hud [hidden] { display: none !important; }
+/* The director's chip: a button, amber like the camera's own marks, with a steady dot, since the recording light blinks. */
+.hud-dir { --ring: color-mix(in oklab, var(--amber) 45%, var(--rule)); color: var(--amber); }
+.hud-dir::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.exp-b-text { display: grid; gap: 2px; min-width: 0; }
+.exp-b-text b { font-weight: 600; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.exp-b-text span { font: 400 11px/1.35 var(--font-mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exp-b-close { width: 28px; height: 28px; flex: none; }
+.exp-b-close .ms { font-size: 18px; color: var(--muted); }

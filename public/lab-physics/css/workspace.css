@@ -1,0 +1,190 @@
+/*
+✒ Metadata
+    - Title: Workspace Styles (digiSpace Edition - v2.20)
+    - File Name: workspace.css
+    - Relative Path: css/workspace.css
+    - Artifact Type: stylesheet
+    - Version: 2.20.0
+    - Date: 12/03/2026
+    - Update: Thursday, December 3, 2026
+    - Author: Dennis 'dendogg' Smaltz
+    - A.I. Acknowledgement: Anthropic - Claude Opus 5.5
+    - Signature: ︻デ═─── ✦ ✦ ✦ | Aim Twice, Shoot Once!
+
+✒ Changelog:
+    - 2.20.0 (12/03/2026) [dendogg + Anthropic - Claude Opus 5.5] — On
+      Dennis's call: the colophon is a three-column grid with the engine's
+      release on the page's centre line between the credits, and the top bar's
+      release tag is gone. The selected lab tab, a pressed top-bar button and
+      the chosen unit system's card stand on the neutral lift instead of an
+      amber wash.
+    - 2.19.0 (11/17/2026) [dendogg + Anthropic - Claude Opus 5.5] — On
+      Dennis's call for drag handles: the grips' places, each a 24 px band
+      centred on its gap and clear of the tiles' corners; the inspector's
+      dragged width in --side-px; and a dragged deck or inspector clamped
+      again, so the stage keeps 260 px of height and half the width. Focus
+      mode hides the grips. On Dennis's call for a duplication sweep: the
+      description names the one quick opener left beside the Settings gear,
+      the Graphics button; the Units and HUD buttons are gone.
+    - 2.18.0 (11/16/2026) [dendogg + Anthropic - Claude Opus 5.5] — On
+      Dennis's call for one settings dialog: the floating sheet and its
+      backdrop blur are gone, and the keyboard list and the tier and unit
+      lists sit in Settings.
+    Earlier entries: see CHANGELOG.md
+
+✒ Description:
+    Top bar, lab rail, icon buttons, the console grid, tile chrome, the
+    keyboard list, the 2D and 3D switch, the Graphics button with the tier
+    and unit lists in Settings, and the colophon.
+
+✒ Key Features:
+    - Console grid: the stage over the instruments deck, beside a
+      full-height inspector, with focus, no-bay and tall-deck modes, and
+      grips across its gaps for the deck's height and the inspector's width.
+    - Tiles are containers for container queries and never widen their grid
+      track.
+    - Rail tabs reveal the equation of the selected lab.
+    - Colophon: the two credits in equal columns either side of the
+      engine's release, so the release sits on the page's centre line; it
+      stacks on narrow screens and hides in focus mode.
+    - Selected tabs and pressed buttons stand on the neutral lift; amber
+      stays in their glyphs.
+
+✒ Other Important Information:
+    - Dependencies: none beyond the modules it imports
+    - Compatible platforms: Evergreen browsers with ES modules, import maps
+      and container queries (Chrome and Edge 105+, Firefox 110+, Safari
+      16.4+)
+---------
+*/
+/* ---------- top bar: brand, lab rail, workspace actions ---------- */
+.topbar { display: flex; align-items: center; gap: 18px; padding: 0 var(--gap) 0 18px; min-height: 60px; position: relative; z-index: 5; }
+.brand { display: flex; align-items: center; gap: 10px; flex: none; }
+.brand-mark { color: var(--amber); font-size: 27px; filter: drop-shadow(0 0 12px color-mix(in oklab, var(--amber) 45%, transparent)); }
+.brand h1 { margin: 0; font: 700 20px/1 var(--font-display); letter-spacing: -0.01em; white-space: nowrap; }
+.brand h1 em { color: var(--amber); font-style: normal; font-weight: 500; }
+/* Centred by auto margins, not justify-content: when the tabs overflow, the margins collapse and the strip scrolls
+   from its first tab, where centring would push the first tabs out of reach to the left. */
+.rail { flex: 1; min-width: 0; overflow-x: auto; display: flex; scrollbar-width: none; }
+.rail::-webkit-scrollbar { display: none; }
+.rail [role="tablist"] { display: flex; align-items: center; gap: 2px; min-width: max-content; margin-inline: auto; padding: 4px; border-radius: 14px; background: color-mix(in oklab, var(--bench) 80%, transparent); box-shadow: inset 0 0 0 1px var(--hair); }
+.tab {
+  appearance: none; background: none; border: 0; font: inherit; color: var(--muted); cursor: pointer; position: relative;
+  display: flex; align-items: center; gap: 7px; height: 36px; padding: 0 13px; border-radius: 10px; transition: color 0.2s, background 0.2s;
+}
+.tab-n, .tab-eq { display: none; }
+.tab .ms { font-size: 19px; }
+.tab-name { font-weight: 600; font-size: 13px; white-space: nowrap; }
+.tab:hover { color: var(--text); background: color-mix(in oklab, var(--text) 5%, transparent); }
+.tab[aria-selected="true"] { color: var(--text); background: var(--lift); box-shadow: var(--lift-ring); }
+.tab[aria-selected="true"] .ms { color: var(--amber); }
+.top-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+.icon-btn {
+  appearance: none; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 10px; border: 1px solid transparent;
+  background: none; color: var(--muted); cursor: pointer; transition: color 0.15s, background 0.15s, border-color 0.15s;
+}
+.icon-btn:hover { color: var(--text); background: color-mix(in oklab, var(--text) 8%, transparent); }
+.icon-btn[aria-pressed="true"], .icon-btn[aria-expanded="true"] { color: var(--amber); border-color: color-mix(in oklab, var(--text) 14%, transparent); background: var(--lift); }
+
+/* ---------- console: stage and deck beside a full-height inspector ---------- */
+.bento {
+  /* The most height the deck may take: the stage keeps 260 px of it, though the deck never drops below 112 px. Each
+     preset and a dragged height are held to it, so a short window never squeezes the stage. */
+  --bay-room: max(112px, 100% - var(--gap) - 260px);
+  --bay: minmax(min(226px, var(--bay-room)), min(27vh, var(--bay-room)));
+  --side: clamp(320px, 25vw, 400px);
+  display: grid; gap: var(--gap); padding: 0 var(--gap) var(--gap); min-height: 0;
+  grid-template-columns: minmax(0, 1fr) var(--side);
+  grid-template-rows: minmax(0, 1fr) var(--bay);
+  grid-template-areas: "stage notes" "deck notes";
+}
+.tile-stage { grid-area: stage; }
+.tile-deck { grid-area: deck; }
+.tile-inspector { grid-area: notes; }
+.bento.deck-tall { --bay: minmax(min(300px, var(--bay-room)), min(46vh, var(--bay-room))); }
+.bento.deck-compact { --bay: min(136px, var(--bay-room)); }
+/* A dragged height or width, clamped again here so a smaller window never squeezes the stage: it keeps 260 px of
+   height under the deck and at least half the console's width beside the inspector. */
+.bento.deck-sized { --bay: min(var(--bay-px), var(--bay-room)); }
+.bento.side-sized { --side: clamp(320px, var(--side-px), 50% - var(--gap) / 2); }
+.bento.no-bay { grid-template-rows: minmax(0, 1fr); grid-template-areas: "stage notes"; }
+.bento.no-bay .bay { display: none; }
+.bento.focus { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); grid-template-areas: "stage"; }
+.bento.focus .tile:not(.tile-stage) { display: none; }
+/* The grips (drawn in tiles.css) lie across the gaps, each centred on its gap and clear of the tiles' rounded corners:
+   the deck's along its top edge, the inspector's along its inner edge. Focus mode has no edges to move. */
+.grip-deck { grid-area: deck; align-self: start; height: 24px; margin: calc(-12px - var(--gap) / 2) 18px 0; }
+.grip-side { grid-area: notes; justify-self: start; width: 24px; margin: 18px 0 18px calc(-12px - var(--gap) / 2); }
+.bento.focus .grip { display: none; }
+
+/* One background layer and the sheen as an inset shadow, so a tile costs no more to paint than before (see
+   --glass-tile in tokens.css). */
+.tile {
+  min-width: 0; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); overflow: hidden;
+  background: var(--glass-tile);
+  border: 0; border-radius: var(--radius); outline: 1px solid var(--hair); outline-offset: -1px;
+  box-shadow: var(--tile-shadow); container: tile / inline-size; animation: tile-in 0.42s var(--ease) both;
+}
+.tile:nth-child(2) { animation-delay: 0.03s; } .tile:nth-child(3) { animation-delay: 0.06s; } .tile:nth-child(4) { animation-delay: 0.09s; }
+.tile:nth-child(5) { animation-delay: 0.12s; } .tile:nth-child(6) { animation-delay: 0.15s; } .tile:nth-child(7) { animation-delay: 0.18s; } .tile:nth-child(8) { animation-delay: 0.21s; }
+@keyframes tile-in { from { opacity: 0; transform: translateY(8px) scale(0.99); } }
+.tile-head { display: flex; align-items: center; gap: 9px; padding: 0 var(--pad); min-height: 46px; }
+.tile-head h3 { margin: 0; font: 500 13px/1 var(--font-body); color: var(--text); white-space: nowrap; }
+.tile-ico { color: var(--amber); font-size: 18px; }
+/* A soft shadow at the bottom edge shows there is more to scroll; the local layer rides over it at the end of the content. */
+.tile-body {
+  background: linear-gradient(transparent, var(--tile) 70%) center bottom / 100% 30px no-repeat local, radial-gradient(farthest-side at 50% 100%, rgba(0, 0, 0, 0.55), transparent) center bottom / 100% 13px no-repeat scroll;
+  min-height: 0; overflow: auto; padding: var(--pad); overscroll-behavior: contain; line-height: 1.6; }
+.tile-body p, .tile-body li { text-wrap: pretty; }
+.tile-body sub, .tile-body sup { line-height: 0; }
+.tile.flash { animation: tile-flash 1.2s var(--ease); }
+@keyframes tile-flash { 0%, 100% { box-shadow: var(--tile-shadow); } 20% { box-shadow: var(--tile-shadow), 0 0 0 2px color-mix(in oklab, var(--warn) 70%, transparent); } }
+
+/* ---------- the keyboard list (Settings, under Keyboard) ---------- */
+.keys-list { margin: 0; padding: 12px var(--pad) 16px; display: grid; grid-template-columns: auto 1fr; gap: 9px 14px; font-size: 13px; align-items: baseline; }
+.keys-list dt { white-space: nowrap; color: var(--muted); }
+.keys-list dd { margin: 0; color: color-mix(in oklab, var(--text) 88%, var(--muted)); }
+
+/* ---------- colophon: the two credits and the engine's release under the console ---------- */
+/* Three columns, the outer two of equal width, so the release sits on the page's centre line and the credits mirror
+   each other about it: the studio's ends at the left separator and the author's starts at the right one. */
+.colophon {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; column-gap: 12px; padding: 0 var(--gap) 8px;
+  font: 500 11.5px/1.5 var(--font-body); letter-spacing: 0.01em; color: var(--muted);
+}
+.colophon strong { font-weight: 600; color: color-mix(in oklab, var(--text) 82%, var(--muted)); }
+.colophon-item { display: inline-flex; align-items: center; gap: 5px; min-width: 0; white-space: nowrap; }
+.colophon-studio { justify-self: end; }
+.colophon-author { justify-self: start; }
+.colophon-mid { display: inline-flex; align-items: center; gap: 12px; }
+.colophon-ico { font-size: 15px; color: var(--amber); }
+.colophon-sep { font-size: 9px; color: var(--cyan); opacity: 0.7; }
+/* The engine's release, read from js/core/version.js at start-up and linking to what changed: a small monospaced tag
+   with the number in amber. Until it is filled, one separator stands between the credits. */
+.colophon-ver {
+  display: inline-flex; align-items: baseline; gap: 5px; padding: 4px 8px 3px; border-radius: 999px; text-decoration: none;
+  font: 500 9.5px/1 var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted);
+  box-shadow: inset 0 0 0 1px var(--hair); background: color-mix(in oklab, var(--well) 55%, transparent); transition: color 0.15s, box-shadow 0.15s;
+}
+.colophon-ver b { font-weight: 600; letter-spacing: 0.04em; color: var(--amber); }
+.colophon-ver:hover { color: var(--text); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--amber) 45%, var(--hair)); }
+.colophon-ver[hidden], .colophon-ver[hidden] + .colophon-sep { display: none; }
+/* Focus mode gives the stage everything below the top bar. */
+body:has(.bento.focus) .colophon { display: none; }
+
+/* ---------- view mode and graphics tier ---------- */
+.mode-switch { display: inline-flex; padding: 2px; gap: 2px; border-radius: 10px; background: var(--ink, #0b0f15); border: 1px solid var(--rule); }
+.mode-switch button { appearance: none; border: 0; min-width: 36px; height: 28px; padding: 0 9px; border-radius: 8px; background: transparent; color: var(--muted); font: 600 12.5px/1 var(--font-mono, monospace); letter-spacing: 0.04em; cursor: pointer; transition: background 0.18s, color 0.18s; }
+.mode-switch button:hover:not([disabled]) { color: var(--text); }
+.mode-switch button[aria-checked="true"] { background: var(--amber); color: var(--on-amber); box-shadow: 0 1px 8px color-mix(in oklab, var(--amber) 45%, transparent); }
+.mode-switch button[disabled] { opacity: 0.45; cursor: not-allowed; }
+.mode-switch { background: color-mix(in oklab, var(--bench) 80%, transparent); border: 0; box-shadow: inset 0 0 0 1px var(--hair); border-radius: 11px; padding: 3px; }
+.gfx-btn { height: 34px; background: color-mix(in oklab, var(--bench) 80%, transparent); border-color: var(--hair); border-radius: 11px; padding: 0 10px; gap: 6px; white-space: nowrap; font-size: 12.5px; }
+.gfx-list { display: grid; gap: 2px; padding: 8px; }
+.gfx-row { appearance: none; display: grid; gap: 2px; text-align: left; padding: 8px 10px; border: 0; border-radius: 9px; background: transparent; color: var(--text); cursor: pointer; font: inherit; }
+.gfx-row b { font-weight: 600; font-size: 13.5px; }
+.gfx-row span { font-size: 12px; line-height: 1.4; color: var(--muted); }
+.gfx-row:hover { background: color-mix(in oklab, var(--text) 7%, transparent); }
+.gfx-row[aria-checked="true"] { background: var(--lift); box-shadow: var(--lift-ring); }
+.gfx-note { margin: 0; padding: 0 18px 10px; font-size: 12px; line-height: 1.45; color: var(--muted); }
+.gfx-note:last-child { padding-bottom: 16px; font-family: var(--font-mono, monospace); font-size: 11px; overflow-wrap: anywhere; }

@@ -1,0 +1,5 @@
+@font-face{font-family:"Material Symbols Rounded";src:url("material.woff2") format("woff2");font-weight:400 500;font-style:normal;font-display:block}
+.capture,.cap-set,#nt-library,#set-nav-capture{display:none!important}
+.brand h1{font-weight:700}
+.player{padding-bottom:.55rem}
+body{overscroll-behavior:contain}

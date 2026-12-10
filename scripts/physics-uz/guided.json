@@ -1,0 +1,43 @@
+{
+"gravity": {
+"virial":["Virial teoremasi","Barqaror orbitada o‘rtacha kinetik va potensial energiyalar ⟨2K⟩ = −⟨U⟩ munosabatiga bo‘ysunadi.","Tizimni 20 simulyatsiya soniyasi davomida ishlating.","2K / |U| nisbati 1 atrofida o‘zgarishini kuzating."],
+"escape":["Qochish tezligiga erishing","Jismning tezligi aylana orbital tezlikdan √2 marta katta bo‘lsa, u tortishishdan chiqishi mumkin.","Uloqtirish asbobini tanlang.","Jismni yulduzdan uzoqqa tez uloqtiring.","Jism tizimdan chiqishini kuting."],
+"climb":["Gravitatsiya qudug‘idan chiqish","Chuqur joydan uloqtirilgan jismga quduq chetidagidan ko‘proq tezlik kerak bo‘ladi.","3D rejimida tortishish qudug‘i ko‘rsatilishini tekshiring.","Uloqtirish asbobi bilan jismni yulduz yaqinidan uzoqqa yuboring.","Jism quduqdan chiqishini kuzating."]
+},
+"collisions":{
+"thermal":["Elastik gazda energiya saqlanishi","e = 1 va havo qarshiligi nol bo‘lsa, sharlar energiya almashadi, ammo jami energiya saqlanadi.","Qaytish koeffitsiyentini 1, havo qarshiligini 0 da qoldiring.","15 simulyatsiya soniyasi mobaynida tezlik gistogrammasini kuzating."],
+"drain":["Noelastik to‘qnashuvda energiyaning kamayishi","Noelastik to‘qnashuvda (e < 1) kinetik energiyaning bir qismi issiqlikka aylanadi.","e ni 0,6 yoki undan pastga tushiring, havo qarshiligi nol bo‘lsin.","Kinetik energiya boshlang‘ich miqdorning choragiga tushishini kuzating."],
+"equalize":["Issiqlik oqimi va harorat tenglashuvi","Tirqishdan zarralar ikki tomonga o‘tadi, lekin issiq tomondan ko‘proq energiya ko‘chadi.","To‘siqni keng tirqish holatida qoldiring.","Ikki tomondagi kT farqi 10 foizdan pastga tushishini kuzating."],
+"demon":["Maksvell jini: gazni saralash","Maksvellning fikriy tajribasi tez va sekin zarralarni ajratadi. Qarorlar haqidagi axborotni o‘chirishning energiya qiymati bor.","To‘siqni Maksvell jini holatida qoldiring.","O‘ng tomon chap tomondan 1,5 marta issiq bo‘lguncha kuzating."]
+},
+"fluid":{
+"dam":["Suvning siqilmasligini kuzatish","Suv deyarli siqilmaydi. Model zichlik oshgan joyda zarralarni bir-biridan itaradi.","To‘g‘on buzilgach 8 simulyatsiya soniyasi kuting.","Eng katta siqilish 1,5 martadan oshmasin."],
+"posts":["Suv oqimida to‘siqlar","To‘siqlar oqimni ikkiga bo‘ladi, yonida oqimni tezlashtiradi va ortida girdob paydo qiladi.","To‘siq asbobini tanlang.","Oqim yo‘liga uchta to‘siq qo‘ying.","Har uch to‘siqqa suv tegishini kuzating."],
+"archimedes":["Arximed qonuni: jismning to‘rtdan uchini botirish","Suzayotgan jism siqib chiqargan suv og‘irligi jism og‘irligiga teng. Botgan ulush nisbiy zichlikka bog‘liq.","Qalqovich asbobini tanlang va yangi qalqovich zichligini sozlang.","Uni suvga qo‘yib, muvozanatga kelishini kuting.","75 foizi suv ostida qoladigan zichlikni toping."],
+"spread":["Suvda energiya tarqalishi","To‘g‘on buzilganda energiya dastlab oqim boshida to‘planadi, keyin butun suyuqlikka tarqaladi.","Ko‘rinish sozlamalarida energiya xaritasini yoqilgan holda qoldiring.","To‘g‘on buzilsin, suvni aralashtirmang.","Eng faol 10 foiz suvdagi energiya ulushi 30 foizdan tushishini kuzating."]
+},
+"waves":{
+"fringes":["Interferensiya polosalari oralig‘ini ikki baravar qisqartirish","Ikki tirqishda sin θ = mλ/d. Chastota ikki baravarga oshsa, λ = c/f va polosalar oralig‘i taxminan ikki baravarga qisqaradi.","Detektordagi dastlabki polosalarni kuzating.","Manba chastotasini kamida ikki baravar oshiring.","Yangi polosalar detektorga yetib borsin."],
+"steer":["Fazani o‘zgartirib to‘lqin dastasini burish","Manbalar orasidagi faza farqi to‘lqin frontini qiyshaytiradi va dastaning yo‘nalishini o‘zgartiradi.","Manbalar orasidagi faza qadami Δφ ni o‘zgartiring.","Asosiy dastani o‘qdan kamida 20° buring.","Yangi dasta idishning narigi tomoniga yetishini kuting."],
+"resonate":["Turg‘un to‘lqinda boshqa rezonansni topish","Idishga butun sondagi yarim to‘lqin sig‘ganda rezonans va turg‘un to‘lqinlar hosil bo‘ladi.","Dastlabki tugunlarni kuzating.","Manba chastotasini o‘zgartirib boshqa rezonansni toping.","Yangi to‘lqin shakli barqarorlashishini kuting."],
+"beat":["Tepinish davrini ikki baravar qisqartirish","Yaqin chastotalardagi to‘lqinlar qo‘shilganda tepinish yuz beradi. Davr 1 / |f₁ − f₂| ga teng.","Zonddagi boshlang‘ich davrni o‘qing (taxminan 2 soniya).","Davr yarmidan kichik bo‘lguncha manba chastotasini oshiring.","Zond bir necha tepinishni qayd etsin."]
+},
+"chaos":{
+"diverge":["Kapalak effekti: ajralish vaqtini o‘lchash","Boshlang‘ich farq 10⁻⁴ rad bo‘lgan mayatniklar dastlab eksponensial tezlikda ajraladi.","Sezgir boshlanish sahnasini ishga tushiring.","Logarifmik grafikda nusxalar ajralishini kuzating."],
+"calm":["Mayatnikning bashorat qilinadigan rejimi","Kichik tebranishlarda qo‘sh mayatnik deyarli chiziqli: yaqin boshlangan harakatlar yaqin qoladi.","Kichik tebranishni 20 simulyatsiya soniyasi ishlating.","Nusxalar bir-biridan uzoqlashmasligini kuzating."],
+"island":["Puankare kesimidagi barqaror orol","Puankare kesimida yopiq egri chiziq muntazam harakatni, tarqoq nuqtalar esa xaotik harakatni bildiradi.","Kesimda yopiq egri chiziqlar hosil bo‘lishini kuting.","Eng katta orolning markazini, pastki yelka tik pastga qaratilgan joyni tanlang.","Nusxalar yaqin qolgan holda 30 ta o‘tishni kuting."],
+"timemode":["Qo‘sh mayatnikning tez rejimi davri","Teng yelka va massalarda tez rejimda yelkalar qarama-qarshi tebranadi: θ₂ = −√2 θ₁.","Boshlang‘ich θ₁ ni 3° qiling.","θ₂ ni −4,2° qiling.","To‘rtta o‘tishda o‘lchangan davrni nazariy davr bilan 1% aniqlikda solishtiring."]
+},
+"cloth":{
+"stretch":["Matoni yirtmasdan cho‘zish","Cho‘zilish chegarasidan oshmasa, bog‘lamlar elastik qoladi va qo‘yib yuborilganda qaytadi.","Tortish asbobini tanlang.","Arg‘imchoqni biror bog‘lami kamida 40 foizga cho‘zilguncha torting.","Birorta bog‘lam uzilmasin."],
+"tear":["Pardaning yirtilishini kuzatish","Bir bog‘lam uzilganda yuk yonidagi bog‘lamlarga o‘tadi va yirtiq kengayishi mumkin.","Pardani kesing yoki torting.","Bog‘lamlarning kamida 15 foizini uzing."],
+"weigh":["Yuk og‘irligini tayanchlardan o‘lchash","Zanjir tinchlanganda tayanchlarning jami tortish kuchi zanjir va osilgan yukning og‘irligiga teng.","Yuk asbobi bilan zanjir o‘rtasiga 200 g yuk osing.","Zanjir V shaklida tinchlanishini kuting.","Jami kuchni hisoblang va 1% aniqlikda solishtiring."]
+},
+"fields":{
+"zero":["Elektr maydon nolga teng nuqtani topish","To‘rtta almashinuvchi zaryad maydonlari markazda bir-birini qoplaydi.","Zond asbobini tanlang.","|E| boshlang‘ich ko‘rsatkichning 2 foizidan pastga tushguncha zondni siljiting."],
+"period":["Siklotron davri va zarracha tezligi","Bir jinsli magnit maydonda T = 2πm/|q|B bo‘lib, tezlik ortishi bilan faqat trayektoriya radiusi ortadi.","Beshta zarrachani ikki aylanish davomida kuzating.","Ular boshlang‘ich holatga bir vaqtda qaytishini tekshiring."],
+"drift":["Qarama-qarshi zaryadlarning bir xil siljishi","Kesishgan maydonlarda zarrachalar E × B yo‘nalishida E/B tezlikda siljiydi, aylanma yo‘nalishlari esa qarama-qarshi.","Sahnani ikki siklotron davri davomida ishlating.","Sariq va havorang zarrachalarning yonlama siljishini taqqoslang."],
+"roads":["Ikki yo‘l, bir xil potensial farqi","Elektrostatik maydonning A dan B gacha integrali yo‘lga bog‘liq emas: ∫E·dl = V(A) − V(B).","Yo‘l asbobi bilan A va B orasida chiziq chizing.","Aynan o‘sha nuqtalar orasida kamida 20% uzunroq yo‘l chizing.","Ikki natijani solishtiring."],
+"halve":["Yerga ulangan plastinkagacha masofani yarmiga tushirish","Yerga ulangan plastinka ta’sirini virtual qarama-qarshi zaryad bilan ifodalash mumkin. Masofa yarmiga tushsa, kuch to‘rt baravar ortadi.","Siljitish asbobini tanlang.","Zaryad yoki plastinkani siljitib oraliqni yarmiga tushiring.","Zaryad joyidagi maydonni o‘qing."]
+}
+}

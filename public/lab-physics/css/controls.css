@@ -1,0 +1,266 @@
+/*
+✒ Metadata
+    - Title: Control Styles (digiSpace Edition - v2.20)
+    - File Name: controls.css
+    - Relative Path: css/controls.css
+    - Artifact Type: stylesheet
+    - Version: 2.20.0
+    - Date: 12/03/2026
+    - Update: Thursday, December 3, 2026
+    - Author: Dennis 'dendogg' Smaltz
+    - A.I. Acknowledgement: Anthropic - Claude Opus 5.5
+    - Signature: ︻デ═─── ✦ ✦ ✦ | Aim Twice, Shoot Once!
+
+✒ Changelog:
+    - 2.20.0 (12/03/2026) [dendogg + Anthropic - Claude Opus 5.5] — On
+      Dennis's call against muddy tints: hovered values lift in grey instead
+      of amber, a chosen option and a switch that is on use the shared
+      --on-amber ink, and a disabled choice or switch that is on reads muted
+      grey rather than faded amber.
+    - 2.19.0 (11/17/2026) [dendogg + Anthropic - Claude Opus 5.5] — On
+      Dennis's call for one timeline: the old record button's red glyph rule
+      is gone with the button it styled.
+    - 2.14.0 (11/16/2026) [dendogg + Anthropic - Claude Opus 5.5] — The dial
+      wheel's own user-select is gone: the workspace's one selection rule in
+      tokens.css covers it.
+    Earlier entries: see CHANGELOG.md
+
+✒ Description:
+    Buttons, segmented choices, the thumbwheel dials, switches, and the
+    Controls page: quick actions, then sections.
+
+✒ Key Features:
+    - Sections as soft wells with an uppercase header, a glyph, a fold chevron
+      and a Reset pill.
+    - Dials in an open grid of equal cells, the wheel the only box: faint
+      ridges that turn with the value, part round it and fall away at the
+      ends like a cylinder, coming up under the pointer and with focus; the
+      value in the middle with its unit set back; quiet chevrons; and a
+      hairline along the foot for the range with the scene's mark.
+    - A row's wheels line up past a two-line name or a note (a subgrid).
+    - The focus ring for the keyboard only, and the wheel itself as the field
+      while a value is typed.
+    - Switches in an auto-fitting grid, so a lone switch spans the section.
+    - Disabled controls keep their reason visible underneath.
+    - Quick actions as compact pills above the sections.
+    - Native range inputs keep their slider look for the player bar's speed
+      and timeline.
+
+✒ Other Important Information:
+    - Dependencies: none beyond the modules it imports
+    - Compatible platforms: Evergreen browsers with ES modules, import maps
+      and container queries (Chrome and Edge 105+, Firefox 110+, Safari
+      16.4+)
+---------
+*/
+/* ---------- buttons ---------- */
+.btn {
+  appearance: none; font: 500 13px/1 var(--font-body); color: var(--text); background: var(--ink);
+  border: 1px solid var(--rule); border-radius: 8px; padding: 7px 10px; min-height: 34px; cursor: pointer; white-space: nowrap;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  transition: border-color 0.2s, background 0.2s, transform 0.12s var(--ease), box-shadow 0.2s, color 0.2s;
+}
+.btn .ms { font-size: 18px; }
+.btn:hover { border-color: var(--muted); background: color-mix(in oklab, var(--ink) 80%, var(--muted) 10%); }
+.btn:active { transform: translateY(1px) scale(0.985); }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn-primary { background: linear-gradient(180deg, color-mix(in oklab, var(--amber) 90%, white), var(--amber)); border-color: var(--amber); color: var(--on-amber); box-shadow: 0 2px 12px color-mix(in oklab, var(--amber) 25%, transparent); }
+.btn-primary:hover { border-color: var(--amber); background: linear-gradient(180deg, color-mix(in oklab, var(--amber) 80%, white), var(--amber)); }
+.btn-fix { min-height: 28px; padding: 5px 9px; font-size: 12px; background: color-mix(in oklab, var(--ink) 85%, currentColor 8%); }
+.btn[aria-pressed="true"] { border-color: var(--crit); color: var(--crit); background: color-mix(in oklab, var(--crit) 10%, var(--ink)); }
+.btn[aria-pressed="true"] .ms { animation: blink 1s steps(2, start) infinite; }
+@keyframes blink { to { opacity: 0.25; } }
+
+/* ---------- segmented choices ---------- */
+.seg { display: flex; flex-wrap: wrap; gap: 6px; }
+.seg button {
+  appearance: none; font: 500 12.5px/1 var(--font-body); color: var(--muted); background: var(--ink);
+  border: 1px solid var(--rule); border-radius: 999px; padding: 7px 11px; cursor: pointer; transition: color 0.2s, border-color 0.2s, background 0.2s;
+}
+.seg button:hover { color: var(--text); border-color: var(--muted); }
+.seg button[aria-checked="true"] { color: var(--on-amber); background: var(--amber); border-color: var(--amber); }
+/* A choice or a switch that cannot change right now keeps its state in grey, never in faded amber, which reads as
+   brown: the chosen one stands on the neutral lift, and an on switch's track goes grey. */
+.seg button:disabled { cursor: not-allowed; opacity: 0.45; }
+.seg button[aria-checked="true"]:disabled { opacity: 1; color: var(--muted); background: var(--lift); border-color: transparent; }
+.seg-wrap { display: grid; gap: 8px; }
+.seg-label { font-size: 13px; line-height: 1.35; }
+
+/* ---------- parameter controls: quick actions, then sections ---------- */
+.params { display: grid; gap: 10px; }
+.quick { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 0 6px; }
+.btn-quick { min-height: 30px; padding: 6px 11px; font-size: 12.5px; border-radius: 999px; background: color-mix(in oklab, var(--ink) 70%, var(--tile-hi)); }
+.btn-quick:hover { border-color: color-mix(in oklab, var(--amber) 55%, var(--rule)); color: var(--text); }
+.pgroup { border-radius: 14px; background: linear-gradient(180deg, color-mix(in oklab, white 2.5%, transparent), transparent 70px), color-mix(in oklab, var(--well) 55%, transparent); box-shadow: inset 0 0 0 1px var(--hair), var(--card-sheen); }
+.pgroup-head { display: flex; align-items: center; gap: 6px; padding: 4px 8px 4px 4px; }
+.pgroup-toggle {
+  appearance: none; flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; height: 38px; padding: 0 8px;
+  background: none; border: 0; border-radius: 10px; color: var(--text); cursor: pointer; text-align: left;
+  font: 700 11.5px/1 var(--font-body); letter-spacing: 0.09em; text-transform: uppercase; transition: background 0.2s;
+}
+.pgroup-toggle:hover { background: color-mix(in oklab, var(--text) 5%, transparent); }
+.pgroup-ico { font-size: 18px; color: var(--amber); letter-spacing: normal; text-transform: none; }
+.pgroup-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pgroup-chev { font-size: 19px; color: var(--muted); letter-spacing: normal; text-transform: none; transition: transform 0.22s var(--ease); }
+.pgroup.is-folded .pgroup-chev { transform: rotate(-90deg); }
+.pgroup-reset {
+  appearance: none; display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 9px 0 7px; flex: none;
+  font: 500 11.5px/1 var(--font-body); color: var(--muted); background: none; border: 1px solid var(--rule); border-radius: 999px; cursor: pointer;
+  transition: color 0.2s, border-color 0.2s;
+}
+.pgroup-reset .ms { font-size: 14px; }
+.pgroup-reset:hover { color: var(--amber); border-color: color-mix(in oklab, var(--amber) 50%, var(--rule)); }
+.pgroup-reset[hidden] { display: none; }
+.pgroup-note { margin: -4px 14px 2px 43px; font-size: 11.5px; line-height: 1.45; color: var(--muted); }
+.pgroup-note[hidden] { display: none; }
+.pgroup-body { display: grid; gap: 14px; padding: 8px 12px 14px; }
+.pgroup-body[hidden] { display: none; }
+.pgroup-switches { display: grid; grid-template-columns: repeat(auto-fit, minmax(136px, 1fr)); gap: 12px 14px; align-items: start; }
+.pgroup-switches .switch { align-items: flex-start; }
+.pgroup-switches .switch-track { margin-top: 1px; }
+.ctl { display: grid; gap: 5px; align-content: start; }
+.ctl-val {
+  appearance: none; background: none; border: 0; padding: 2px 3px; border-radius: 4px; cursor: text;
+  font: 500 13px/1 var(--font-mono); color: var(--amber); font-variant-numeric: tabular-nums; white-space: nowrap;
+  border-bottom: 1px dashed transparent; transition: border-color 0.2s, background 0.2s;
+}
+.ctl-val:hover { border-bottom-color: color-mix(in oklab, var(--amber) 60%, transparent); background: color-mix(in oklab, var(--text) 8%, transparent); }
+.ctl-edit { width: 7.5em; font: 400 12px/1 var(--font-mono); color: var(--text); background: var(--ink); text-align: right; border: 1px solid var(--amber); border-radius: 4px; padding: 3px 5px; }
+.ctl-reset {
+  appearance: none; background: none; border: 0; padding: 1px; color: var(--muted); cursor: pointer; border-radius: 4px; display: inline-flex;
+  transition: color 0.2s, transform 0.3s var(--ease);
+}
+.ctl-reset .ms { font-size: 15px; }
+.ctl-reset:hover { color: var(--amber); transform: rotate(-90deg); }
+.ctl-reset[hidden] { display: none; }
+.ctl-note { font-size: 12px; line-height: 1.5; color: var(--muted); }
+.ctl-note:empty { display: none; }
+.ctl-out { font: 400 12px/1 var(--font-mono); color: var(--amber); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ctl.is-disabled label, .ctl.is-disabled .ctl-val { opacity: 0.45; }
+
+/* ---------- dials: a ridged thumbwheel per number, in an open grid ---------- */
+/* The native range input lies under the wheel, invisible and untouchable, keeping focus, keys and the value;
+   the wheel turns it (js/shell/dial.js). The wheel is the one box: the cell around it is open, the value sits on the
+   wheel without a box of its own, and the ridges part around it at its measured width (--gap) and fall away at the
+   ends like a cylinder's. They are faint at rest and come up under the pointer, with focus and while turning. */
+.dial-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 136px), 1fr)); gap: 8px 12px; }
+/* A cell is its name, wheel and note on three rows it shares with the cells beside it (a subgrid), so a row's
+   wheels line up when one name runs to two lines or one cell has a note; each name sits on its wheel. */
+.dial { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 6px; align-content: start; min-width: 0; }
+.dial-head { align-self: end; display: flex; align-items: flex-end; gap: 4px; min-height: 17px; padding: 0 2px; }
+.dial-name {
+  flex: 1; min-width: 0; font-size: 12px; line-height: 1.35; color: color-mix(in oklab, var(--text) 80%, var(--muted)); transition: color 0.2s;
+  overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
+}
+.dial:hover .dial-name, .dial:focus-within .dial-name { color: var(--text); }
+.dial-head .ctl-reset { margin-bottom: -1px; }
+.dial .ctl-note { margin-bottom: 6px; font-size: 11px; line-height: 1.45; padding: 0 2px; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.dial .ctl-note:empty { display: none; }
+.dial-wheel {
+  --ridge: color-mix(in oklab, var(--text) 11%, transparent);
+  position: relative; display: grid; grid-template-columns: 20px minmax(0, 1fr) 20px; align-items: center; height: 30px;
+  border-radius: 8px; overflow: hidden; touch-action: pan-y; cursor: ew-resize;
+  background: linear-gradient(180deg, color-mix(in oklab, white 3%, transparent), transparent 40%, color-mix(in oklab, black 16%, transparent)), var(--well);
+  box-shadow: inset 0 0 0 1px var(--hair);
+  transition: box-shadow 0.2s, opacity 0.2s;
+}
+/* The ends fall into shadow, as a wheel's sides turn away. */
+.dial-wheel::after {
+  content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; border-radius: inherit;
+  background: linear-gradient(90deg, color-mix(in oklab, black 30%, transparent), transparent 18%, transparent 82%, color-mix(in oklab, black 30%, transparent));
+}
+.dial-wheel:hover, .dial-wheel:has(.dial-input:focus), .dial-wheel.is-turning {
+  --ridge: color-mix(in oklab, var(--text) 26%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--text) 14%, var(--hair));
+}
+.dial-wheel.is-turning { cursor: grabbing; }
+/* The focus ring is for the keyboard: a wheel taken by the pointer (by-pointer, until the next key) shows none. */
+.dial-wheel:not(.by-pointer):has(.dial-input:focus-visible) { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--cyan) 45%, var(--hair)), 0 0 0 2px color-mix(in oklab, var(--cyan) 60%, transparent); }
+.dial-wheel .dial-input, .dial-wheel .dial-input:disabled { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; pointer-events: none; }
+.dial-ridges {
+  --clear: calc(var(--gap, 22px) + 6px);
+  grid-area: 1 / 1 / 2 / -1; align-self: stretch; margin: 8px 0 9px; pointer-events: none;
+  background-image: repeating-linear-gradient(90deg, var(--ridge) 0 1px, transparent 1px 5px);
+  background-position: var(--turn, 0px) 0;
+  -webkit-mask-image: linear-gradient(90deg, transparent 5%, #000 22%, #000 calc(50% - var(--clear) - 12px), transparent calc(50% - var(--clear)), transparent calc(50% + var(--clear)), #000 calc(50% + var(--clear) + 12px), #000 78%, transparent 95%);
+  mask-image: linear-gradient(90deg, transparent 5%, #000 22%, #000 calc(50% - var(--clear) - 12px), transparent calc(50% - var(--clear)), transparent calc(50% + var(--clear)), #000 calc(50% + var(--clear) + 12px), #000 78%, transparent 95%);
+}
+.dial-val {
+  grid-area: 1 / 2; justify-self: center; position: relative; z-index: 2; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
+  padding: 4px 6px; border: 0; border-radius: 5px; background: none; white-space: nowrap;
+  font: 600 12.5px/1 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--amber);
+}
+/* The unit or suffix is set back from the number, in the same colour at a lower weight and strength. */
+.dial-unit { font-weight: 500; color: color-mix(in oklab, var(--amber) 58%, var(--muted)); }
+button.dial-val { transition: background 0.2s; }
+button.dial-val:hover { border: 0; background: color-mix(in oklab, var(--text) 10%, transparent); }
+output.dial-val { pointer-events: none; font-size: 12px; }
+/* Typing a value: the wheel itself becomes the field, ringed in amber, its ridges and hairline set aside. */
+.dial-wheel:has(.ctl-edit) { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--amber) 70%, transparent), 0 0 0 3px color-mix(in oklab, var(--amber) 16%, transparent); }
+.dial-wheel:has(.ctl-edit) .dial-ridges, .dial-wheel:has(.ctl-edit) .dial-bar { visibility: hidden; }
+.dial-wheel .ctl-edit {
+  grid-area: 1 / 2; align-self: stretch; position: relative; z-index: 3; width: 100%; min-width: 0; padding: 0 4px; border: 0; border-radius: 0;
+  background: none; text-align: center; font: 600 12.5px/1 var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text); caret-color: var(--amber);
+}
+.dial-wheel .ctl-edit:focus-visible { outline: none; }
+.dial-step {
+  appearance: none; position: relative; z-index: 2; height: 100%; padding: 0; border: 0; background: none;
+  color: color-mix(in oklab, var(--muted) 72%, transparent); cursor: pointer; display: grid; place-items: center; transition: color 0.15s;
+}
+.dial-step[data-dir="-1"] { grid-area: 1 / 1; }
+.dial-step[data-dir="1"] { grid-area: 1 / 3; }
+.dial-step .ms { font-size: 16px; }
+.dial-wheel:hover .dial-step, .dial-wheel:has(.dial-input:focus) .dial-step { color: var(--muted); }
+.dial-wheel .dial-step:hover { color: var(--amber); }
+.dial-wheel .dial-step:active { color: var(--text); }
+/* The range hairline runs along the wheel's foot: amber up to the value, with a fine tick where the scene put it. */
+.dial-bar {
+  position: absolute; left: 9px; right: 9px; bottom: 0; z-index: 2; height: 2px; border-radius: 1px 1px 0 0; pointer-events: none;
+  background: linear-gradient(90deg, color-mix(in oklab, var(--amber) 80%, transparent) 0 var(--fill, 50%), color-mix(in oklab, var(--text) 9%, transparent) var(--fill, 50%) 100%);
+}
+.dial-bar::after { content: ""; position: absolute; bottom: 0; left: calc(var(--notch, 0.5) * 100% - 0.5px); width: 1px; height: 5px; background: var(--text); opacity: 0.5; }
+.dial-wheel.no-notch .dial-bar::after { display: none; }
+.dial.is-disabled .dial-wheel { cursor: not-allowed; opacity: 0.45; }
+.dial.is-disabled .dial-step, .dial.is-disabled .dial-val { pointer-events: none; }
+/* Without subgrid (Chrome before 117), a cell is a plain column. */
+@supports not (grid-template-rows: subgrid) { .dial { display: flex; flex-direction: column; gap: 6px; } .dial-head { align-self: stretch; } }
+@media (prefers-reduced-motion: reduce) { .dial-name, .dial-wheel, button.dial-val, .dial-step { transition: none; } }
+
+.range-wrap { position: relative; }
+.range-wrap::before {
+  content: ""; position: absolute; top: 4px; width: 2px; height: 14px; border-radius: 1px; pointer-events: none;
+  left: calc(7px + (100% - 14px) * var(--notch, 0.5) - 1px); background: var(--muted); opacity: 0.55;
+}
+.range-wrap.no-notch::before { display: none; }
+input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 22px; margin: 0; background: transparent; cursor: pointer; position: relative; }
+input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--amber) 0 var(--fill, 50%), var(--rule) var(--fill, 50%) 100%); }
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%;
+  background: var(--text); border: 2px solid var(--ink); box-shadow: 0 0 0 1px var(--amber); transition: box-shadow 0.2s, transform 0.15s var(--ease);
+}
+input[type="range"]:hover::-webkit-slider-thumb { transform: scale(1.12); }
+input[type="range"]:focus-visible { outline: none; }
+input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 1px var(--amber), 0 0 0 5px color-mix(in oklab, var(--cyan) 45%, transparent); }
+input[type="range"]::-moz-range-track { height: 4px; border-radius: 2px; background: var(--rule); }
+input[type="range"]::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--amber); }
+input[type="range"]::-moz-range-thumb { width: 11px; height: 11px; border-radius: 50%; background: var(--text); border: 2px solid var(--ink); }
+input[type="range"]:disabled { cursor: not-allowed; opacity: 0.4; }
+.switch {
+  appearance: none; background: none; border: 0; padding: 2px 0; color: var(--text); font: inherit; font-size: 13px;
+  display: flex; align-items: center; gap: 10px; cursor: pointer; text-align: left;
+}
+.switch:disabled { cursor: not-allowed; }
+.switch:disabled .switch-track, .switch:disabled .switch-text > span:first-child { opacity: 0.45; }
+.switch-text { display: grid; gap: 2px; text-align: left; }
+.switch-note { font-size: 11.5px; line-height: 1.4; color: var(--muted); }
+.switch-note:empty { display: none; }
+.switch-track { width: 30px; height: 18px; border-radius: 9px; background: var(--rule); position: relative; flex: none; transition: background 0.2s; }
+.switch-thumb { position: absolute; top: 3px; left: 3px; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); transition: transform 0.22s var(--ease), background 0.2s; }
+/* On, the track fills with solid amber and the thumb turns dark, as a chosen segment fills: a translucent amber track
+   read as brown on the dark tiles. */
+.switch[aria-checked="true"] .switch-track { background: var(--amber); }
+.switch[aria-checked="true"] .switch-thumb { transform: translateX(12px); background: var(--on-amber); }
+.switch:disabled[aria-checked="true"] .switch-track { background: color-mix(in oklab, var(--text) 26%, transparent); }
+.switch:disabled[aria-checked="true"] .switch-thumb { background: var(--ink); }
+
+h4.sub { margin: 0; font: 500 10.5px/1 var(--font-mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
