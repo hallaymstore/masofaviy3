@@ -120,3 +120,25 @@ export function requestScopeSql(user: RecordActor, params: unknown[], reviewOnly
   return '(' + own + ' OR EXISTS (SELECT 1 FROM students request_student JOIN groups request_group ON request_group.id = request_student.group_id'
     + ' WHERE request_student.user_id = r.user_id AND request_group.' + (tutor ? 'tutor_user_id' : 'faculty_id') + ' = ' + p + '))';
 }
+
+/** Only the signed-in learner can submit academic work. Staff previews are read-only. */
+export function assessmentStudent(user: RecordActor, permission: 'grades.view' | 'exams.take'): number | null {
+  return user.actualRole === 'talaba' && user.primaryRole === 'talaba' && !user.isPreviewRole
+    && user.permissions.has(permission) ? scopeId(user.studentId) : null;
+}
+
+/** The placeholder and item alias are source-fixed; group membership is re-read from the database. */
+export function studentAssessmentSql(alias: 'a' | 'e', userRef = '$2', studentRef = '$3'): string {
+  return `${alias}.is_published = TRUE AND EXISTS (
+      SELECT 1 FROM students eligible_student
+      WHERE eligible_student.user_id = ${userRef} AND eligible_student.id = ${studentRef}
+        AND (${alias}.group_id IS NULL OR eligible_student.group_id = ${alias}.group_id)
+    )`;
+}
+
+export function assessmentStaff(user: RecordActor, permission: 'grades.manage' | 'exams.manage'): { all: boolean; owner: number } | null {
+  if (user.isPreviewRole || user.actualRole !== user.primaryRole || !user.permissions.has(permission)) return null;
+  if (['admin', 'superadmin'].includes(user.primaryRole)) return { all: true, owner: user.id };
+  if (user.primaryRole !== 'talaba') return { all: false, owner: user.id };
+  return null;
+}

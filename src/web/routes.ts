@@ -1,4 +1,4 @@
-import { academicScope, canUseAcademicTarget, mayReviewAcademicRequests, recordScopeSql, requestScopeSql, scopeId } from '../academic/record-scope.js';
+import { assessmentStaff, assessmentStudent, studentAssessmentSql, academicScope, canUseAcademicTarget, mayReviewAcademicRequests, recordScopeSql, requestScopeSql, scopeId } from '../academic/record-scope.js';
 import { isScopeLimitedLeadership } from './leadership-policy.js';
 import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
@@ -1016,6 +1016,9 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
   app.get('/courses', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
+    const learner = assessmentStudent(user, 'grades.view');
+    const staff = assessmentStaff(user, 'grades.manage');
+    if (!learner && !staff) return reply.code(403).send('Topshiriqlarni ko‘rishga ruxsat yo‘q.');
     const qObj = (req.query || {}) as { filter?: string; ok?: string; err?: string };
     const filter = String(qObj.filter || 'all').toLowerCase();
 
@@ -1029,14 +1032,14 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
          FROM assignments a
          JOIN subjects sub ON sub.id = a.subject_id
          LEFT JOIN submissions s ON s.assignment_id = a.id AND s.student_id = $1
-         WHERE a.is_published = TRUE
-           AND ($2::bigint IS NULL OR a.group_id IS NULL OR a.group_id = $2)
+         WHERE (${studentAssessmentSql('a', '$2', '$1')})
+           OR ($3::boolean AND ($4::boolean OR a.teacher_user_id = $2))
          ORDER BY a.due_at ASC NULLS LAST, a.created_at DESC LIMIT 80`,
-        [user.studentId ?? 0, user.primaryRole === 'talaba' ? user.groupId ?? null : null]
+        [learner, user.id, Boolean(staff), staff?.all ?? false]
       ),
       user.permissions.has('grades.manage') ? query<{ id: number; name: string }>('SELECT id, name FROM subjects ORDER BY name') : Promise.resolve({ rows: [] }),
       user.permissions.has('grades.manage') ? query<{ id: number; name: string }>('SELECT id, name FROM groups ORDER BY name') : Promise.resolve({ rows: [] }),
-      user.permissions.has('grades.manage')
+      staff
         ? query<{
             id: number; assignment_title: string; subject_name: string; student_name: string;
             content_text: string; file_id: string | null; status: string; score: string | null; max_score: string; submitted_at: Date;
@@ -1048,7 +1051,9 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
              JOIN subjects sub ON sub.id = a.subject_id
              JOIN students st ON st.id = s.student_id
              JOIN users u ON u.id = st.user_id
-             ORDER BY (s.status = 'submitted') DESC, s.submitted_at DESC LIMIT 40`
+             WHERE $1::boolean OR a.teacher_user_id = $2
+             ORDER BY (s.status = 'submitted') DESC, s.submitted_at DESC LIMIT 40`,
+            [staff.all, staff.owner]
           )
         : Promise.resolve({ rows: [] })
     ]);
@@ -1153,20 +1158,24 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
     const user = await requireAuth(req, reply);
     if (!user) return;
     if (!verifyCsrf(req, user)) return reply.code(403).send('CSRF xato');
-    if (!user.permissions.has('grades.manage')) return reply.code(403).send('Ruxsat yo‘q');
+    const staff = assessmentStaff(user, 'grades.manage');
+    if (!staff) return reply.code(403).send('Ruxsat yo‘q');
     const b = (req.body || {}) as { score?: string };
     const subId = Number(req.params.subId);
     const subRes = await query<{ id: number; assignment_id: number; student_id: number; subject_id: number; max_score: string }>(
       `SELECT s.id, s.assignment_id, s.student_id, a.subject_id, a.max_score::text
        FROM submissions s JOIN assignments a ON a.id = s.assignment_id
-       WHERE s.id = $1`,
-      [subId]
+       WHERE s.id = $1 AND ($2::boolean OR a.teacher_user_id = $3)`,
+      [subId, staff.all, staff.owner]
     );
     const sub = subRes.rows[0];
     if (!sub) return reply.redirect(`${bp}/courses?err=${encodeURIComponent('Topshiriq javobi topilmadi')}`);
     const score = Math.max(0, Math.min(Number(sub.max_score), Number(b.score || 0)));
     await withTransaction(async (client) => {
-      await client.query(`UPDATE submissions SET score = $1, status = 'graded', graded_by = $2, graded_at = NOW() WHERE id = $3`, [score, user.id, subId]);
+      const updated = await client.query(`UPDATE submissions s SET score = $1, status = 'graded', graded_by = $2, graded_at = NOW()
+        FROM assignments a WHERE s.id = $3 AND a.id = s.assignment_id AND ($4::boolean OR a.teacher_user_id = $2)`,
+        [score, user.id, subId, staff.all]);
+      if (!updated.rowCount) throw Object.assign(new Error('Topshiriq javobi topilmadi'), { statusCode: 404 });
       await client.query(
         `INSERT INTO grades (subject_id, student_id, control_type, source_type, source_id, score, max_score, comment, graded_by, graded_at)
          VALUES ($1, $2, 'current', 'assignment', $3, $4, $5, 'Topshiriq bahosi', $6, NOW())`,
@@ -1202,7 +1211,12 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
   app.post<{ Params: { id: string } }>('/courses/submit-form/:id', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
-    if (!user.studentId) return reply.code(403).send('Faqat talaba');
+    const studentId = assessmentStudent(user, 'grades.view');
+    if (!studentId) return reply.code(403).send('Faqat talaba');
+    const assignmentId = scopeId(req.params.id);
+    if (!assignmentId) return reply.code(404).send('Topshiriq topilmadi.');
+    const allowed = await query(`SELECT a.id FROM assignments a WHERE a.id = $1 AND ${studentAssessmentSql('a')}`, [assignmentId, user.id, studentId]);
+    if (!allowed.rows[0]) return reply.code(404).send('Topshiriq topilmadi.');
     let contentText = '';
     let fileId: string | null = null;
     let csrfVal = '';
@@ -1229,15 +1243,17 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
       contentText = String(b.contentText || '').slice(0, 8000);
     }
     if (contentText || fileId) {
-      await query(
+      const saved = await query(
         `INSERT INTO submissions (assignment_id, student_id, content_text, file_id, status)
-         VALUES ($1, $2, $3, $4, 'submitted')
+         SELECT a.id, $3::bigint, $4, $5, 'submitted' FROM assignments a
+         WHERE a.id = $1 AND ${studentAssessmentSql('a')}
          ON CONFLICT (assignment_id, student_id) DO UPDATE SET
            content_text = CASE WHEN EXCLUDED.content_text <> '' THEN EXCLUDED.content_text ELSE submissions.content_text END,
            file_id = COALESCE(EXCLUDED.file_id, submissions.file_id),
            submitted_at = NOW()`,
-        [Number(req.params.id), user.studentId, contentText, fileId]
+        [assignmentId, user.id, studentId, contentText, fileId]
       );
+      if (!saved.rowCount) return reply.code(404).send('Topshiriq topilmadi.');
     }
     return reply.redirect(`${bp}/courses`);
   });
@@ -2038,15 +2054,19 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
   app.get('/exams', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
+    const learner = assessmentStudent(user, 'exams.take');
+    const staff = assessmentStaff(user, 'exams.manage');
+    if (!learner && !staff) return reply.code(403).send('Testlarni ko‘rishga ruxsat yo‘q.');
     const q = (req.query || {}) as { ok?: string; err?: string };
     const [exams, subjects, groups] = await Promise.all([
       query<{ id: number; title: string; exam_type: string; duration_minutes: number; subject_name: string; q_cnt: string }>(
         `SELECT e.id, e.title, e.exam_type, e.duration_minutes, sub.name AS subject_name,
                 (SELECT COUNT(*)::text FROM questions q WHERE q.exam_id = e.id) AS q_cnt
          FROM exams e JOIN subjects sub ON sub.id = e.subject_id
-         WHERE ($1 = FALSE OR e.is_published = TRUE)
+         WHERE (${studentAssessmentSql('e', '$2', '$1')})
+           OR ($3::boolean AND ($4::boolean OR e.created_by = $2))
          ORDER BY e.created_at DESC LIMIT 50`,
-        [user.primaryRole === 'talaba']
+        [learner, user.id, Boolean(staff), staff?.all ?? false]
       ),
       user.permissions.has('exams.manage') ? query<{ id: number; name: string }>('SELECT id, name FROM subjects ORDER BY name') : Promise.resolve({ rows: [] }),
       user.permissions.has('exams.manage') ? query<{ id: number; name: string }>('SELECT id, name FROM groups ORDER BY name') : Promise.resolve({ rows: [] })
@@ -2141,22 +2161,29 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
     const user = await requireAuth(req, reply);
     if (!user) return;
     if (!verifyCsrf(req, user)) return reply.code(403).send('CSRF xato');
-    if (!user.studentId) return reply.code(403).send('Faqat talaba');
-    const examId = Number(req.params.id);
+    const studentId = assessmentStudent(user, 'exams.take');
+    if (!studentId) return reply.code(403).send('Faqat talaba');
+    const examId = scopeId(req.params.id);
+    if (!examId) return reply.code(404).send('Test topilmadi');
 
-    const ex = await query<{ id: number; title: string; duration_minutes: number; max_attempts: number }>('SELECT id, title, duration_minutes, max_attempts FROM exams WHERE id = $1 AND is_published = TRUE', [examId]);
+    const ex = await query<{ id: number; title: string; duration_minutes: number; max_attempts: number }>(`SELECT e.id, e.title, e.duration_minutes, e.max_attempts FROM exams e
+        WHERE e.id = $1 AND ${studentAssessmentSql('e')}
+          AND (e.starts_at IS NULL OR e.starts_at <= NOW()) AND (e.ends_at IS NULL OR e.ends_at > NOW())`, [examId, user.id, studentId]);
     if (!ex.rows[0]) return reply.code(404).send('Test topilmadi');
-    const cnt = await query<{ cnt: string }>('SELECT COUNT(*)::text AS cnt FROM exam_attempts WHERE exam_id = $1 AND student_id = $2', [examId, user.studentId]);
+    const cnt = await query<{ cnt: string }>('SELECT COUNT(*)::text AS cnt FROM exam_attempts WHERE exam_id = $1 AND student_id = $2', [examId, studentId]);
     const attemptNum = Number(cnt.rows[0]?.cnt || 0) + 1;
     if (attemptNum > ex.rows[0].max_attempts) return reply.code(400).send('Urinishlar limiti tugagan');
 
     const qs = await query<{ id: number; question_text: string; options_json: string[] }>('SELECT id, question_text, options_json FROM questions WHERE exam_id = $1 ORDER BY random()', [examId]);
     const att = await query<{ id: number }>(
       `INSERT INTO exam_attempts (exam_id, student_id, attempt_number, status, question_order, expires_at)
-       VALUES ($1, $2, $3, 'in_progress', $4::jsonb, NOW() + ($5 || ' minutes')::interval) RETURNING id`,
-      [examId, user.studentId, attemptNum, JSON.stringify(qs.rows.map((q) => q.id)), ex.rows[0].duration_minutes]
+       SELECT e.id, $3::bigint, $4::int, 'in_progress', $5::jsonb, LEAST(e.ends_at, NOW() + (e.duration_minutes || ' minutes')::interval)
+       FROM exams e WHERE e.id = $1 AND ${studentAssessmentSql('e')}
+         AND (e.starts_at IS NULL OR e.starts_at <= NOW()) AND (e.ends_at IS NULL OR e.ends_at > NOW()) RETURNING id`,
+      [examId, user.id, studentId, attemptNum, JSON.stringify(qs.rows.map((q) => q.id))]
     );
 
+    if (!att.rows[0]) return reply.code(404).send('Test topilmadi');
     const bodyHtml = `<div class="card">
       <div class="section-head">
         <div><h2>${esc(ex.rows[0].title)} · ${ex.rows[0].duration_minutes} daqiqa</h2><p class="section-sub">Belgilangan javoblar avtomatik saqlab boriladi</p></div>
