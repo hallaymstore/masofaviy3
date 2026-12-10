@@ -1,3 +1,4 @@
+import { scopeId } from './record-scope.js';
 import ExcelJS from 'exceljs';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -24,6 +25,11 @@ export async function registerStructureRoutes(app: FastifyInstance): Promise<voi
   app.get('/api/academic/structure', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
+    if (user.isPreviewRole || user.actualRole !== user.primaryRole ||
+      !(['admin', 'superadmin'].includes(user.primaryRole) && user.permissions.has('structure.manage') ||
+        ['rektor', 'prorektor'].includes(user.primaryRole) && user.permissions.has('rector.audit'))) {
+      return reply.code(403).send({ ok: false, message: 'Universitet katalogiga ruxsat yo‘q.' });
+    }
     const [faculties, departments, groups, subjects, teachers] = await Promise.all([
       query('SELECT id, code, name, short_name FROM faculties WHERE is_active = TRUE ORDER BY name'),
       query('SELECT id, faculty_id, code, name FROM departments WHERE is_active = TRUE ORDER BY name'),
@@ -39,7 +45,7 @@ export async function registerStructureRoutes(app: FastifyInstance): Promise<voi
       ),
       query('SELECT id, code, name, credits, language FROM subjects WHERE is_active = TRUE ORDER BY name'),
       query(
-        `SELECT t.id, t.user_id, u.full_name, u.login, t.position, d.name AS department_name
+        `SELECT t.id, u.full_name, t.position, d.name AS department_name
          FROM teachers t
          JOIN users u ON u.id = t.user_id
          LEFT JOIN departments d ON d.id = t.department_id
@@ -183,19 +189,50 @@ export async function registerStructureRoutes(app: FastifyInstance): Promise<voi
     const params: unknown[] = [];
     const clauses = ['s.is_active = TRUE'];
 
-    if (user.primaryRole === 'talaba' && user.groupId) {
-      params.push(user.groupId);
-      clauses.push(`s.group_id = $${params.length}`);
-    } else if (user.primaryRole === 'oqituvchi' && user.teacherId) {
-      params.push(user.teacherId);
-      clauses.push(`s.teacher_id = $${params.length}`);
-    } else if (q.groupId) {
-      params.push(Number(q.groupId));
-      clauses.push(`s.group_id = $${params.length}`);
+    const refuse = () => reply.code(403).send({ ok: false, message: 'Jadvalni ko‘rishga ruxsat yo‘q.' });
+    if (user.isPreviewRole || user.actualRole !== user.primaryRole || !user.permissions.has('schedule.view')) return refuse();
+    const bind = (value: number) => '$' + params.push(value);
+    switch (user.primaryRole) {
+      case 'talaba': {
+        const id = scopeId(user.groupId);
+        if (!id) return refuse();
+        clauses.push('s.group_id = ' + bind(id));
+        break;
+      }
+      case 'oqituvchi': {
+        const id = scopeId(user.teacherId);
+        if (!id) return refuse();
+        clauses.push('s.teacher_id = ' + bind(id));
+        break;
+      }
+      case 'dekan':
+      case 'dekan_orinbosari': {
+        const id = scopeId(user.facultyId);
+        if (!id) return refuse();
+        clauses.push('g.faculty_id = ' + bind(id));
+        break;
+      }
+      case 'tyutor':
+        clauses.push('g.tutor_user_id = ' + bind(user.id));
+        break;
+      case 'admin':
+      case 'superadmin':
+      case 'rektor':
+      case 'prorektor':
+        break;
+      default:
+        return refuse();
+    }
+    if (q.groupId !== undefined) {
+      const groupId = scopeId(q.groupId);
+      if (!groupId) return reply.code(400).send({ ok: false, message: 'Guruh noto‘g‘ri.' });
+      clauses.push('s.group_id = ' + bind(groupId));
     }
 
     if (q.weekday) {
-      params.push(Number(q.weekday));
+      const weekday = scopeId(q.weekday);
+      if (!weekday || weekday > 7) return reply.code(400).send({ ok: false, message: 'Hafta kuni noto‘g‘ri.' });
+      params.push(weekday);
       clauses.push(`s.weekday = $${params.length}`);
     }
 
