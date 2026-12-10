@@ -146,36 +146,66 @@ export async function getStoredFile(fileId: string): Promise<StoredFile | null> 
   return res.rows[0] || null;
 }
 
-export function canAccessStoredFile(
-  user: { id: number; primaryRole: string; permissions: Set<string> },
-  file: StoredFile
-): boolean {
-  const admin = ['admin', 'superadmin', 'rektor', 'prorektor', 'dekan', 'dekan_orinbosari', 'kafedra_mudiri'].includes(user.primaryRole)
-    || user.permissions.has('admin.dashboard')
-    || user.permissions.has('monitoring.view');
-  if (file.access_scope === 'public') return true;
-  if (file.uploader_user_id === user.id || admin) return true;
+type FileActor = {
+  id: number; primaryRole: string; actualRole: string; isPreviewRole: boolean;
+  groupId?: number | null; facultyId?: number | null;
+  permissions: ReadonlySet<string>;
+};
+
+export async function canAccessStoredFile(user: FileActor, file: StoredFile): Promise<boolean> {
+  if (user.isPreviewRole || user.actualRole !== user.primaryRole) return false;
+  const role = user.primaryRole;
+  if (Number(file.uploader_user_id) === Number(user.id) && Number(user.id) > 0) return true;
+  if (['admin', 'superadmin'].includes(role) && user.permissions.has('users.manage')) return true;
   if (file.access_scope === 'private') return false;
 
-  switch (file.category) {
-    case 'assignment':
-    case 'submission':
-      return user.permissions.has('grades.view') || user.permissions.has('grades.manage')
-        || user.permissions.has('exams.take') || user.permissions.has('exams.manage');
-    case 'library':
-      return user.permissions.has('library.view') || user.permissions.has('library.manage');
-    case 'recording':
-      return user.permissions.has('live.join') || user.permissions.has('live.host');
-    case 'presentation':
-      return user.permissions.has('live.join') || user.permissions.has('live.host')
-        || user.permissions.has('attendance.view');
-    case 'import':
-      return user.permissions.has('structure.manage') || user.permissions.has('users.manage');
-    case 'avatar':
-      return true;
-    default:
-      return file.access_scope === 'authenticated' || file.access_scope === 'course';
+  const related = async (sql: string, args: unknown[]) => {
+    const res = await query<{ allowed: boolean }>('SELECT EXISTS (' + sql + ') AS allowed', args);
+    return res.rows[0]?.allowed === true;
+  };
+
+  if (file.category === 'submission') {
+    if (role === 'oqituvchi' && user.permissions.has('grades.manage')) {
+      return related(`SELECT 1 FROM submissions s JOIN assignments a ON a.id = s.assignment_id
+        WHERE s.file_id = $1 AND a.teacher_user_id = $2`, [file.id, user.id]);
+    }
+    if (['dekan', 'dekan_orinbosari'].includes(role) && user.facultyId && user.permissions.has('attendance.manage')) {
+      return related(`SELECT 1 FROM student_requests r JOIN students st ON st.user_id = r.user_id
+        JOIN groups g ON g.id = st.group_id WHERE r.file_id = $1 AND g.faculty_id = $2`, [file.id, user.facultyId]);
+    }
+    return false;
   }
+  if (file.category === 'assignment') {
+    if (role === 'oqituvchi' && user.permissions.has('grades.manage')) {
+      return related('SELECT 1 FROM assignments WHERE attachment_file_id = $1 AND teacher_user_id = $2', [file.id, user.id]);
+    }
+    if (role === 'talaba' && user.groupId && user.permissions.has('grades.view')) {
+      return related(`SELECT 1 FROM assignments WHERE attachment_file_id = $1 AND is_published = TRUE
+        AND (group_id IS NULL OR group_id = $2)`, [file.id, user.groupId]);
+    }
+    return false;
+  }
+  if (file.category === 'recording') {
+    if (role === 'oqituvchi' && user.permissions.has('live.host')) {
+      return related('SELECT 1 FROM recordings WHERE file_id = $1 AND teacher_user_id = $2 AND status = \'ready\'', [file.id, user.id]);
+    }
+    if (role === 'talaba' && user.groupId && user.permissions.has('live.join')) {
+      return related('SELECT 1 FROM recordings WHERE file_id = $1 AND group_id = $2 AND status = \'ready\'', [file.id, user.groupId]);
+    }
+    return false;
+  }
+  if (file.category === 'presentation') {
+    if (role === 'talaba' && user.groupId && user.permissions.has('attendance.view')) {
+      return related(`SELECT 1 FROM classroom_presentations p JOIN schedules sc ON sc.id = p.schedule_id
+        WHERE p.file_id = $1 AND p.status = 'presented' AND sc.group_id = $2`, [file.id, user.groupId]);
+    }
+    return false;
+  }
+  if (file.category === 'library') {
+    return file.access_scope === 'public' || user.permissions.has('library.view') || user.permissions.has('library.manage');
+  }
+  // Any unresolved, unclassified or administrative upload remains owner-only.
+  return false;
 }
 
 function safeDispositionName(name: string): string {
@@ -189,7 +219,7 @@ export async function registerFileRoutes(app: FastifyInstance): Promise<void> {
 
     const file = await getStoredFile(req.params.id);
     if (!file) return reply.code(404).send({ ok: false, message: 'Fayl topilmadi' });
-    if (!canAccessStoredFile(user, file)) return reply.code(403).send({ ok: false, message: 'Bu faylni ko‘rish uchun ruxsat yo‘q' });
+    if (!await canAccessStoredFile(user, file)) return reply.code(403).send({ ok: false, message: 'Bu faylni ko‘rish uchun ruxsat yo‘q' });
 
     const absolutePath = path.resolve(config.storageRoot, ...file.storage_path.split(/[\\/]/));
     const root = path.resolve(config.storageRoot) + path.sep;
