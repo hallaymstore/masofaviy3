@@ -1,4 +1,4 @@
-import { academicScope, canUseAcademicTarget, maySearchAccounts, recordScopeSql, requestScopeSql, scopeId } from './record-scope.js';
+import { assessmentStaff, assessmentStudent, studentAssessmentSql, academicScope, canUseAcademicTarget, maySearchAccounts, recordScopeSql, requestScopeSql, scopeId } from './record-scope.js';
 import ExcelJS from 'exceljs';
 import type { FastifyInstance } from 'fastify';
 import PDFDocument from 'pdfkit';
@@ -110,6 +110,9 @@ export async function registerLearningRoutes(app: FastifyInstance): Promise<void
     const user = await requireAuth(req, reply);
     if (!user) return;
 
+    const studentId = assessmentStudent(user, 'grades.view');
+    const staff = assessmentStaff(user, 'grades.manage');
+    if (!studentId && !staff) return reply.code(403).send({ ok: false, message: 'Topshiriqlarni ko‘rishga ruxsat yo‘q.' });
     const res = await query(
       `SELECT a.id, a.title, a.description, a.max_score, a.control_type, a.due_at, a.attachment_file_id,
               sub.name AS subject_name, g.name AS group_name, u.full_name AS teacher_name,
@@ -119,11 +122,11 @@ export async function registerLearningRoutes(app: FastifyInstance): Promise<void
        LEFT JOIN groups g ON g.id = a.group_id
        JOIN users u ON u.id = a.teacher_user_id
        LEFT JOIN submissions s ON s.assignment_id = a.id AND s.student_id = $1
-       WHERE a.is_published = TRUE
-         AND ($2::bigint IS NULL OR a.group_id IS NULL OR a.group_id = $2)
+       WHERE (${studentAssessmentSql('a', '$2', '$1')})
+          OR ($3::boolean AND ($4::boolean OR a.teacher_user_id = $2))
        ORDER BY a.created_at DESC
        LIMIT 100`,
-      [user.studentId ?? 0, user.primaryRole === 'talaba' ? user.groupId ?? null : null]
+      [studentId, user.id, Boolean(staff), staff?.all ?? false]
     );
     return { ok: true, assignments: res.rows };
   });
@@ -159,9 +162,12 @@ export async function registerLearningRoutes(app: FastifyInstance): Promise<void
     const user = await requireAuth(req, reply);
     if (!user) return;
     if (!verifyCsrf(req, user)) return reply.code(403).send({ ok: false, message: 'CSRF xato' });
-    if (!user.studentId) return reply.code(403).send({ ok: false, message: 'Faqat talabalar topshiriq yuboradi' });
-
-    const assignmentId = Number(req.params.id);
+    const studentId = assessmentStudent(user, 'grades.view');
+    if (!studentId) return reply.code(403).send({ ok: false, message: 'Faqat talabalar topshiriq yuboradi' });
+    const assignmentId = scopeId(req.params.id);
+    if (!assignmentId) return reply.code(404).send({ ok: false, message: 'Topshiriq topilmadi.' });
+    const allowed = await query(`SELECT a.id FROM assignments a WHERE a.id = $1 AND ${studentAssessmentSql('a')}`, [assignmentId, user.id, studentId]);
+    if (!allowed.rows[0]) return reply.code(404).send({ ok: false, message: 'Topshiriq topilmadi.' });
     let contentText = '';
     let fileId: string | null = null;
 
@@ -192,15 +198,17 @@ export async function registerLearningRoutes(app: FastifyInstance): Promise<void
 
     const res = await query<{ id: number }>(
       `INSERT INTO submissions (assignment_id, student_id, content_text, file_id, status, submitted_at)
-       VALUES ($1, $2, $3, $4, 'submitted', NOW())
+       SELECT a.id, $3::bigint, $4, $5, 'submitted', NOW()
+       FROM assignments a WHERE a.id = $1 AND ${studentAssessmentSql('a')}
        ON CONFLICT (assignment_id, student_id) DO UPDATE SET
          content_text = CASE WHEN EXCLUDED.content_text <> '' THEN EXCLUDED.content_text ELSE submissions.content_text END,
          file_id = COALESCE(EXCLUDED.file_id, submissions.file_id),
          status = 'submitted',
          submitted_at = NOW()
        RETURNING id`,
-      [assignmentId, user.studentId, contentText, fileId]
+      [assignmentId, user.id, studentId, contentText, fileId]
     );
+    if (!res.rows[0]) return reply.code(404).send({ ok: false, message: 'Topshiriq topilmadi.' });
     return { ok: true, submissionId: res.rows[0].id, fileId };
   });
 
@@ -208,7 +216,8 @@ export async function registerLearningRoutes(app: FastifyInstance): Promise<void
     const user = await requireAuth(req, reply);
     if (!user) return;
     if (!verifyCsrf(req, user)) return reply.code(403).send({ ok: false, message: 'CSRF xato' });
-    if (!user.permissions.has('grades.manage')) return reply.code(403).send({ ok: false, message: 'Ruxsat yo‘q' });
+    const staff = assessmentStaff(user, 'grades.manage');
+    if (!staff) return reply.code(403).send({ ok: false, message: 'Ruxsat yo‘q' });
 
     const parsed = z.object({
       score: z.coerce.number().min(0).max(100),
@@ -222,9 +231,9 @@ export async function registerLearningRoutes(app: FastifyInstance): Promise<void
         `UPDATE submissions s
          SET score = $1, feedback = $2, status = 'graded', graded_by = $3, graded_at = NOW()
          FROM assignments a
-         WHERE s.id = $4 AND a.id = s.assignment_id
+         WHERE s.id = $4 AND a.id = s.assignment_id AND ($5::boolean OR a.teacher_user_id = $3)
          RETURNING s.student_id, a.subject_id, a.max_score, a.control_type`,
-        [parsed.data.score, parsed.data.feedback, user.id, subId]
+        [parsed.data.score, parsed.data.feedback, user.id, subId, staff.all]
       );
       const row = subRes.rows[0];
       if (!row) throw Object.assign(new Error('Topshiriq javobi topilmadi'), { statusCode: 404 });
@@ -243,6 +252,9 @@ export async function registerLearningRoutes(app: FastifyInstance): Promise<void
   app.get('/api/exams', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
+    const studentId = assessmentStudent(user, 'exams.take');
+    const staff = assessmentStaff(user, 'exams.manage');
+    if (!studentId && !staff) return reply.code(403).send({ ok: false, message: 'Testlarni ko‘rishga ruxsat yo‘q.' });
     const res = await query(
       `SELECT e.id, e.title, e.exam_type, e.duration_minutes, e.max_attempts, e.passing_score, e.max_score, e.is_published,
               sub.name AS subject_name, g.name AS group_name,
@@ -250,10 +262,10 @@ export async function registerLearningRoutes(app: FastifyInstance): Promise<void
        FROM exams e
        JOIN subjects sub ON sub.id = e.subject_id
        LEFT JOIN groups g ON g.id = e.group_id
-       WHERE ($1 = FALSE OR e.is_published = TRUE)
-         AND ($2::bigint IS NULL OR e.group_id IS NULL OR e.group_id = $2)
+       WHERE (${studentAssessmentSql('e', '$2', '$1')})
+         OR ($3::boolean AND ($4::boolean OR e.created_by = $2))
        ORDER BY e.created_at DESC LIMIT 100`,
-      [user.primaryRole === 'talaba', user.primaryRole === 'talaba' ? user.groupId ?? null : null]
+      [studentId, user.id, Boolean(staff), staff?.all ?? false]
     );
     return { ok: true, exams: res.rows };
   });
@@ -305,19 +317,22 @@ export async function registerLearningRoutes(app: FastifyInstance): Promise<void
     const user = await requireAuth(req, reply);
     if (!user) return;
     if (!verifyCsrf(req, user)) return reply.code(403).send({ ok: false, message: 'CSRF xato' });
-    if (!user.studentId) return reply.code(403).send({ ok: false, message: 'Faqat talabalar test topshiradi' });
-
-    const examId = Number(req.params.id);
+    const studentId = assessmentStudent(user, 'exams.take');
+    if (!studentId) return reply.code(403).send({ ok: false, message: 'Faqat talabalar test topshiradi' });
+    const examId = scopeId(req.params.id);
+    if (!examId) return reply.code(404).send({ ok: false, message: 'Test topilmadi yoki yopiq' });
     const exRes = await query<{ id: number; duration_minutes: number; max_attempts: number; is_published: boolean; shuffle_questions: boolean }>(
-      'SELECT id, duration_minutes, max_attempts, is_published, shuffle_questions FROM exams WHERE id = $1 LIMIT 1',
-      [examId]
+      `SELECT e.id, e.duration_minutes, e.max_attempts, e.is_published, e.shuffle_questions FROM exams e
+       WHERE e.id = $1 AND ${studentAssessmentSql('e')}
+         AND (e.starts_at IS NULL OR e.starts_at <= NOW()) AND (e.ends_at IS NULL OR e.ends_at > NOW()) LIMIT 1`,
+      [examId, user.id, studentId]
     );
     const exam = exRes.rows[0];
     if (!exam || !exam.is_published) return reply.code(404).send({ ok: false, message: 'Test topilmadi yoki yopiq' });
 
     const attCountRes = await query<{ cnt: string }>(
       'SELECT COUNT(*)::text AS cnt FROM exam_attempts WHERE exam_id = $1 AND student_id = $2',
-      [examId, user.studentId]
+      [examId, studentId]
     );
     const attemptNumber = Number(attCountRes.rows[0]?.cnt || 0) + 1;
     if (attemptNumber > exam.max_attempts) {
@@ -339,11 +354,14 @@ export async function registerLearningRoutes(app: FastifyInstance): Promise<void
     const order = questions.map((q) => q.id);
     const attRes = await query<{ id: number; expires_at: Date }>(
       `INSERT INTO exam_attempts (exam_id, student_id, attempt_number, status, question_order, expires_at)
-       VALUES ($1, $2, $3, 'in_progress', $4::jsonb, NOW() + ($5 || ' minutes')::interval)
+       SELECT e.id, $3::bigint, $4::int, 'in_progress', $5::jsonb, LEAST(e.ends_at, NOW() + (e.duration_minutes || ' minutes')::interval)
+       FROM exams e WHERE e.id = $1 AND ${studentAssessmentSql('e')}
+         AND (e.starts_at IS NULL OR e.starts_at <= NOW()) AND (e.ends_at IS NULL OR e.ends_at > NOW())
        RETURNING id, expires_at`,
-      [examId, user.studentId, attemptNumber, JSON.stringify(order), exam.duration_minutes]
+      [examId, user.id, studentId, attemptNumber, JSON.stringify(order)]
     );
 
+    if (!attRes.rows[0]) return reply.code(404).send({ ok: false, message: 'Test topilmadi yoki yopiq' });
     return {
       ok: true,
       attemptId: attRes.rows[0].id,
