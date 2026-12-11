@@ -1,3 +1,4 @@
+import { matchName, planPublicStructure, programPair } from '../hemis/public-structure-plan.js';
 import { scopeId } from './record-scope.js';
 import ExcelJS from 'exceljs';
 import type { FastifyInstance } from 'fastify';
@@ -131,53 +132,77 @@ export async function registerStructureRoutes(app: FastifyInstance): Promise<voi
     return { ok: true, subject: res.rows[0] };
   });
 
-  // Sync official public faculties from HEMIS (zero token needed)
+  // Public institution structure only. Never touch identities, groups or existing bindings.
   app.post('/api/academic/sync-hemis-public', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
     if (!verifyCsrf(req, user)) return reply.code(403).send({ ok: false, message: 'CSRF xato' });
-    if (!user.permissions.has('hemis.sync') && !user.permissions.has('structure.manage')) {
+    if (user.isPreviewRole || user.actualRole !== user.primaryRole ||
+        !['superadmin','admin'].includes(user.actualRole) ||
+        (!user.permissions.has('hemis.sync') && !user.permissions.has('structure.manage'))) {
       return reply.code(403).send({ ok: false, message: 'Ruxsat yo‘q' });
     }
+    const dryRun = (req.body as { dryRun?: unknown } | undefined)?.dryRun === true;
     const stats = await getHemisPublicStats(true);
-    let facultiesSynced = 0;
-    let programsSynced = 0;
-    await withTransaction(async (client) => {
-      const seenFac = new Map<string, number>();
-      for (const sp of stats.specialties) {
-        let facId: number | null = null;
-        if (sp.facultyId && sp.facultyName) {
-          const fKey = `hemis-fac-${sp.facultyId}`;
-          if (seenFac.has(fKey)) {
-            facId = seenFac.get(fKey)!;
-          } else {
-            const fRes = await client.query<{ id: number }>(
-              `INSERT INTO faculties (code, hemis_id, name, is_active, updated_at)
-               VALUES ($1, $2, $3, TRUE, NOW())
-               ON CONFLICT (hemis_id) DO UPDATE SET name = EXCLUDED.name, updated_at = NOW()
-               RETURNING id`,
-              [fKey, fKey, sp.facultyName]
-            );
-            facId = fRes.rows[0].id;
-            seenFac.set(fKey, facId);
-            facultiesSynced++;
-          }
+    if (!stats.ok || String(stats.profile?.code) !== '538' || !stats.specialties.length || stats.specialties.length > 10000) {
+      return reply.code(502).send({ ok: false, message: 'QDTU HEMIS profili yoki yo‘nalishlar ro‘yxati tasdiqlanmadi. Baza o‘zgarmadi.' });
+    }
+    const source = planPublicStructure(stats.specialties);
+    let facultiesSynced = 0, programsSynced = 0, alreadyPresent = 0, skippedExisting = 0;
+    await withTransaction(async client => {
+      if (dryRun) await client.query('SET TRANSACTION READ ONLY');
+      else await client.query('SELECT pg_advisory_xact_lock(538, 3011)');
+      type FacultyRow = {id: string | number; code: string | null; hemis_id: string | null; name: string; is_active: boolean};
+      const faculties = (await client.query<FacultyRow>('SELECT id, code, hemis_id, name, is_active FROM faculties')).rows;
+      const matches = new Map<string, string | number>();
+      for (const f of source.faculties) {
+        const exact = faculties.filter(db => f.aliases.includes(db.hemis_id ?? '') || f.aliases.includes(db.code ?? ''));
+        const possibleDuplicate = faculties.some(db => !exact.includes(db) && matchName(db.name) === matchName(f.name));
+        if (exact.length > 1 || possibleDuplicate || exact.some(db=>!db.is_active || (db.hemis_id && !f.aliases.includes(db.hemis_id)))) {
+          skippedExisting++;
+          continue;
         }
-        if (sp.name) {
-          const pKey = `hemis-prog-${sp.id || sp.code}`;
-          const deg = sp.degree.toLowerCase().includes('magistr') ? 'master' : 'bachelor';
-          await client.query(
-            `INSERT INTO academic_programs (faculty_id, code, hemis_id, name, degree_type)
-             VALUES ($1, $2, $3, $4, $5)
-             ON CONFLICT (hemis_id) DO UPDATE SET name = EXCLUDED.name, faculty_id = COALESCE(EXCLUDED.faculty_id, academic_programs.faculty_id)`,
-            [facId, sp.code || pKey, pKey, sp.name, deg]
-          );
-          programsSynced++;
+        if (exact[0]) {
+          matches.set(f.key, exact[0].id);
+          alreadyPresent++;
+          continue;
         }
+        if (dryRun) { matches.set(f.key, f.key); facultiesSynced++; continue; }
+        const added = await client.query<{ id: number }>(
+          `INSERT INTO faculties (code, hemis_id, name, is_active)
+           VALUES ($1,$1,$2,TRUE) ON CONFLICT DO NOTHING RETURNING id`, [f.key,f.name]);
+        if (added.rows[0]) { matches.set(f.key, added.rows[0].id); facultiesSynced++; }
+        else skippedExisting++;
+      }
+      type ProgramRow = { hemis_id: string | null; code: string; degree_type: string; faculty_id: string | number | null };
+      const existing = (await client.query<ProgramRow>('SELECT hemis_id, code, degree_type, faculty_id FROM academic_programs')).rows;
+      const byKey = new Map(existing.filter(e=>e.hemis_id).map(e=>[e.hemis_id,e]));
+      const byPair = new Map<string, ProgramRow[]>();
+      for (const e of existing) {
+        const k = programPair(e.code,e.degree_type);
+        const arr=byPair.get(k)??[];arr.push(e);byPair.set(k,arr);
+      }
+      for (const p of source.programs) {
+        const fac=matches.get(p.facultyKey);
+        if (fac===undefined) { skippedExisting++; continue; }
+        const exact=byKey.get(p.key);
+        const pair=byPair.get(programPair(p.code,p.degree))??[];
+        if (exact || pair.length) {
+          if (exact && pair.length===1 && pair[0]===exact && String(exact.faculty_id)===String(fac)) alreadyPresent++;
+          else skippedExisting++;
+          continue;
+        }
+        if (dryRun) { programsSynced++; continue; }
+        const q = await client.query(
+          `INSERT INTO academic_programs (faculty_id, code, hemis_id, name, degree_type)
+           VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING id`, [fac,p.code,p.key,p.name,p.degree]);
+        if(q.rows.length) programsSynced++;
+        else skippedExisting++;
       }
     });
-    await writeAuditLog({ actorUserId: user.id, action: 'HEMIS_PUBLIC_SYNC', details: { facultiesSynced, programsSynced } });
-    return { ok: true, facultiesSynced, programsSynced, hemisTotals: stats.totals };
+    const details = { dryRun, facultiesSynced, programsSynced, alreadyPresent, skippedSource: source.skippedSource, skippedExisting };
+    if(!dryRun)await writeAuditLog({ actorUserId: user.id, action: 'HEMIS_PUBLIC_SYNC', details });
+    return { ok:true,...details,hemisTotals:stats.totals };
   });
 
   // Schedules with teacher + group + time conflict detection

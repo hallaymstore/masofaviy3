@@ -3295,7 +3295,7 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
     if (res.statusCode >= 400) {
       return reply.redirect(`${bp}/manage?err=${encodeURIComponent(j?.message || 'HEMIS sinxronlash xatosi')}`);
     }
-    return reply.redirect(`${bp}/manage?ok=${encodeURIComponent(`Sinxronlandi: ${j.facultiesSynced} fakultet, ${j.programsSynced} yo‘nalish`)}`);
+    return reply.redirect(`${bp}/manage?ok=${encodeURIComponent(`Qo‘shildi: ${j.facultiesSynced} fakultet, ${j.programsSynced} yo‘nalish. Mavjud: ${j.alreadyPresent ?? 0}. O‘tkazildi: ${(j.skippedSource ?? 0) + (j.skippedExisting ?? 0)}.`)}`);
   });
 
   app.post('/manage/faculty-form', async (req, reply) => {
