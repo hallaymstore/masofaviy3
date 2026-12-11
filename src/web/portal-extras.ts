@@ -1,3 +1,5 @@
+import { isPersonalPanel } from '../auth/panel-context.js';
+import { scopeId } from '../academic/record-scope.js';
 import { isScopeLimitedLeadership } from './leadership-policy.js';
 import crypto from 'node:crypto';
 import ExcelJS from 'exceljs';
@@ -47,6 +49,7 @@ export async function registerPortalExtraRoutes(app: FastifyInstance): Promise<v
   app.get('/subjects', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
+    if (!isPersonalPanel(user)) return reply.code(403).send('Shaxsiy fanlar faqat talaba va o‘qituvchi kabinetida ochiladi.');
     const isStudent = user.primaryRole === 'talaba';
     const isTeacher = user.primaryRole === 'oqituvchi';
 
@@ -59,21 +62,21 @@ export async function registerPortalExtraRoutes(app: FastifyInstance): Promise<v
                 (SELECT string_agg(DISTINCT u.full_name, ', ')
                  FROM schedules sc JOIN teachers t ON t.id = sc.teacher_id JOIN users u ON u.id = t.user_id
                  WHERE sc.subject_id = sub.id AND sc.is_active = TRUE
-                   AND ($1::bigint IS NULL OR sc.group_id = $1)) AS teachers,
-                (SELECT COUNT(*)::text FROM assignments a WHERE a.subject_id = sub.id AND a.is_published = TRUE AND ($1::bigint IS NULL OR a.group_id IS NULL OR a.group_id = $1)) AS tasks_cnt,
-                (SELECT COUNT(*)::text FROM recordings r WHERE r.subject_id = sub.id AND ($1::bigint IS NULL OR r.group_id IS NULL OR r.group_id = $1)) AS rec_cnt,
+                   AND ($1::bigint IS NULL OR sc.group_id = $1) AND ($2::bigint IS NULL OR sc.teacher_id = $2)) AS teachers,
+                (SELECT COUNT(*)::text FROM assignments a WHERE a.subject_id = sub.id AND a.is_published = TRUE AND ($1::bigint IS NULL OR a.group_id IS NULL OR a.group_id = $1) AND ($2::bigint IS NULL OR a.teacher_user_id = $4)) AS tasks_cnt,
+                (SELECT COUNT(*)::text FROM recordings r WHERE r.subject_id = sub.id AND r.status = 'ready' AND ($1::bigint IS NULL OR r.group_id IS NULL OR r.group_id = $1) AND ($2::bigint IS NULL OR r.teacher_user_id = $4)) AS rec_cnt,
                 (SELECT COUNT(*)::text FROM library_resources lr WHERE lr.subject_id = sub.id) AS lib_cnt,
                 (SELECT COUNT(*)::text FROM schedules sc2 WHERE sc2.subject_id = sub.id AND sc2.is_active = TRUE AND ($1::bigint IS NULL OR sc2.group_id = $1) AND ($2::bigint IS NULL OR sc2.teacher_id = $2)) AS sched_cnt
          FROM subjects sub
          WHERE sub.is_active = TRUE
            AND (
-             ($1::bigint IS NULL AND $2::bigint IS NULL)
-             OR EXISTS(SELECT 1 FROM schedules sc3 WHERE sc3.subject_id = sub.id AND sc3.is_active = TRUE AND ($1::bigint IS NULL OR sc3.group_id = $1) AND ($2::bigint IS NULL OR sc3.teacher_id = $2))
+             EXISTS(SELECT 1 FROM schedules sc3 WHERE sc3.subject_id = sub.id AND sc3.is_active = TRUE AND ($1::bigint IS NULL OR sc3.group_id = $1) AND ($2::bigint IS NULL OR sc3.teacher_id = $2))
              OR EXISTS(SELECT 1 FROM grades gr WHERE gr.subject_id = sub.id AND gr.student_id = $3)
-             OR EXISTS(SELECT 1 FROM enrollments en WHERE en.subject_id = sub.id AND ($3::bigint = 0 OR en.student_id = $3))
+             OR EXISTS(SELECT 1 FROM enrollments en WHERE en.subject_id = sub.id AND en.student_id = $3)
+             OR ($2::bigint > 0 AND EXISTS(SELECT 1 FROM assignments own_assignment WHERE own_assignment.subject_id = sub.id AND own_assignment.teacher_user_id = $4))
            )
          ORDER BY sub.name LIMIT 100`,
-        [isStudent ? user.groupId ?? 0 : null, isTeacher ? user.teacherId ?? 0 : null, user.studentId ?? 0]
+        [isStudent ? scopeId(user.groupId) ?? 0 : null, isTeacher ? scopeId(user.teacherId) ?? 0 : null, user.studentId ?? 0, user.id]
       ),
       isStudent && user.studentId ? computeStudentGpaSummary(user.studentId).catch(() => null) : Promise.resolve(null)
     ]);
@@ -120,8 +123,23 @@ export async function registerPortalExtraRoutes(app: FastifyInstance): Promise<v
   app.get<{ Params: { id: string } }>('/subjects/:id', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
-    const subjectId = Number(req.params.id);
-    const subjRes = await query<{ id: number; code: string; name: string; credits: number }>('SELECT id, code, name, credits FROM subjects WHERE id = $1', [subjectId]);
+    if (!isPersonalPanel(user)) return reply.code(403).send('Shaxsiy fanlar faqat talaba va o‘qituvchi kabinetida ochiladi.');
+    const subjectId = scopeId(req.params.id);
+    if (!subjectId) return reply.code(404).send('Fan topilmadi');
+    const isStudent = user.primaryRole === 'talaba';
+    const groupId = isStudent ? scopeId(user.groupId) ?? 0 : null;
+    const teacherId = !isStudent ? scopeId(user.teacherId) ?? 0 : null;
+    const ownerId = isStudent ? null : user.id;
+    const subjectParams = [subjectId, groupId, teacherId, user.studentId ?? 0, ownerId];
+    const subjRes = await query<{ id: number; code: string; name: string; credits: number }>(
+      `SELECT sub.id, sub.code, sub.name, sub.credits FROM subjects sub
+       WHERE sub.id = $1 AND sub.is_active = TRUE AND (
+         EXISTS (SELECT 1 FROM schedules scoped WHERE scoped.subject_id = sub.id AND scoped.is_active = TRUE
+           AND ($2::bigint IS NULL OR scoped.group_id = $2) AND ($3::bigint IS NULL OR scoped.teacher_id = $3))
+         OR EXISTS (SELECT 1 FROM grades scoped_grade WHERE scoped_grade.subject_id = sub.id AND scoped_grade.student_id = $4)
+         OR EXISTS (SELECT 1 FROM enrollments scoped_enrollment WHERE scoped_enrollment.subject_id = sub.id AND scoped_enrollment.student_id = $4)
+         OR ($3::bigint > 0 AND EXISTS (SELECT 1 FROM assignments own_assignment WHERE own_assignment.subject_id = sub.id AND own_assignment.teacher_user_id = $5))
+       )`, subjectParams);
     const subj = subjRes.rows[0];
     if (!subj) return reply.code(404).send('Fan topilmadi');
 
@@ -131,9 +149,9 @@ export async function registerPortalExtraRoutes(app: FastifyInstance): Promise<v
                 s.room, s.lesson_type, u.full_name AS teacher_name, g.name AS group_name
          FROM schedules s JOIN teachers t ON t.id = s.teacher_id JOIN users u ON u.id = t.user_id JOIN groups g ON g.id = s.group_id
          WHERE s.subject_id = $1 AND s.is_active = TRUE
-           AND ($2::bigint IS NULL OR s.group_id = $2)
+           AND ($2::bigint IS NULL OR s.group_id = $2) AND ($3::bigint IS NULL OR s.teacher_id = $3)
          ORDER BY s.weekday, s.start_time`,
-        [subjectId, user.primaryRole === 'talaba' ? user.groupId ?? 0 : null]
+        [subjectId, groupId, teacherId]
       ),
       user.studentId
         ? query<{ score: string; max_score: string; control_type: string; source_type: string; graded_at: Date | null; created_at: Date }>(
@@ -147,15 +165,17 @@ export async function registerPortalExtraRoutes(app: FastifyInstance): Promise<v
         `SELECT id, title, description, max_score::text, due_at, source
          FROM assignments WHERE subject_id = $1 AND is_published = TRUE
            AND ($2::bigint IS NULL OR group_id IS NULL OR group_id = $2)
+           AND ($3::bigint IS NULL OR teacher_user_id = $3)
          ORDER BY due_at ASC NULLS LAST, id DESC LIMIT 30`,
-        [subjectId, user.primaryRole === 'talaba' ? user.groupId ?? null : null]
+        [subjectId, groupId, ownerId]
       ),
       query<{ id: string; title: string; file_id: string | null; duration_seconds: number; created_at: Date }>(
         `SELECT id, title, file_id, duration_seconds, created_at FROM recordings
          WHERE subject_id = $1 AND status = 'ready'
            AND ($2::bigint IS NULL OR group_id IS NULL OR group_id = $2)
+           AND ($3::bigint IS NULL OR teacher_user_id = $3)
          ORDER BY created_at DESC LIMIT 20`,
-        [subjectId, user.primaryRole === 'talaba' ? user.groupId ?? 0 : null]
+        [subjectId, groupId, ownerId]
       ),
       query<{ title: string; author: string; resource_type: string; file_id: string | null; external_url: string }>(
         `SELECT title, author, resource_type, file_id, external_url FROM library_resources WHERE subject_id = $1 ORDER BY created_at DESC LIMIT 20`,

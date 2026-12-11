@@ -3,14 +3,13 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { config } from '../config.js';
 import { query, withTransaction } from '../db/pool.js';
 import { computeCsrfToken, randomToken, safeEqual, sha256Hex } from '../security/crypto.js';
-import { ALL_ROLES, getRolePermissions, getUserPermissions } from '../security/rbac.js';
-import { mayPreviewRole, readRolePreview } from './role-preview.js';
+import { getUserPermissions } from '../security/rbac.js';
+import { accountPanelContext } from './panel-context.js';
 
 export const SESSION_COOKIE = 'm3_session';
 export const CSRF_COOKIE = 'm3_csrf';
 export const PROFILE_COOKIE = 'm3_profile';
 export const VIEW_ROLE_COOKIE = 'm3_view_role';
-const PREVIEW_ROLES = new Set<string>(ALL_ROLES.map(({ code }) => code));
 
 function disableAuthCaching(reply: FastifyReply): void {
   reply.header('Cache-Control', 'no-store, private');
@@ -185,13 +184,6 @@ export async function loadAuthUser(req: FastifyRequest): Promise<AuthUser | null
   const realPermissions = await getUserPermissions(row.user_id, row.primary_role);
   const csrfToken = computeCsrfToken(rawToken, row.csrf_secret);
 
-  const requestedViewRole = mayPreviewRole(row.primary_role, realPermissions.has('panel.switch'))
-    ? readRolePreview(String(req.cookies?.[VIEW_ROLE_COOKIE] || ''), row.session_id, row.csrf_secret, PREVIEW_ROLES)
-    : null;
-  const effectiveRole = requestedViewRole ?? row.primary_role;
-  const canSwitch = effectiveRole !== row.primary_role;
-  const permissions = canSwitch ? await getRolePermissions(effectiveRole) : realPermissions;
-
   const qMode = String((req.query as Record<string, unknown>)?.mode || '').toLowerCase();
   const cookieProfile = req.cookies?.[PROFILE_COOKIE];
   const requestedProfile: 'lite' | 'standard' | null =
@@ -209,9 +201,7 @@ export async function loadAuthUser(req: FastifyRequest): Promise<AuthUser | null
     id: row.user_id,
     login: row.login,
     fullName: row.full_name,
-    primaryRole: effectiveRole,
-    actualRole: row.primary_role,
-    isPreviewRole: Boolean(canSwitch),
+    ...accountPanelContext(row),
     authSource: row.auth_source,
     mfaEnabled: row.mfa_enabled,
     mfaVerified: row.mfa_verified,
@@ -219,11 +209,7 @@ export async function loadAuthUser(req: FastifyRequest): Promise<AuthUser | null
     csrfSecret: row.csrf_secret,
     csrfToken,
     deviceProfile: effectiveDeviceProfile,
-    studentId: row.student_id,
-    teacherId: row.teacher_id,
-    groupId: row.group_id,
-    facultyId: row.scope_faculty_id ?? row.student_faculty_id ?? row.teacher_faculty_id,
-    permissions
+    permissions: realPermissions
   };
 }
 

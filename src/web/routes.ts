@@ -1,3 +1,4 @@
+import { panelScheduleScope, panelScheduleSql } from '../academic/panel-scope.js';
 import { renderRoomLabTools } from './live-lab-renderer.js';
 import { renderLectureWhiteboard } from './lecture-whiteboard-renderer.js';
 import { sandboxLabHeaders } from './lab-routes.js';
@@ -18,7 +19,8 @@ import {
   verifyCsrf,
   VIEW_ROLE_COOKIE
 } from '../auth/session.js';
-import { encodeRolePreview } from '../auth/role-preview.js';
+import { mayPreviewRole } from '../auth/role-preview.js';
+import { PANEL_DEMOS, demoTab, panelDemo, renderPanelDemonstration, runDemoExample } from './panel-demonstration.js';
 import { config } from '../config.js';
 import { query, withTransaction } from '../db/pool.js';
 import {
@@ -160,24 +162,41 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
     return reply.redirect(`${bp}/login`);
   });
 
+  // Compatibility with old clients. Never turn an administrator session into a learner session.
   app.post('/auth/switch-view-role', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
-    if (!verifyCsrf(req, user)) return reply.code(403).send('CSRF xato');
-    if (user.actualRole !== 'superadmin' && user.actualRole !== 'admin') {
-      return reply.code(403).send('Rol ko‘rinishini almashtirish ruxsati yo‘q');
+    if (!verifyCsrf(req, user) || !mayPreviewRole(user.actualRole, user.permissions.has('panel.switch'))) {
+      return reply.code(403).send('Namuna kabinetiga ruxsat yo‘q.');
     }
-    const b = (req.body || {}) as { viewRole?: string };
-    const target = String(b.viewRole || '').trim();
-    const valid = ALL_ROLES.some((r) => r.code === target);
-    if (!valid || target === user.actualRole) {
-      reply.clearCookie(VIEW_ROLE_COOKIE, { path: '/' });
-    } else {
-      const secure = config.isProd && config.publicBaseUrl.startsWith('https://');
-      reply.setCookie(VIEW_ROLE_COOKIE, encodeRolePreview(target, user.sessionId, user.csrfSecret), { path: '/', httpOnly: true, secure, sameSite: 'lax', maxAge: 14400 });
+    reply.clearCookie(VIEW_ROLE_COOKIE, { path: '/' });
+    const target = (req.body as { viewRole?: unknown } | undefined)?.viewRole;
+    return reply.redirect(panelDemo(target) ? `${bp}/panel-demo/${encodeURIComponent(String(target))}` : `${bp}/`, 303);
+  });
+
+  app.route<{ Params: { role: string }; Querystring: { tab?: string }; Body: { value?: unknown } }>({
+    method: ['GET', 'POST'],
+    url: '/panel-demo/:role',
+    handler: async (req, reply) => {
+      const user = await requireAuth(req, reply);
+      if (!user) return;
+      if (!mayPreviewRole(user.actualRole, user.permissions.has('panel.switch'))) {
+        return reply.code(403).send('Namuna kabinetiga ruxsat yo‘q.');
+      }
+      const { role } = req.params;
+      const page = demoTab(req.query.tab);
+      if (!panelDemo(role) || page === null) return reply.code(404).send('Namuna kabineti topilmadi.');
+      let exampleResult: string | undefined;
+      if (req.method === 'POST') {
+        if (!verifyCsrf(req, user)) return reply.code(403).send('CSRF xato');
+        const result = runDemoExample(role, page, req.body?.value);
+        if (result === null) return reply.code(400).send('Namuna qiymati noto‘g‘ri.');
+        exampleResult = result;
+      }
+      return reply.type('text/html; charset=utf-8').send(renderPanelDemonstration({
+        role, page, basePath: bp, csrfToken: user.csrfToken, exampleResult
+      }));
     }
-    await writeAuditLog({ actorUserId: user.id, action: 'ROLE_VIEW_SWITCH', details: { toRole: target } });
-    return reply.redirect(`${bp}/`);
   });
 
   // ---- Role-Specific Dashboards ----
@@ -271,15 +290,12 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
           </div>
         </div>
 
+        ${mayPreviewRole(user.actualRole, user.permissions.has('panel.switch')) ? `
         <div class="card">
-          <div class="section-head">
-            <div><h3>Istalgan rol paneliga kirib tekshirish</h3><p class="section-sub">Superadmin/Admin sifatida talaba, o‘qituvchi, dekan, rektor yoki kutubxonachi interfeysini darhol ko‘ring</p></div>
-          </div>
-          <form method="post" action="${bp}/auth/switch-view-role" class="filter-pills" style="margin:0">
-            <input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">
-            ${ALL_ROLES.filter((r) => r.code !== user.actualRole).map((r) => `<button type="submit" name="viewRole" value="${esc(r.code)}" class="pill" style="cursor:pointer">${esc(r.label)} paneli →</button>`).join('')}
-          </form>
-        </div>
+          <div class="section-head"><div><h3>Namuna kabinetlariga tashrif</h3><p class="section-sub">Administrator sessiyasi o‘zgarmaydi; boshqa kabinetlar faqat sun’iy misollar bilan ochiladi.</p></div></div>
+          <div class="filter-pills">${Object.entries(PANEL_DEMOS).map(([code, demo]) =>
+            `<a class="pill" href="${bp}/panel-demo/${code}">${esc(demo.name)}</a>`).join('')}</div>
+        </div>` : ''}
 
         <div class="grid grid-2">
           ${renderSvgBarChart('Fakultetlar bo‘yicha talabalar', a.byFaculty.map((f) => ({ label: f.name, value: f.students })))}
@@ -566,7 +582,11 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
   app.get('/schedule', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
+    const scope = panelScheduleScope(user);
+    if (!scope) return reply.code(403).send('Jadvalni ko‘rishga ruxsat yo‘q.');
     await syncAutoLessonsAndLifecycle().catch(() => {});
+    const scheduleParams: unknown[] = [];
+    const schedulePredicate = panelScheduleSql(scope, false, scheduleParams);
     const qObj = (req.query || {}) as { day?: string };
     const todayWd = localTodayWeekday();
     const dayFilter = String(qObj.day || 'all').toLowerCase();
@@ -594,10 +614,9 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
        LEFT JOIN live_rooms lr_act ON lr_act.schedule_id = s.id AND lr_act.status = 'active'
        LEFT JOIN lessons l_today ON l_today.schedule_id = s.id AND l_today.lesson_date = CURRENT_DATE
        WHERE s.is_active = TRUE
-         AND ($1::bigint IS NULL OR s.group_id = $1)
-         AND ($2::bigint IS NULL OR s.teacher_id = $2 OR ssub.substitute_teacher_id = $2)
+         AND ${schedulePredicate}
        ORDER BY s.weekday, s.start_time LIMIT 250`,
-      [user.primaryRole === 'talaba' ? user.groupId ?? 0 : null, user.primaryRole === 'oqituvchi' ? user.teacherId ?? 0 : null]
+      scheduleParams
     );
 
     const byDay = new Map<number, typeof rows.rows>();
@@ -624,6 +643,8 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
 
     let historyHtml = '';
     if (dayFilter === 'history') {
+      const historyParams: unknown[] = [user.primaryRole === 'talaba' ? scopeId(user.studentId) ?? 0 : 0];
+      const historyPredicate = panelScheduleSql(scope, true, historyParams);
       const histRes = await query<{
         lesson_date: Date; schedule_id: number | null; topic: string; execution_mode: string;
         teacher_active_seconds: number; subject_name: string; group_name: string; teacher_name: string;
@@ -633,7 +654,7 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
                 sub.name AS subject_name, g.name AS group_name, u.full_name AS teacher_name,
                 to_char(sc.start_time, 'HH24:MI') AS start_hhmm,
                 (SELECT a.status FROM attendance a
-                 WHERE a.student_id = $3 AND a.attendance_date = l.lesson_date
+                 WHERE a.student_id = $1 AND a.attendance_date = l.lesson_date
                    AND (a.lesson_id = l.id OR a.schedule_id = l.schedule_id OR a.subject_id = l.subject_id)
                  LIMIT 1) AS my_att_status
          FROM lessons l
@@ -643,11 +664,10 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
          JOIN users u ON u.id = t.user_id
          LEFT JOIN schedules sc ON sc.id = l.schedule_id
          WHERE l.lesson_date < CURRENT_DATE
-           AND ($1::bigint IS NULL OR l.group_id = $1)
-           AND ($2::bigint IS NULL OR l.teacher_id = $2)
+           AND ${historyPredicate}
          ORDER BY l.lesson_date DESC, sc.start_time ASC NULLS LAST
          LIMIT 180`,
-        [user.primaryRole === 'talaba' ? user.groupId ?? 0 : null, user.primaryRole === 'oqituvchi' ? user.teacherId ?? 0 : null, user.studentId ?? 0]
+        historyParams
       );
       historyHtml = `<div class="card">
         <div class="section-head">

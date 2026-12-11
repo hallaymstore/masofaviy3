@@ -1,3 +1,4 @@
+import { isPersonalPanel } from '../auth/panel-context.js';
 import { academicScope } from '../academic/academic-periods.js';
 import { isScopeLimitedLeadership } from './leadership-policy.js';
 import { isPublicAssistantStaff } from './public-assistant-policy.js';
@@ -266,8 +267,8 @@ export function buildNavGroups(user: AuthUser): NavGroup[] {
   }
 
   const learningItems: NavItem[] = [
-    { href: '/subjects', label: 'Mening fanlarim', ico: '▤', key: 'subjects' },
-    { href: '/schedule', label: 'Dars jadvali', ico: '▦', key: 'schedule' }
+    ...(isPersonalPanel(user) ? [{ href: '/subjects', label: 'Mening fanlarim', ico: '▤', key: 'subjects' }] : []),
+    ...(user.permissions.has('schedule.view') ? [{ href: '/schedule', label: isStudent ? 'Guruh jadvali' : isTeacher ? 'Dars jadvalim' : 'Tashkilot jadvali', ico: '▦', key: 'schedule' }] : [])
   ];
   if (academicScope(user)) learningItems.push({ href: '/academic-periods', label: 'Semestr va sessiyalar', ico: '◷', key: 'academic-periods' });
   if (isStudent || isTeacher || user.permissions.has('library.view') || user.permissions.has('live.join') || user.permissions.has('live.host')) {
@@ -283,14 +284,14 @@ export function buildNavGroups(user: AuthUser): NavGroup[] {
   if (isStudent || isTeacher || user.permissions.has('schedule.manage') || user.permissions.has('users.manage') || user.permissions.has('grades.manage')) {
     learningItems.push({ href: '/reminders', label: 'Vazifalar va eslatmalar', ico: '◷', key: 'reminders' });
   }
-  if (user.permissions.has('live.join') || user.permissions.has('live.host')) {
+  if (isPersonalPanel(user) && (user.permissions.has('live.join') || user.permissions.has('live.host'))) {
     learningItems.unshift({ href: '/live', label: 'Jonli darslar', ico: '◉', key: 'live' });
   }
-  if (isStudent || isTeacher || user.permissions.has('grades.manage')) {
+  if (isPersonalPanel(user)) {
     learningItems.push({ href: '/courses', label: 'Topshiriqlar', ico: '✎', key: 'courses' });
     learningItems.push({ href: '/recordings', label: 'Dars yozuvlari', ico: '▶', key: 'recordings' });
   }
-  groups.push({ title: 'O‘quv jarayoni', items: learningItems });
+  if (learningItems.length) groups.push({ title: isPersonalPanel(user) ? 'O‘quv jarayoni' : 'Akademik nazorat', items: learningItems });
 
   const assessItems: NavItem[] = [];
   if (user.permissions.has('attendance.view')) assessItems.push({ href: '/attendance', label: 'Davomat', ico: '✓', key: 'attendance' });
@@ -465,13 +466,6 @@ button,.btn{display:inline-block;font:inherit;font-weight:700;padding:7px 12px;b
         <b style="font-size:15px">${esc(opts.title)}</b>
       </div>
       <div class="topbar-right">
-        ${opts.user.actualRole === 'superadmin' || opts.user.actualRole === 'admin' ? `<form method="post" action="${bp}/auth/switch-view-role" style="display:flex;gap:4px;align-items:center;margin:0">
-          <input type="hidden" name="_csrf" value="${esc(opts.user.csrfToken)}">
-          <select name="viewRole" aria-label="Rol panelini ko‘rish" style="padding:4px 8px;font-size:12px;width:auto">
-            ${ALL_ROLES.map((r) => `<option value="${esc(r.code)}" ${r.code === opts.user.primaryRole ? 'selected' : ''}>${esc(r.label)}</option>`).join('')}
-          </select>
-          <button type="submit" class="btn btn-sm">O‘tish</button>
-        </form>` : ''}
         <span class="badge badge-teal">${esc(roleDisplay)}</span>
         <span style="font-weight:600;font-size:13px">${esc(opts.user.fullName)}</span>
         <a class="btn btn-sm" href="${bp}${activeHref}?mode=lite" title="Kuchsiz qurilmalar rejimi">Lite</a>
@@ -483,14 +477,6 @@ button,.btn{display:inline-block;font:inherit;font-weight:700;padding:7px 12px;b
       </div>
     </header>
     <main class="content-wrap">
-      ${opts.user.isPreviewRole ? `<div class="alert alert-ok" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-        <span>Siz hozir <b>${esc(opts.user.primaryRole)}</b> panelini ko‘rish rejimidasiz (asl rolingiz: <b>${esc(opts.user.actualRole)}</b>).</span>
-        <form method="post" action="${bp}/auth/switch-view-role" style="margin:0">
-          <input type="hidden" name="_csrf" value="${esc(opts.user.csrfToken)}">
-          <input type="hidden" name="viewRole" value="${esc(opts.user.actualRole)}">
-          <button type="submit" class="btn btn-sm btn-primary">Asl panelga qaytish</button>
-        </form>
-      </div>` : ''}
       ${flashHtml}
       ${opts.bodyHtml}
     </main>
