@@ -1455,3 +1455,34 @@ th { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.03em; color
 .reminder-card.is-complete { opacity:.72; }
 .reminder-card.is-complete p { text-decoration:line-through; }
 
+
+/* Enterprise density: preserve touch targets and dedicated classroom layouts. */
+@media (min-width: 901px) {
+  .app-shell { --sidebar-w: 216px; --radius: 4px; --shadow: none; }
+  .sidebar-collapsed .sidebar { width: 52px; }
+  .sidebar-head { padding: 8px 10px; gap: 6px; }
+  .sidebar-brand img { width: 30px; height: 30px; }
+  .nav-wrap { padding: 6px 6px 16px; }
+  .nav-group { margin-bottom: 3px; }
+  .nav-group summary { padding: 5px 7px; }
+  .nav-link { padding: 6px 8px; margin: 1px 0; font-size: 13px; border-radius: 3px; }
+  .topbar { height: 48px; padding: 0 12px; }
+  .content-wrap { padding: 12px 14px 24px; max-width: none; }
+  .card { padding: 10px 12px; margin-bottom: 8px; }
+  .grid { gap: 8px; }
+  .kpi { padding: 9px 12px; }
+  .kpi-val { font-size: 21px; }
+  .hero-banner { padding: 9px 12px; margin-bottom: 8px; background: var(--surface); }
+  .section-head { margin-bottom: 8px; padding-bottom: 6px; }
+  .item-grid, .day-grid { gap: 8px; }
+  .item-card { padding: 10px; gap: 5px; }
+  .table-wrap { border-radius: 4px; }
+  .table-wrap table { font-size: 13px; }
+  .table-wrap th, .table-wrap td { padding: 6px 8px; }
+  .table-wrap th { white-space: nowrap; }
+  .field { margin-bottom: 8px; }
+  .app-shell .btn { border-radius: 4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-shell *, .app-shell *::before, .app-shell *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
