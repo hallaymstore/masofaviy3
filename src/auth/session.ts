@@ -188,7 +188,7 @@ export async function loadAuthUser(req: FastifyRequest): Promise<AuthUser | null
   const requestedViewRole = mayPreviewRole(row.primary_role, realPermissions.has('panel.switch'))
     ? readRolePreview(String(req.cookies?.[VIEW_ROLE_COOKIE] || ''), row.session_id, row.csrf_secret, PREVIEW_ROLES)
     : null;
-  const effectiveRole = requestedViewRole ?? row.primary_role;
+  const effectiveRole = requestedViewRole === 'superadmin' && row.primary_role !== 'superadmin' ? row.primary_role : requestedViewRole ?? row.primary_role;
   const canSwitch = effectiveRole !== row.primary_role;
   const permissions = canSwitch ? await getRolePermissions(effectiveRole) : realPermissions;
 
@@ -244,6 +244,15 @@ export async function requireAuth(req: FastifyRequest, reply: FastifyReply): Pro
     } else {
       reply.redirect(`${config.basePath}/login`);
     }
+    return undefined;
+  }
+  // Preview is a UI inspection context, never a delegated write identity.
+  const route = req.url.split('?')[0];
+  const previewExit = route === config.basePath + '/auth/switch-view-role'
+    || route === config.basePath + '/auth/logout-form'
+    || route === config.basePath + '/api/auth/logout';
+  if (user.isPreviewRole && !['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !previewExit) {
+    reply.code(403).send({ ok: false, message: 'Sinov kabinetida ma’lumotlarni o‘zgartirish taqiqlangan.' });
     return undefined;
   }
   req.authUser = user;
