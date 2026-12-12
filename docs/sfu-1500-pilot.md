@@ -1,0 +1,5 @@
+# 1500 ulanish: 90% tinglovchi, 10% faol qatnashchi
+
+50 xona × 30 ulanish = 1350 tinglovchi va 150 faol nashriyotchi (kamera va mikrofon). Stage rejimida bir vaqtda bitta video/audio jufti, gallery rejimida xonadagi boshqa faol nashriyotchilar oqimlari uzatiladi. Loopback skripti trafikni 127.0.0.1 tarmog‘idan tashqariga chiqarmaydi. Sinovda autentifikatsiya, brauzer WebRTC shifrlashi, TURN va boshqa saytlar yuki qatnashmaydi.
+
+Xavfsiz tartib: avval alohida muhitda 300/750/1500; avvalgi natija barqaror bo‘lmasa keyingi bosqichga o‘tmang. Keyin QDTUga o‘xshash sinov muhitida 80 daqiqalik dars, haqiqiy brauzerlar, TURN, sahifalar va baza yuki bilan sinov. Ishlab turgan umumiy serverda maksimal sinov faqat texnik ishlar vaqtida, oldindan olingan bazaviy ko‘rsatkichlar va to‘xtatish mezonlari bilan. Tarmoq/CPU zaxirasi, ovoz sifatini hamda boshqa saytlarning javob vaqtini yozib boring. Repo standartlarida 30 aktiv xona va 1000 media qatnashchi chegarasi bor. Faqat o‘lchovdan keyin tasdiqlangan konfiguratsiyani o‘zgartiring.
