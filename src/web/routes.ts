@@ -1,3 +1,5 @@
+import { liveScope, livePhase, maySeeLiveRoom, mayJoinLiveRoom, isLiveRoomHost, type LiveRoomAccess } from '../media/room-window.js';
+import { loadLiveRoom } from '../media/room-access.js';
 import { panelScheduleScope, panelScheduleSql } from '../academic/panel-scope.js';
 import { renderRoomLabTools } from './live-lab-renderer.js';
 import { renderLectureWhiteboard } from './lecture-whiteboard-renderer.js';
@@ -386,11 +388,15 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
 
     // 5. O'QITUVCHI / TYUTOR & TALABA CABINETS
     const todayWd = localTodayWeekday();
+    const roomScope = liveScope(user);
     const [todayRooms, nextSchedules, announcements, hp, gpa, recentGrades, openTasks] = await Promise.all([
       query<{ id: string; title: string; room_code: string; status: string; host_name: string }>(
         `SELECT lr.id, lr.title, lr.room_code, lr.status, u.full_name AS host_name
          FROM live_rooms lr JOIN users u ON u.id = lr.host_user_id
-         WHERE lr.status = 'active' ORDER BY lr.started_at DESC LIMIT 6`
+         LEFT JOIN lessons l ON l.id=lr.lesson_id
+         WHERE lr.status = 'active' AND ($1::boolean OR lr.host_user_id=$2 OR lr.group_id=$3)
+           AND (lr.schedule_id IS NULL OR (l.scheduled_start_at<=NOW() AND l.scheduled_end_at>NOW()))
+         ORDER BY lr.started_at DESC LIMIT 6`, [roomScope.all, roomScope.userId, roomScope.group]
       ),
       query<{
         id: number; weekday: number; start_time: string; end_time: string; subject_name: string;
@@ -398,7 +404,7 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
       }>(
         `SELECT s.id, s.weekday, to_char(s.start_time,'HH24:MI') AS start_time, to_char(s.end_time,'HH24:MI') AS end_time,
                 sub.name AS subject_name, s.room, g.name AS group_name, s.lesson_type,
-                COALESCE(lr_act.id, l_today.live_room_id) AS active_room_id,
+                CASE WHEN l_today.scheduled_start_at<=NOW() AND l_today.scheduled_end_at>NOW() THEN lr_act.id END AS active_room_id,
                 l_today.execution_mode AS exec_mode
          FROM schedules s
          JOIN subjects sub ON sub.id = s.subject_id
@@ -600,7 +606,7 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
               sub.name AS subject_name, g.name AS group_name, u.full_name AS teacher_name,
               usub.full_name AS sub_teacher_name,
               s.room, s.lesson_type, s.delivery_mode,
-              COALESCE(lr_act.id, l_today.live_room_id) AS active_room_id,
+              CASE WHEN l_today.scheduled_start_at<=NOW() AND l_today.scheduled_end_at>NOW() THEN lr_act.id END AS active_room_id,
               l_today.execution_mode AS exec_mode,
               COALESCE(l_today.teacher_active_seconds, 0) AS teacher_secs
        FROM schedules s
@@ -748,37 +754,42 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
   app.get('/live', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
-    await syncAutoLessonsAndLifecycle().catch(() => {});
+    const scope = liveScope(user);
+    const now = Date.now();
     const qObj = (req.query || {}) as { status?: string };
     const statusFilter = String(qObj.status || 'all').toLowerCase();
 
     const [rooms, subjects, groups] = await Promise.all([
-      query<{
+      query<LiveRoomAccess & {
         id: string; title: string; room_code: string; mode: string; status: string;
         host_name: string; active_cnt: string; exec_mode: string | null; teacher_secs: number; start_hhmm: string | null;
       }>(
-        `SELECT lr.id, lr.title, lr.room_code, lr.mode, lr.status, u.full_name AS host_name,
+        `SELECT lr.id, lr.title, lr.room_code, lr.mode, lr.status, lr.host_user_id, lr.group_id, lr.schedule_id, u.full_name AS host_name,
+                l.scheduled_start_at, l.scheduled_end_at,
                 (SELECT COUNT(*)::text FROM live_room_sessions lrs WHERE lrs.room_id = lr.id AND lrs.left_at IS NULL) AS active_cnt,
                 l.execution_mode AS exec_mode,
                 COALESCE(lr.teacher_active_seconds, 0) AS teacher_secs,
                 to_char(sc.start_time, 'HH24:MI') AS start_hhmm
          FROM live_rooms lr
          JOIN users u ON u.id = lr.host_user_id
-         LEFT JOIN lessons l ON l.live_room_id = lr.id
+         LEFT JOIN lessons l ON l.id = lr.lesson_id
          LEFT JOIN schedules sc ON sc.id = lr.schedule_id
-         WHERE lr.status IN ('active', 'waiting')
-            OR (l.lesson_date = CURRENT_DATE AND lr.created_at >= CURRENT_DATE)
-         ORDER BY (lr.status = 'active') DESC, sc.start_time ASC NULLS LAST, lr.created_at DESC
-         LIMIT 60`
+         WHERE ($1::boolean OR lr.host_user_id = $2 OR lr.group_id = $3)
+           AND ((lr.schedule_id IS NULL AND (lr.status='active' OR lr.created_at >= NOW()-INTERVAL '12 hours'))
+                OR l.lesson_date = (NOW() AT TIME ZONE 'Asia/Tashkent')::date)
+         ORDER BY (lr.status = 'active') DESC, l.scheduled_start_at ASC NULLS LAST, lr.created_at DESC
+         LIMIT 160`, [scope.all, scope.userId, scope.group]
       ),
       user.permissions.has('live.host') ? query<{ id: number; name: string }>('SELECT id, name FROM subjects WHERE is_active = TRUE ORDER BY name') : Promise.resolve({ rows: [] }),
       user.permissions.has('live.host') ? query<{ id: number; name: string }>('SELECT id, name FROM groups WHERE is_active = TRUE ORDER BY name') : Promise.resolve({ rows: [] })
     ]);
 
-    const filtered = rooms.rows.filter((r) => {
-      if (statusFilter === 'active') return r.status === 'active';
-      if (statusFilter === 'waiting') return r.status === 'waiting';
-      if (statusFilter === 'ended') return r.status === 'ended';
+    const visible = rooms.rows.filter((r) => maySeeLiveRoom(user, r));
+    const phase = (r: LiveRoomAccess) => livePhase(r, now);
+    const filtered = visible.filter((r) => {
+      if (statusFilter === 'active') return ['active','ready'].includes(phase(r));
+      if (statusFilter === 'waiting') return phase(r) === 'waiting';
+      if (statusFilter === 'ended') return phase(r) === 'ended';
       return true;
     });
 
@@ -802,20 +813,25 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
         </div>`
       : '';
 
-    const activeCnt = rooms.rows.filter((r) => r.status === 'active').length;
-    const waitCnt = rooms.rows.filter((r) => r.status === 'waiting').length;
-    const endCnt = rooms.rows.filter((r) => r.status === 'ended').length;
+    const activeCnt = visible.filter((r) => ['active','ready'].includes(phase(r))).length;
+    const waitCnt = visible.filter((r) => phase(r) === 'waiting').length;
+    const endCnt = visible.filter((r) => phase(r) === 'ended').length;
 
+    const transitions = visible.flatMap((room) => [room.scheduled_start_at, room.scheduled_end_at])
+      .map((value) => value ? new Date(value).getTime() : NaN)
+      .filter((ms) => Number.isFinite(ms) && ms > now);
+    const teacherWaiting = visible.some((r) => phase(r) === 'ready' && !isLiveRoomHost(user, r));
+    const refreshAfter = Math.max(1000, Math.min(teacherWaiting ? 25_000 : 1_800_000, ...transitions.map((ms) => ms - now)));
     const bodyHtml = `${createForm}
-      <div class="hero-banner">
+      <div id="liveHub" data-refresh-after="${refreshAfter}" class="hero-banner">
         <div>
-          <h2 style="margin:0;font-size:17px">Bugungi rejalashtirilgan va faol jonli darslar (80 daq)</h2>
-          <p class="section-sub">O‘qituvchi darsda 5+ daqiqa faol bo‘lsa “Onlayn o‘tildi”, aks holda 80 daqiqalik vaqt tugagach “Offline o‘tilgan” deb qayd etiladi.</p>
+          <h2 style="margin:0;font-size:17px">Bugungi jonli darslar</h2>
+          <p class="section-sub">Xona jadval vaqti kelganda ochiladi. Talabalar o‘qituvchi kirganidan keyin qo‘shiladi. Uchrashuv ochilmaguncha video va mikrofon ulanmaydi.</p>
         </div>
       </div>
       <div class="filter-pills">
-        <a class="pill ${statusFilter === 'all' ? 'is-active' : ''}" href="${bp}/live?status=all">Barchasi (${rooms.rows.length})</a>
-        <a class="pill ${statusFilter === 'active' ? 'is-active' : ''}" href="${bp}/live?status=active">Hozir jonli (${activeCnt})</a>
+        <a class="pill ${statusFilter === 'all' ? 'is-active' : ''}" href="${bp}/live?status=all">Barchasi (${visible.length})</a>
+        <a class="pill ${statusFilter === 'active' ? 'is-active' : ''}" href="${bp}/live?status=active">Dars vaqti (${activeCnt})</a>
         <a class="pill ${statusFilter === 'waiting' ? 'is-active' : ''}" href="${bp}/live?status=waiting">Rejada (${waitCnt})</a>
         <a class="pill ${statusFilter === 'ended' ? 'is-active' : ''}" href="${bp}/live?status=ended">Yakunlangan (${endCnt})</a>
       </div>
@@ -833,14 +849,18 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
               <div style="font-size:13px;color:var(--muted)">O‘qituvchi: <b>${esc(r.host_name)}</b></div>
               <div class="item-foot">
                 <span class="badge">Qatnashchilar: ${esc(r.active_cnt)}</span>
-                <a class="btn btn-sm ${r.status === 'active' ? 'btn-primary' : 'btn-teal'}" href="${bp}/room/${esc(r.id)}">Darsga kirish →</a>
+                ${mayJoinLiveRoom(user, r, now)
+                  ? `<a class="btn btn-sm btn-primary" href="${bp}/room/${esc(r.id)}">${phase(r) === 'ready' ? 'Darsni boshlash' : 'Darsga kirish'} →</a>`
+                  : `<span class="badge">${phase(r) === 'ready' ? 'O‘qituvchi kutilmoqda' : phase(r) === 'waiting' ? 'Jadvaldagi vaqtni kuting' : phase(r) === 'ended' ? 'Yakunlangan' : 'Hozircha yopiq'}</span>`}
               </div>
             </div>`).join('')}
           </div>`
         : '<div class="card"><p style="color:var(--muted);margin:0">Ushbu filtr bo‘yicha jonli xonalar topilmadi.</p></div>'}`;
 
+    const refreshScript = `<script src="${bp}/js/live-hub.js" defer></script>`;
+    reply.header('Cache-Control', 'private, no-store');
     reply.type('text/html; charset=utf-8');
-    return renderAppShell({ user, activeKey: 'live', title: 'Jonli darslar', bodyHtml });
+    return renderAppShell({ user, activeKey: 'live', title: 'Jonli darslar', bodyHtml: bodyHtml + refreshScript });
   });
 
   app.post('/live/create-form', async (req, reply) => {
@@ -882,16 +902,11 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
     const user = await requireAuth(req, reply);
     if (!user) return;
 
-    const rmRes = await query<{ id: string; title: string; room_code: string; host_user_id: number; status: string; host_name: string }>(
-      `SELECT lr.id, lr.title, lr.room_code, lr.host_user_id, lr.status, u.full_name AS host_name
-       FROM live_rooms lr JOIN users u ON u.id = lr.host_user_id WHERE lr.id = $1 LIMIT 1`,
-      [req.params.id]
-    );
-    const room = rmRes.rows[0];
-    if (!room) return reply.code(404).send('Jonli dars xonasi topilmadi');
-
-    const isHost = room.host_user_id === user.id || user.permissions.has('live.host');
-    const mayShareTools = String(room.host_user_id) === String(user.id) && ['active','waiting'].includes(room.status);
+    const room = await loadLiveRoom(req.params.id);
+    if (!room || !maySeeLiveRoom(user, room)) return reply.code(404).send('Jonli dars xonasi topilmadi');
+    if (!mayJoinLiveRoom(user, room)) return reply.redirect(`${bp}/live`);
+    const isHost = isLiveRoomHost(user, room);
+    const mayShareTools = isHost;
     const wsProto = config.publicBaseUrl.startsWith('https://') ? 'wss' : 'ws';
     const hostPart = config.publicBaseUrl.replace(/^https?:\/\//, '');
     const wsUrl = `${wsProto}://${hostPart}/ws`;
@@ -1032,6 +1047,8 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
   app.post<{ Params: { id: string } }>('/room/:id/qa-form', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
+    const room = await loadLiveRoom(req.params.id);
+    if (!room || !mayJoinLiveRoom(user, room)) return reply.code(404).send('Xona topilmadi yoki hozir yopiq.');
     if (!verifyCsrf(req, user)) return reply.code(403).send('CSRF xato');
     const b = (req.body || {}) as { body?: string };
     const text = String(b.body || '').trim().slice(0, 1000);
@@ -1047,6 +1064,8 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
   app.post<{ Params: { id: string } }>('/room/:id/end-form', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
+    const room = await loadLiveRoom(req.params.id);
+    if (!room || !isLiveRoomHost(user, room)) return reply.code(404).send('Xona topilmadi yoki hozir yopiq.');
     if (!verifyCsrf(req, user)) return reply.code(403).send('CSRF xato');
     await finalizeLiveRoom(req.params.id);
     return reply.redirect(`${bp}/live`);

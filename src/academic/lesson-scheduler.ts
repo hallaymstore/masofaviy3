@@ -1,3 +1,4 @@
+import { sfuEngine } from '../media/sfu-engine.js';
 import crypto from 'node:crypto';
 import { config } from '../config.js';
 import { query, withTransaction } from '../db/pool.js';
@@ -85,7 +86,7 @@ export async function syncAutoLessonsAndLifecycle(): Promise<{ created: number; 
         if (!lessonId) return;
 
         const roomId = crypto.randomUUID();
-        const roomCode = `D-${s.schedule_id}-${dateStr.replace(/-/g, '').slice(4)}`;
+        const roomCode = `D-${s.schedule_id}-${dateStr.replace(/-/g, '')}`;
         await client.query(
           `INSERT INTO live_rooms (
              id, lesson_id, schedule_id, subject_id, group_id, host_user_id,
@@ -149,15 +150,17 @@ export async function syncAutoLessonsAndLifecycle(): Promise<{ created: number; 
   finalized += expired.rowCount || 0;
 
   // Close waiting/abandoned rooms whose 80-minute window expired + 10 min grace
-  await query(
+  const roomsEnded = await query<{ id: string }>(
     `UPDATE live_rooms lr
      SET status = 'ended', ended_at = COALESCE(lr.ended_at, NOW())
      FROM lessons l
      WHERE l.live_room_id = lr.id
        AND lr.status IN ('waiting', 'active')
        AND l.scheduled_end_at IS NOT NULL
-       AND l.scheduled_end_at < NOW() - INTERVAL '10 minutes'`
+       AND l.scheduled_end_at < NOW() - INTERVAL '10 minutes'
+     RETURNING lr.id`
   );
+  await Promise.allSettled(roomsEnded.rows.map((room) => sfuEngine.closeRoom(room.id, 'schedule_finished')));
 
   // If teacher manually ended a room in < 5 minutes before scheduled end, mark as test_short (still becomes offline_held after 80m window)
   await query(

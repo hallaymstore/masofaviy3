@@ -1,3 +1,5 @@
+import { liveScope, mayJoinLiveRoom, isLiveRoomHost } from './room-window.js';
+import { loadLiveRoom } from './room-access.js';
 import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { WebSocketServer, type WebSocket } from 'ws';
@@ -172,6 +174,7 @@ export async function registerMediaRoutes(app: FastifyInstance): Promise<void> {
     const user = await requireAuth(req, reply);
     if (!user) return;
 
+    const scope = liveScope(user);
     const res = await query(
       `SELECT lr.id, lr.title, lr.room_code, lr.mode, lr.status, lr.recording_enabled, lr.started_at,
               sub.name AS subject_name, g.name AS group_name, u.full_name AS host_name,
@@ -180,10 +183,10 @@ export async function registerMediaRoutes(app: FastifyInstance): Promise<void> {
        LEFT JOIN subjects sub ON sub.id = lr.subject_id
        LEFT JOIN groups g ON g.id = lr.group_id
        JOIN users u ON u.id = lr.host_user_id
-       WHERE lr.status IN ('waiting', 'active')
-          OR lr.created_at >= NOW() - INTERVAL '24 hours'
+       WHERE ($1::boolean OR lr.host_user_id=$2 OR lr.group_id=$3)
+         AND (lr.status IN ('waiting', 'active') OR lr.created_at >= NOW() - INTERVAL '24 hours')
        ORDER BY (lr.status = 'active') DESC, lr.created_at DESC
-       LIMIT 50`
+       LIMIT 50`, [scope.all,scope.userId,scope.group]
     );
     return { ok: true, rooms: res.rows };
   });
@@ -240,6 +243,8 @@ export async function registerMediaRoutes(app: FastifyInstance): Promise<void> {
   app.post<{ Params: { id: string } }>('/api/rooms/:id/recording/start', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
+    const record = await loadLiveRoom(req.params.id);
+    if (!record || !isLiveRoomHost(user, record) || !mayJoinLiveRoom(user, record)) return reply.code(404).send({ok:false, message:'Xona topilmadi yoki hozir yopiq.'});
     if (!verifyCsrf(req, user)) return reply.code(403).send({ ok: false, message: 'CSRF xato' });
     if (!user.permissions.has('live.host')) return reply.code(403).send({ ok: false, message: 'Ruxsat yo‘q' });
 
@@ -257,6 +262,8 @@ export async function registerMediaRoutes(app: FastifyInstance): Promise<void> {
   app.post<{ Params: { id: string } }>('/api/rooms/:id/recording/stop', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
+    const record = await loadLiveRoom(req.params.id);
+    if (!record || !isLiveRoomHost(user, record)) return reply.code(404).send({ok:false, message:'Xona topilmadi yoki hozir yopiq.'});
     if (!verifyCsrf(req, user)) return reply.code(403).send({ ok: false, message: 'CSRF xato' });
     if (!user.permissions.has('live.host')) return reply.code(403).send({ ok: false, message: 'Ruxsat yo‘q' });
     await sfuEngine.stopRecording(req.params.id);
@@ -281,6 +288,8 @@ export async function registerMediaRoutes(app: FastifyInstance): Promise<void> {
   app.post<{ Params: { id: string } }>('/api/rooms/:id/snapshot', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
+    const record = await loadLiveRoom(req.params.id);
+    if (!record || !isLiveRoomHost(user, record) || !mayJoinLiveRoom(user, record)) return reply.code(404).send({ok:false, message:'Xona topilmadi yoki hozir yopiq.'});
     if (!verifyCsrf(req, user)) return reply.code(403).send({ ok: false, message: 'CSRF xato' });
     if (!user.permissions.has('live.host')) return reply.code(403).send({ ok: false, message: 'Ruxsat yo‘q' });
 
@@ -311,6 +320,8 @@ export async function registerMediaRoutes(app: FastifyInstance): Promise<void> {
   app.delete<{ Params: { id: string } }>('/api/rooms/:id/snapshot', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
+    const record = await loadLiveRoom(req.params.id);
+    if (!record || !isLiveRoomHost(user, record)) return reply.code(404).send({ok:false, message:'Xona topilmadi.'});
     if (!verifyCsrf(req, user)) return reply.code(403).send({ ok: false, message: 'CSRF xato' });
     if (!user.permissions.has('live.host')) return reply.code(403).send({ ok: false, message: 'Ruxsat yo‘q' });
     const room = sfuEngine.getRoom(req.params.id);
@@ -324,6 +335,8 @@ export async function registerMediaRoutes(app: FastifyInstance): Promise<void> {
   app.get<{ Params: { id: string } }>('/api/rooms/:id/attendance-summary', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
+    const record = await loadLiveRoom(req.params.id);
+    if (!record || (!isLiveRoomHost(user, record) && !liveScope(user).all)) return reply.code(404).send({ok:false, message:'Xona topilmadi yoki hozir yopiq.'});
     const rows = await query<{ full_name: string; student_id_number: string; status: string; total_seconds: number; late_minutes: number }>(
       `SELECT u.full_name, st.student_id_number, a.status, a.total_seconds, a.late_minutes
        FROM attendance a
@@ -339,6 +352,8 @@ export async function registerMediaRoutes(app: FastifyInstance): Promise<void> {
   app.get<{ Params: { id: string } }>('/api/rooms/:id/snapshot.jpg', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
+    const record = await loadLiveRoom(req.params.id);
+    if (!record || !mayJoinLiveRoom(user, record)) return reply.code(404).send({ok:false, message:'Xona topilmadi yoki hozir yopiq.'});
     const room = sfuEngine.getRoom(req.params.id);
     if (!room?.latestSnapshot) return reply.code(404).send({ ok: false, message: 'Hali slayd yuklanmagan' });
     reply.header('Content-Type', room.latestSnapshot.mime);
@@ -349,6 +364,8 @@ export async function registerMediaRoutes(app: FastifyInstance): Promise<void> {
   app.get<{ Params: { id: string } }>('/api/rooms/:id/legacy-state', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
+    const record = await loadLiveRoom(req.params.id);
+    if (!record || !mayJoinLiveRoom(user, record)) return reply.code(404).send({ok:false, message:'Xona topilmadi yoki hozir yopiq.'});
 
     await recordLiveAttendanceJoin(req.params.id, user.id, user.studentId ?? null, 'legacy_poll');
     await recordLiveAttendanceHeartbeat(req.params.id, user.id, user.studentId ?? null, 15, true);
@@ -376,6 +393,8 @@ export async function registerMediaRoutes(app: FastifyInstance): Promise<void> {
   app.post<{ Params: { id: string } }>('/api/rooms/:id/qa', async (req, reply) => {
     const user = await requireAuth(req, reply);
     if (!user) return;
+    const record = await loadLiveRoom(req.params.id);
+    if (!record || !mayJoinLiveRoom(user, record)) return reply.code(404).send({ok:false, message:'Xona topilmadi yoki hozir yopiq.'});
     if (!verifyCsrf(req, user)) return reply.code(403).send({ ok: false, message: 'CSRF xato' });
     const parsed = z.object({ body: z.string().min(1).max(1000), channel: z.enum(['room_chat', 'room_qa']).default('room_chat') }).safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ ok: false, message: 'Xabar matni bo‘sh' });
@@ -457,16 +476,9 @@ export async function registerMediaRoutes(app: FastifyInstance): Promise<void> {
       try {
         if (action === 'joinRoom') {
           const roomId = String(msg.roomId || '');
-          const roomRow = await query<{
-            id: string; host_user_id: number; group_id: number | null; subject_id: number | null;
-            status: string; title: string;
-          }>(
-            'SELECT id, host_user_id, group_id, subject_id, status, title FROM live_rooms WHERE id = $1 LIMIT 1',
-            [roomId]
-          );
-          const rMeta = roomRow.rows[0];
-          if (!rMeta || rMeta.status === 'ended') return replyErr('Jonli dars topilmadi yoki yakunlangan');
-
+          const rMeta = await loadLiveRoom(roomId);
+          if (!rMeta || !mayJoinLiveRoom(authUser, rMeta)) return replyErr('Xona topilmadi yoki hozir yopiq.');
+          if (joinedPeer) return replyErr('Avval joriy xonadan chiqing.');
           const [avRes, rosterRes] = await Promise.all([
             query<{ av: string }>(
               `SELECT COALESCE(NULLIF(hp.avatar_url,''), NULLIF(u.avatar_path,''), '') AS av
@@ -500,7 +512,7 @@ export async function registerMediaRoutes(app: FastifyInstance): Promise<void> {
           ]);
 
           const room = await sfuEngine.getOrCreateRoom(roomId);
-          const isHost = rMeta.host_user_id === authUser.id || authUser.permissions.has('live.host');
+          const isHost = isLiveRoomHost(authUser, rMeta);
           const peerId = crypto.randomUUID();
           const requestedProfile = (String(msg.profile || 'standard') as MediaProfile);
           const profile: MediaProfile = MEDIA_PROFILES[requestedProfile] ? requestedProfile : 'standard';
