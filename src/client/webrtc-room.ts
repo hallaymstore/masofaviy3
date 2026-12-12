@@ -1,3 +1,4 @@
+import { syncLiveControl } from './live-control-state.js';
 import { captureTeachingRegion, scopedBrowserRequired, scopedCaptureSupported } from './live-lab-capture.js';
 import { playbackLevel, voiceGate } from '../media/stage-policy.js';
 import { Device } from 'mediasoup-client';
@@ -398,6 +399,7 @@ class LiveRoomClient {
         this.cameras.clear();
         this.stagePeerId = joinRes.stagePeerId || '';
         this.audioOnly = profile === 'ultra_lite';
+        this.syncAudioModeButton();
         const self = document.querySelector<HTMLVideoElement>('[data-producer-id="local-cam"]');
         if (self) self.dataset.ownerPeerId = this.peerId;
         for (const pid of [...this.remoteAudioStreams.keys()]) {
@@ -951,13 +953,17 @@ class LiveRoomClient {
     const sel = document.getElementById('mediaProfileSelect') as HTMLSelectElement | null;
     if (sel) sel.value = nextProfile;
     document.getElementById('stageBox')?.classList.toggle('audio-only-mode', this.audioOnly);
+    this.syncAudioModeButton();
+    await this.rpc('setProfile', { profile: nextProfile }).catch(() => {});
+    this.refreshCameras();
+  }
+
+  private syncAudioModeButton() {
     const btn = document.getElementById('btnAudioOnly');
     if (btn) {
       btn.classList.toggle('is-on', this.audioOnly);
-      btn.textContent = this.audioOnly ? '🎧 Audio rejim: Yoniq' : '🎧 Audio rejim';
+      syncLiveControl(btn, this.audioOnly, this.audioOnly ? '🎧 Audio rejim: Yoniq' : '🎧 Audio rejim');
     }
-    await this.rpc('setProfile', { profile: nextProfile }).catch(() => {});
-    this.refreshCameras();
   }
 
   private async refreshLiveAttendance() {
@@ -986,17 +992,7 @@ class LiveRoomClient {
     const btn = document.getElementById('btnMuteSpeaker');
     if (btn) {
       btn.classList.toggle('is-danger', this.speakerMuted);
-      btn.textContent = this.speakerMuted ? '🔇 Ovoz o‘chiq' : '🔊 Ovoz';
-    }
-  }
-
-  public toggleFullscreen() {
-    const stageBox = document.getElementById('stageBox');
-    if (!stageBox) return;
-    if (document.fullscreenElement) {
-      void document.exitFullscreen();
-    } else {
-      void stageBox.requestFullscreen?.();
+      syncLiveControl(btn, this.speakerMuted, this.speakerMuted ? '🔇 Ovoz o‘chiq' : '🔊 Ovoz');
     }
   }
 
@@ -1342,17 +1338,17 @@ class LiveRoomClient {
     if (mBtn) {
       const on = this.producers.has('mic');
       mBtn.classList.toggle('is-on', on);
-      mBtn.textContent = on ? '🎤 O‘chirish' : '🎤 Mic';
+      syncLiveControl(mBtn, on, on ? '🎤 Mikrofonni o‘chirish' : '🎤 Mikrofon');
     }
     if (cBtn) {
       const on = this.producers.has('camera');
       cBtn.classList.toggle('is-on', on);
-      cBtn.textContent = on ? '📷 O‘chirish' : '📷 Kamera';
+      syncLiveControl(cBtn, on, on ? '📷 Kamerani o‘chirish' : '📷 Kamera');
     }
     if (sBtn) {
       const on = this.producers.has('screen');
       sBtn.classList.toggle('is-on', on);
-      sBtn.textContent = on ? '🖥 To‘xtatish' : '🖥 Ekran';
+      syncLiveControl(sBtn, on, on ? '🖥 To‘xtatish' : '🖥 Ekran');
     }
     const startTools = document.getElementById('roomLabStart') as HTMLButtonElement | null;
     const stopTools = document.getElementById('roomLabStop') as HTMLButtonElement | null;
@@ -1385,10 +1381,10 @@ class LiveRoomClient {
     document.getElementById('btnScreen')?.addEventListener('click', () => void this.toggleScreen());
     document.getElementById('btnMuteSpeaker')?.addEventListener('click', () => this.toggleSpeakerMute());
     document.getElementById('btnAudioOnly')?.addEventListener('click', () => void this.toggleAudioOnly());
-    document.getElementById('btnFullscreen')?.addEventListener('click', () => this.toggleFullscreen());
 
     document.getElementById('btnSlideMode')?.addEventListener('click', () => {
-      document.getElementById('slideBoardBar')?.classList.toggle('hidden');
+      const board = document.getElementById('slideBoardBar');
+      if (board) syncLiveControl(document.getElementById('btnSlideMode'), !board.classList.toggle('hidden'));
       this.syncStageLayout();
     });
 
@@ -1476,7 +1472,7 @@ class LiveRoomClient {
 
     document.getElementById('btnToggleOverlayChat')?.addEventListener('click', () => {
       const ov = document.getElementById('stageChatOverlay');
-      if (ov) ov.classList.toggle('hidden');
+      if (ov) syncLiveControl(document.getElementById('btnToggleOverlayChat'), !ov.classList.toggle('hidden'));
     });
 
     let raised = false;
@@ -1486,7 +1482,7 @@ class LiveRoomClient {
       const b = document.getElementById('btnHand');
       if (b) {
         b.classList.toggle('is-on', raised);
-        b.textContent = raised ? '✋ Tushirish' : '✋ Qo‘l';
+        syncLiveControl(b, raised, raised ? '✋ Tushirish' : '✋ Qo‘l');
       }
     });
 
@@ -1509,6 +1505,7 @@ class LiveRoomClient {
     document.getElementById('mediaProfileSelect')?.addEventListener('change', (e) => {
       const val = (e.target as HTMLSelectElement).value;
       this.audioOnly = val === 'ultra_lite';
+      this.syncAudioModeButton();
       document.getElementById('stageBox')?.classList.toggle('audio-only-mode', this.audioOnly);
       void this.rpc('setProfile', { profile: val }).then(() => this.refreshCameras()).catch(() => {});
     });
