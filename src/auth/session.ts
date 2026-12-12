@@ -219,10 +219,10 @@ export async function loadAuthUser(req: FastifyRequest): Promise<AuthUser | null
     csrfSecret: row.csrf_secret,
     csrfToken,
     deviceProfile: effectiveDeviceProfile,
-    studentId: row.student_id,
-    teacherId: row.teacher_id,
-    groupId: row.group_id,
-    facultyId: row.scope_faculty_id ?? row.student_faculty_id ?? row.teacher_faculty_id,
+    studentId: !canSwitch && effectiveRole === 'talaba' ? row.student_id : null,
+    teacherId: !canSwitch && effectiveRole === 'oqituvchi' ? row.teacher_id : null,
+    groupId: !canSwitch && effectiveRole === 'talaba' ? row.group_id : null,
+    facultyId: canSwitch ? null : row.scope_faculty_id ?? (effectiveRole === 'talaba' ? row.student_faculty_id : effectiveRole === 'oqituvchi' ? row.teacher_faculty_id : null),
     permissions
   };
 }
