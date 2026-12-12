@@ -265,9 +265,10 @@ export function buildNavGroups(user: AuthUser): NavGroup[] {
     groups[0].items.push({ href: '/tasks', label: 'Xizmat topshiriqlari', ico: '✓', key: 'tasks' });
   }
 
+  const isControl = user.primaryRole === 'superadmin' || user.primaryRole === 'admin';
   const learningItems: NavItem[] = [
-    { href: '/subjects', label: 'Mening fanlarim', ico: '▤', key: 'subjects' },
-    { href: '/schedule', label: 'Dars jadvali', ico: '▦', key: 'schedule' }
+    ...(isStudent || isTeacher ? [{ href: '/subjects', label: 'Mening fanlarim', ico: '▤', key: 'subjects' }] : []),
+    { href: '/schedule', label: isControl ? 'Universitet dars jadvali' : 'Dars jadvali', ico: '▦', key: 'schedule' }
   ];
   if (academicScope(user)) learningItems.push({ href: '/academic-periods', label: 'Semestr va sessiyalar', ico: '◷', key: 'academic-periods' });
   if (isStudent || isTeacher || user.permissions.has('library.view') || user.permissions.has('live.join') || user.permissions.has('live.host')) {
@@ -290,11 +291,11 @@ export function buildNavGroups(user: AuthUser): NavGroup[] {
     learningItems.push({ href: '/courses', label: 'Topshiriqlar', ico: '✎', key: 'courses' });
     learningItems.push({ href: '/recordings', label: 'Dars yozuvlari', ico: '▶', key: 'recordings' });
   }
-  groups.push({ title: 'O‘quv jarayoni', items: learningItems });
+  groups.push({ title: isControl ? 'O‘quv jarayoni nazorati' : 'O‘quv jarayoni', items: isControl ? learningItems.filter(i => ['schedule','academic-periods','manage-classroom-cameras','reminders'].includes(i.key)) : learningItems });
 
   const assessItems: NavItem[] = [];
   if (user.permissions.has('attendance.view')) assessItems.push({ href: '/attendance', label: 'Davomat', ico: '✓', key: 'attendance' });
-  if (user.permissions.has('grades.view')) assessItems.push({ href: '/grades', label: 'Elektron jurnal', ico: '★', key: 'grades' });
+  if (user.permissions.has('grades.view')) assessItems.push({ href: '/grades', label: isControl ? 'Baholash nazorati' : isStudent ? 'Mening baholarim' : 'Elektron jurnal', ico: '★', key: 'grades' });
   if (user.permissions.has('exams.take') || user.permissions.has('exams.manage')) {
     assessItems.push({ href: '/exams', label: 'Testlar va nazorat', ico: '☑', key: 'exams' });
   }
