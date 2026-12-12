@@ -23,3 +23,19 @@ test('teacher-only controls stay absent for learners and dynamic labels are esca
  assert.match(html,/Dars &lt;nomi&gt;/);
  assert.match(html,/O‘qituvchi &lt;name&gt;/);
 });
+
+test('toolbar uses accessible inline SVG for both roles and declares media states', () => {
+ for (const isHost of [false,true]) {
+  const html=renderLiveStudio({...input,isHost,mayShareTools:isHost});
+  const toolbar=html.match(/<div class="stage-controls"[^>]*>([\s\S]*?)<\/div>/)?.[1];
+  assert.ok(toolbar);
+  const buttons=[...toolbar.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)];
+  assert.equal(buttons.length,isHost ? 12 : 6);
+  for (const [,body] of buttons) {
+   assert.match(body, /^<svg[^>]+aria-hidden="true" focusable="false">/);
+   assert.match(body, /<span class="studio-control-label">[^<]+<\/span>$/);
+  }
+  assert.match(toolbar, /id="btnMic"[^>]*aria-pressed="false"[^>]*>.*studio-slash-off/);
+  assert.match(toolbar, /id="btnCam"[^>]*aria-pressed="false"[^>]*>.*studio-slash-off/);
+ }
+});

@@ -151,3 +151,20 @@ body.studio-locked {overflow:hidden}
   .room-studio #stageBox:fullscreen .studio-frame {width:100%}
   .room-studio #stageBox:-webkit-full-screen .studio-frame {width:100%}
 }
+
+/* The existing toolbar scrolls; icons never shrink or need another request. */
+.room-studio #stageBox .studio-control,
+.room-studio #stageBox .studio-fullscreen {
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+}
+.room-studio .studio-icon {flex:0 0 auto;vertical-align:middle}
+.room-studio .studio-collapse,
+.room-studio [aria-pressed="true"] .studio-expand,
+.room-studio [aria-pressed="true"] .studio-slash-off,
+.room-studio [aria-pressed="false"] .studio-slash-on {display:none}
+.room-studio [aria-pressed="true"] .studio-collapse {display:inline}
+.room-studio #stageBox .studio-control[aria-pressed="true"]:not(.is-danger) {
+  background:#15393f;border-color:#359e9b;color:#bcfff1;
+}
+.room-studio #stageBox .studio-control[aria-pressed="false"] .studio-slash-off {stroke:#ffabb3}
+.room-studio #btnRecStart .studio-icon {color:#ffa5af}

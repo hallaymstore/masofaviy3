@@ -4,6 +4,7 @@
   var stage = document.getElementById('stageBox');
   var button = document.getElementById('studioFullToggle');
   if (!root || !stage || !button) return;
+  var fullLabel = button.querySelector('.studio-control-label') || button;
   var side = document.getElementById('studioSidePanel');
   var roster = document.getElementById('stageRosterGrid');
   var rosterButton = document.getElementById('studioRosterToggle');
@@ -29,7 +30,7 @@
   function update() {
     var on = active();
     button.setAttribute('aria-pressed', String(on));
-    button.textContent = on ? '✕ Chiqish' : '⛶ To‘liq ekran';
+    fullLabel.textContent = on ? 'Chiqish' : 'To‘liq ekran';
     button.setAttribute('aria-label', on ? 'To‘liq ekrandan chiqish' : 'To‘liq ekranga o‘tish');
     if (hint) hint.hidden = !on || !handheld.matches || window.matchMedia('(orientation: landscape)').matches;
     if (!on) unlock();

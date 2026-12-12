@@ -1,5 +1,6 @@
 import type { LiveRoomRecord } from '../media/room-access.js';
 import { renderRoomLabTools } from './live-lab-renderer.js';
+import { studioControl, studioIcon } from './live-room-icons.js';
 import { esc } from './ui-renderer.js';
 import type { AuthUser } from '../auth/session.js';
 
@@ -13,7 +14,7 @@ type StudioInput = {
 };
 export function renderLiveStudio({bp,user,room,wsUrl,isHost,mayShareTools}:StudioInput):string {
   return `
-      <link rel="stylesheet" href="${bp}/public/css/live-room.css?v=studio1">
+      <link rel="stylesheet" href="${bp}/public/css/live-room.css?v=studio2">
       <div id="webrtcRoomRoot" class="room-shell room-studio"
            data-room-id="${esc(room.id)}"
            data-ws-url="${esc(wsUrl)}"
@@ -47,13 +48,13 @@ export function renderLiveStudio({bp,user,room,wsUrl,isHost,mayShareTools}:Studi
             <div class="studio-frame">
             <div class="studio-stage-bar">
               <span class="studio-source">Dars ekrani</span>
-              <button type="button" id="studioFullToggle" class="ico-btn studio-fullscreen" aria-controls="stageBox" aria-pressed="false" hidden>⛶ To‘liq ekran</button>
+              <button type="button" id="studioFullToggle" class="ico-btn studio-fullscreen" aria-controls="stageBox" aria-pressed="false" hidden>${studioIcon('expand')}<span class="studio-control-label">To‘liq ekran</span></button>
             </div>
             <p id="studioRotateHint" class="studio-rotate-hint" hidden>Telefonni yonboshlatsangiz, ekran kattaroq ko‘rinadi.</p>
             <div id="stageSlideBox" class="stage-slide-box hidden">
               <img id="stageSlideImg" alt="O‘qituvchi slaydi yoki doska" src="">
             </div>
-            <div class="audio-only-notice">🎧 <b>Faqat audio rejim yoqilgan</b> — video o‘chirilgan, internet trafigi minimal darajada sarflanmoqda.</div>
+            <div class="audio-only-notice">${studioIcon('headphones')} <b>Faqat audio rejim yoqilgan</b> — video o‘chirilgan, internet trafigi minimal darajada sarflanmoqda.</div>
             <div id="stageVideos" class="stage-videos"></div>
 
             ${isHost ? `<div id="slideBoardBar" class="slide-board-bar hidden">
@@ -83,15 +84,15 @@ export function renderLiveStudio({bp,user,room,wsUrl,isHost,mayShareTools}:Studi
             <div class="studio-film-head"><span>Qatnashchilar</span><button type="button" id="studioRosterToggle" class="ico-btn" aria-controls="stageRosterGrid" aria-expanded="true" hidden>Tasmani yig‘ish</button></div>
             <div id="stageRosterGrid" class="stage-roster-grid" aria-label="Qatnashchilar tasmasi" tabindex="0"></div>
             <div class="stage-controls" role="group" aria-label="Dars boshqaruvi">
-              <button type="button" id="btnMic" class="ico-btn" title="Mikrofon (DSP shovqin filtrli)">🎤 Mikrofon</button>
-              <button type="button" id="btnCam" class="ico-btn" title="Kamera">📷 Kamera</button>
-              ${mayShareTools ? '<button type="button" id="btnRoomLab" class="ico-btn">⚗ LAB</button><button type="button" id="btnRoomBoard" class="ico-btn">✎ Jonli doska</button>' : ''}
-              ${isHost ? '<button type="button" id="btnScreen" class="ico-btn" title="Ekran ulashish (PiP bilan)">🖥 Ekran</button><button type="button" id="btnSlideMode" class="ico-btn" title="Slayd / Doska ulashish (kam trafik)">📑 Slayd / Doska</button>' : ''}
-              ${isHost ? '<button type="button" id="btnMuteAll" class="ico-btn" title="Talabalar mikrofonini o‘chirish">🔇 Hammani o‘chir</button>' : '<button type="button" id="btnHand" class="ico-btn" title="Qo‘l ko‘tarish">✋ Qo‘l</button>'}
-              <button type="button" id="btnAudioOnly" class="ico-btn" title="Videoni yashirib faqat audio rejimiga o‘tish">🎧 Audio rejim</button>
-              <button type="button" id="btnMuteSpeaker" class="ico-btn" title="Yaqin qurilma rejimi: chiyillashni oldini olish uchun dinamikni o‘chirish">🔊 Ovoz</button>
-              <button type="button" id="btnToggleOverlayChat" class="ico-btn" title="Chat oynasini ochish/yopish">💬 Chat</button>
-              ${isHost ? '<button type="button" id="btnRecStart" class="ico-btn" title="Darsni yozib olish">⏺ Yozish</button><button type="button" id="btnRecStop" class="ico-btn" title="Yozuvni to‘xtatish">⏹ To‘xtat</button>' : ''}
+              ${studioControl('btnMic', 'mic', 'Mikrofon', 'Mikrofon (shovqin filtri bilan)', true, 'off')}
+              ${studioControl('btnCam', 'camera', 'Kamera', 'Kamera', true, 'off')}
+              ${mayShareTools ? studioControl('btnRoomLab', 'flask', 'LAB') + studioControl('btnRoomBoard', 'pen', 'Jonli doska') : ''}
+              ${isHost ? studioControl('btnScreen', 'screen', 'Ekran', 'Ekran ulashish', true) + studioControl('btnSlideMode', 'slides', 'Slayd / Doska', 'Slayd / Doska ulashish (kam trafik)', true) : ''}
+              ${isHost ? studioControl('btnMuteAll', 'muteAll', 'Hammani o‘chir', 'Talabalar mikrofonini o‘chirish') : studioControl('btnHand', 'hand', 'Qo‘l', 'Qo‘l ko‘tarish', true)}
+              ${studioControl('btnAudioOnly', 'headphones', 'Audio rejim', 'Faqat audio rejimi', true)}
+              ${studioControl('btnMuteSpeaker', 'volume', 'Ovoz', 'Dinamikni o‘chirish', true, 'on')}
+              ${studioControl('btnToggleOverlayChat', 'chat', 'Chat', 'Chat oynasini ochish/yopish', true)}
+              ${isHost ? studioControl('btnRecStart', 'record', 'Yozish', 'Darsni yozib olish') + studioControl('btnRecStop', 'stop', 'To‘xtat', 'Yozuvni to‘xtatish') : ''}
             </div>
           </div>
 
@@ -124,5 +125,5 @@ export function renderLiveStudio({bp,user,room,wsUrl,isHost,mayShareTools}:Studi
           </details>
         </div>
       </div>${mayShareTools ? renderRoomLabTools(bp, room.id) : ''}
-      <script src="${bp}/public/js/live-room-ui.js?v=studio1" defer></script>`;
+      <script src="${bp}/public/js/live-room-ui.js?v=studio2" defer></script>`;
 }
