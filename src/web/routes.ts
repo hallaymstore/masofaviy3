@@ -857,7 +857,7 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
           </div>`
         : '<div class="card"><p style="color:var(--muted);margin:0">Ushbu filtr bo‘yicha jonli xonalar topilmadi.</p></div>'}`;
 
-    const refreshScript = `<script src="${bp}/js/live-hub.js" defer></script>`;
+    const refreshScript = `<script src="${bp}/public/js/live-hub.js" defer></script>`;
     reply.header('Cache-Control', 'private, no-store');
     reply.type('text/html; charset=utf-8');
     return renderAppShell({ user, activeKey: 'live', title: 'Jonli darslar', bodyHtml: bodyHtml + refreshScript });

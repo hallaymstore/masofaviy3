@@ -1,3 +1,5 @@
+import { compactNavigation, roleWorkbench, type NavItem, type NavGroup } from './role-workbench.js';
+export type { NavItem, NavGroup } from './role-workbench.js';
 import { isPersonalPanel } from '../auth/panel-context.js';
 import { academicScope } from '../academic/academic-periods.js';
 import { isScopeLimitedLeadership } from './leadership-policy.js';
@@ -234,19 +236,6 @@ button{background:#0b4fd8;color:#fff;border-color:#0b4fd8;font-weight:700;margin
 </html>`;
 }
 
-export interface NavItem {
-  href: string;
-  label: string;
-  ico: string;
-  key: string;
-  perm?: string;
-}
-
-export interface NavGroup {
-  title: string;
-  items: NavItem[];
-}
-
 export function buildNavGroups(user: AuthUser): NavGroup[] {
   const isStudent = user.primaryRole === 'talaba';
   const isTeacher = user.primaryRole === 'oqituvchi';
@@ -295,7 +284,7 @@ export function buildNavGroups(user: AuthUser): NavGroup[] {
 
   const assessItems: NavItem[] = [];
   if (user.permissions.has('attendance.view')) assessItems.push({ href: '/attendance', label: 'Davomat', ico: '✓', key: 'attendance' });
-  if (user.permissions.has('grades.view')) assessItems.push({ href: '/grades', label: 'Elektron jurnal', ico: '★', key: 'grades' });
+  if (user.permissions.has('grades.view')) assessItems.push({ href: '/grades', label: isStudent ? 'Baholarim' : 'Elektron jurnal', ico: '★', key: 'grades' });
   if (user.permissions.has('exams.take') || user.permissions.has('exams.manage')) {
     assessItems.push({ href: '/exams', label: 'Testlar va nazorat', ico: '☑', key: 'exams' });
   }
@@ -342,15 +331,22 @@ export function renderAppShell(opts: {
   flash?: { ok?: string; err?: string };
 }): string {
   const bp = config.basePath;
-  const groups = buildNavGroups(opts.user);
+  const original = buildNavGroups(opts.user);
+  const groups = compactNavigation(opts.user, original);
+  const workbench = opts.activeKey === 'home' ? roleWorkbench(opts.user, original) : null;
   const flashHtml = `${opts.flash?.err ? `<div class="alert alert-err">${esc(opts.flash.err)}</div>` : ''}${opts.flash?.ok ? `<div class="alert alert-ok">${esc(opts.flash.ok)}</div>` : ''}`;
 
   const flatLinks = groups.flatMap((g) => g.items);
   const activeItem = flatLinks.find((i) => i.key === opts.activeKey);
   const activeHref = activeItem ? activeItem.href : '/';
-  const roleTitleMap = new Map<string, string>(ALL_ROLES.map((r) => [r.code, r.label]));
-  const roleDisplay = roleTitleMap.get(opts.user.primaryRole) || opts.user.primaryRole;
-
+  const roleDisplay = roleLabel(opts.user.primaryRole);
+  const pinnedGroup = groups[0];
+  const initialGroup = groups.find(g => g.items.some(i=>i.key===opts.activeKey)) ?? pinnedGroup;
+  const shortcutHtml = workbench ? `<section class="role-workbench" aria-labelledby="workbenchHeading">
+    <div><h2 id="workbenchHeading">${esc(workbench.title)}</h2><p>${esc(workbench.summary)}</p></div>
+    <ul>${workbench.links.map(i=>`<li><a href="${esc(bp+i.href)}">${esc(i.label)} <span aria-hidden="true">→</span></a></li>`).join('')}</ul>
+  </section>` : '';
+  const liteNavLink = (i: NavItem) => `<a href="${esc(bp+i.href)}" class="${i.key===opts.activeKey?'act':''}"${i.key===opts.activeKey?' aria-current="page"':''}>${esc(i.label)}</a>`;
   if (opts.user.deviceProfile === 'lite') {
     const standardHref = `${bp}${activeHref}?mode=standard`;
     return `<!doctype html>
@@ -366,6 +362,7 @@ header{background:#0b4fd8;color:#fff;padding:10px 14px}
 header a{color:#fff;text-decoration:none;background:#0d9488;padding:5px 10px;border-radius:5px;font-weight:700;font-size:12px}
 nav{background:#fff;border-bottom:1px solid #cbd5e1;padding:8px 12px;display:flex;flex-wrap:wrap;gap:5px}
 nav a{display:inline-block;padding:5px 9px;border-radius:5px;color:#0f172a;text-decoration:none;font-size:12.5px;border:1px solid #cbd5e1;background:#f8fafc}
+.lite-more{padding:6px 12px;background:#fff;border-bottom:1px solid #cbd5e1}.lite-more summary{padding:5px 0;cursor:pointer;color:#16496b;font-weight:700}.lite-more nav{padding:6px 0;border:0}.lite-more p{margin:6px 0 0;font-weight:700}.role-workbench{background:#e9f5f2;border:1px solid #bbd7d1;padding:10px 12px;margin-bottom:12px}.role-workbench h2{font-size:16px;margin:0}.role-workbench p{margin:4px 0 0}.role-workbench ul{padding:0;margin:8px 0 0;list-style:none}.role-workbench li{display:inline-block;margin:0 8px 4px 0}.role-workbench li a{color:#124b54;font-weight:700}
 nav a.act{background:#0d9488;color:#fff;border-color:#0d9488;font-weight:700}
 main{max-width:1040px;margin:14px auto;padding:0 12px}
 .card,.hero-banner,.item-card,.day-card,.subject-grade-card,.kpi{background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:12px 14px;margin-bottom:12px}
@@ -403,10 +400,13 @@ button,.btn{display:inline-block;font:inherit;font-weight:700;padding:7px 12px;b
     </div>
   </div>
 </header>
-<nav>
-  ${flatLinks.map((i) => `<a href="${bp}${i.href}" class="${i.key === opts.activeKey ? 'act' : ''}">${esc(i.label)}</a>`).join('')}
+<nav aria-label="Tezkor bo‘limlar">
+  ${(pinnedGroup?.items ?? []).map(liteNavLink).join('')}
 </nav>
-<main>
+${groups.length>1 ? `<details class="lite-more"${initialGroup!==pinnedGroup?' open':''}><summary>Barcha bo‘limlar</summary>
+  <nav aria-label="Qolgan bo‘limlar">${groups.slice(1).map(g=>g.items.map(liteNavLink).join('')).join('')}</nav></details>` : ''}
+<main id="mainContent">
+  ${shortcutHtml}
   ${flashHtml}
   ${opts.bodyHtml}
 </main>
@@ -428,6 +428,7 @@ button,.btn{display:inline-block;font:inherit;font-weight:700;padding:7px 12px;b
 <link rel="stylesheet" href="${bp}/public/css/app.css?v=${ASSET_VER}">
 </head>
 <body>
+<a class="shell-skip" href="#mainContent">Asosiy mazmunga o‘tish</a>
 <div class="app-shell">
   <aside id="appSidebar" class="sidebar" aria-label="Asosiy navigatsiya">
     <div class="sidebar-head">
@@ -438,16 +439,16 @@ button,.btn{display:inline-block;font:inherit;font-weight:700;padding:7px 12px;b
           <small>MASOFAVIY 3 · QDTU</small>
         </div>
       </div>
-      <button type="button" id="collapseSidebarBtn" class="btn btn-sm" title="Menyuni yig‘ish">«</button>
+      <button type="button" id="collapseSidebarBtn" class="btn btn-sm" aria-controls="appSidebar" aria-expanded="true" title="Menyuni yig‘ish">«</button>
     </div>
-    <div class="nav-wrap">
+    <nav class="nav-wrap" aria-label="Kabinet bo‘limlari">
       ${groups
         .map(
-          (g) => `<details class="nav-group" open>
-            <summary><span>${esc(g.title)}</span><span>⌄</span></summary>
+          (g) => `<details class="nav-group"${g===pinnedGroup || g===initialGroup ? ' open' : ''}>
+            <summary aria-label="${esc(g.title)}"><span>${esc(g.title)}</span><span aria-hidden="true">⌄</span></summary>
             ${g.items
               .map(
-                (it) => `<a class="nav-link ${it.key === opts.activeKey ? 'is-active' : ''}" href="${bp}${it.href}">
+                (it) => `<a class="nav-link ${it.key === opts.activeKey ? 'is-active' : ''}" href="${esc(bp+it.href)}" aria-label="${esc(it.label)}" title="${esc(it.label)}"${it.key===opts.activeKey?' aria-current="page"':''}>
                   <span class="nav-ico">${it.ico}</span>
                   <span class="nav-label">${esc(it.label)}</span>
                 </a>`
@@ -456,18 +457,18 @@ button,.btn{display:inline-block;font:inherit;font-weight:700;padding:7px 12px;b
           </details>`
         )
         .join('')}
-    </div>
+    </nav>
   </aside>
 
   <div class="main-col">
     <header class="topbar">
       <div class="topbar-left">
-        <button type="button" id="mobileMenuBtn" class="btn btn-sm mobile-only">☰ Menyu</button>
-        <b style="font-size:15px">${esc(opts.title)}</b>
+        <button type="button" id="mobileMenuBtn" class="btn btn-sm mobile-only" aria-expanded="false" aria-controls="appSidebar">☰ Menyu</button>
+        <b class="topbar-title">${esc(opts.title)}</b>
       </div>
       <div class="topbar-right">
         <span class="badge badge-teal">${esc(roleDisplay)}</span>
-        <span style="font-weight:600;font-size:13px">${esc(opts.user.fullName)}</span>
+        <span class="topbar-user">${esc(opts.user.fullName)}</span>
         <a class="btn btn-sm" href="${bp}${activeHref}?mode=lite" title="Kuchsiz qurilmalar rejimi">Lite</a>
         <button type="button" class="btn btn-sm" data-toggle-theme title="Tungi rejim">◐</button>
         <form method="post" action="${bp}/auth/logout-form" style="margin:0">
@@ -476,8 +477,9 @@ button,.btn{display:inline-block;font:inherit;font-weight:700;padding:7px 12px;b
         </form>
       </div>
     </header>
-    <main class="content-wrap">
+    <main class="content-wrap" id="mainContent">
       ${flashHtml}
+      ${shortcutHtml}
       ${opts.bodyHtml}
     </main>
   </div>

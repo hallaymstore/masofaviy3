@@ -1413,3 +1413,28 @@ th { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.03em; color
 .room-lab-capture{isolation:isolate;position:relative;flex:1;min-height:0;min-width:0;overflow:hidden;background:#0a1223}
 .room-lab-capture iframe{display:block;width:100%;height:100%;border:0}
 @media(max-width:650px){.room-lab-dialog{width:98vw;height:96dvh}.room-lab-actions :is(select,input){max-width:100%}}
+
+/* Role workbench: compact, server-rendered first actions. */
+.shell-skip {position:absolute;left:10px;top:8px;z-index:80;transform:translateY(-180%);background:var(--surface);color:var(--text);padding:8px 12px;border:2px solid var(--primary)}
+.shell-skip:focus {transform:none}
+.nav-group summary:focus-visible,.nav-link:focus-visible,.role-workbench a:focus-visible {outline:2px solid var(--primary);outline-offset:2px}
+.role-workbench {display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,1fr);align-items:center;gap:12px;padding:12px 15px;margin-bottom:14px;background:var(--surface);border:1px solid var(--border);border-left:3px solid var(--teal);border-radius:3px}
+.role-workbench h2 {margin:0;font-size:16px}
+.role-workbench p {margin:4px 0 0;font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.role-workbench ul {margin:0;padding:0;list-style:none;display:flex;justify-content:flex-end;gap:5px 8px;flex-wrap:wrap}
+.role-workbench li {min-width:0}
+.role-workbench li a {display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:3px 8px;font-size:13px;font-weight:650;color:var(--text);border-bottom:1px solid var(--border)}
+.role-workbench li a:hover {background:var(--surface-2)}
+.topbar-title {font-size:15px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.topbar-user {font-weight:600;font-size:13px;min-width:0;max-width:23vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:760px) {
+  .role-workbench {grid-template-columns:minmax(0,1fr);gap:7px;padding:10px 12px}
+  .role-workbench ul {justify-content:flex-start}
+  .topbar-left {min-width:0}
+  .topbar-left .mobile-only {flex-shrink:0}
+  .topbar-right {flex-shrink:0}
+}
+@media(max-width:510px) {
+  .topbar-user {display:none}
+  .main-col .topbar-title {font-size:13px}
+}

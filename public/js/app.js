@@ -3,8 +3,11 @@
   const root = document.documentElement;
   const basePath = root.dataset.basePath || '';
 
+  const readPref = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+  const setPref = (key, value) => { try { localStorage.setItem(key,value); } catch {} };
+
   // Theme toggle
-  const savedTheme = localStorage.getItem('m3_theme');
+  const savedTheme = readPref('m3_theme');
   if (savedTheme === 'dark' || savedTheme === 'light') {
     root.dataset.theme = savedTheme;
   }
@@ -12,7 +15,7 @@
     btn.addEventListener('click', () => {
       const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
       root.dataset.theme = next;
-      localStorage.setItem('m3_theme', next);
+      setPref('m3_theme', next);
     });
   });
 
@@ -21,13 +24,30 @@
   const mobBtn = document.getElementById('mobileMenuBtn');
   const colBtn = document.getElementById('collapseSidebarBtn');
   if (mobBtn && sidebar) {
-    mobBtn.addEventListener('click', () => sidebar.classList.toggle('is-open'));
+    const setMobile = (open, focus = false) => {
+      sidebar.classList.toggle('is-open', open);
+      mobBtn.setAttribute('aria-expanded', String(open));
+      if (focus) mobBtn.focus();
+    };
+    mobBtn.addEventListener('click', () => setMobile(!sidebar.classList.contains('is-open')));
+    document.addEventListener('click', (event) => {
+      if (sidebar.classList.contains('is-open') && !sidebar.contains(event.target) && !mobBtn.contains(event.target)) setMobile(false);
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && sidebar.classList.contains('is-open')) setMobile(false,true);
+    });
   }
   if (colBtn) {
-    if (localStorage.getItem('m3_sb_col') === '1') root.classList.add('sidebar-collapsed');
+    const setDesktop = (collapsed) => {
+      root.classList.toggle('sidebar-collapsed',collapsed);
+      colBtn.setAttribute('aria-expanded',String(!collapsed));
+      colBtn.title=collapsed?'Menyuni kengaytirish':'Menyuni yig‘ish';
+    };
+    setDesktop(readPref('m3_sb_col') === '1');
     colBtn.addEventListener('click', () => {
-      const collapsed = root.classList.toggle('sidebar-collapsed');
-      localStorage.setItem('m3_sb_col', collapsed ? '1' : '0');
+      const collapsed = !root.classList.contains('sidebar-collapsed');
+      setDesktop(collapsed);
+      setPref('m3_sb_col', collapsed ? '1' : '0');
     });
   }
 

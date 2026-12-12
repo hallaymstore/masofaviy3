@@ -1,6 +1,11 @@
 import { esc } from './ui-renderer.js';
 
 export const PANEL_DEMOS: Readonly<Record<string, { name: string; heading: string; cards: readonly [string,string][] }>> = Object.freeze({
+  superadmin: { name: 'Superadmin', heading: 'Tizim boshqaruvi', cards: [['Xizmatlar','Namuna: 3 xizmatdan 3 tasi faol'],['Ruxsatlar','Namuna: 12 rol'],['Zaxira','Namuna: kechagi zaxira tekshirildi']] },
+  admin: { name: 'Admin', heading: 'Akademik tizim boshqaruvi', cards: [['Tuzilma','Namuna: 6 guruh'],['Import','Namuna: 3 yangi yozuv kutilmoqda'],['Jadval','Namuna: 7 ta dars tekshirildi']] },
+  kafedra_mudiri: { name: 'Kafedra mudiri', heading: 'Kafedra nazorati', cards: [['Fanlar','Namuna: 5 ta fan'],['O‘qituvchilar','Namuna: 4 ta biriktirish'],['Darslar','Namuna: bugun 2 ta']] },
+  tyutor: { name: 'Tyutor', heading: 'Guruhlar bilan ishlash', cards: [['Davomat','Namuna: Demo-101 guruhida 2 ta kelmagan'],['Murojaatlar','Namuna: 1 ta ko‘rib chiqilmagan'],['Topshiriqlar','Namuna: 2 ta ochiq']] },
+  texnik_xodim: { name: 'Texnik xodim', heading: 'Texnik nazorat', cards: [['Xizmatlar','Namuna: 3 xizmat faol'],['Hodisalar','Namuna: 1 ta kuzatuvda'],['Topshiriqlar','Namuna: 2 ta tekshiruv']] },
   talaba: { name: 'Talaba', heading: 'Talaba kabineti', cards: [['Fanlarim','Namuna: Matematika · 1 ta mashq'],['Jadvalim','Dushanba · 09:00–10:20'],['Natijalarim','Namuna nazorat: 85 / 100']] },
   oqituvchi: { name: 'O‘qituvchi', heading: 'O‘qituvchi kabineti', cards: [['Darslarim','Namuna: Demo-101 guruhiga ma’ruza'],['Elektron jurnal','Namuna qatnashuvchi · 0–100 ball'],['Davomat','Namuna: 18 / 20 qatnashdi']] },
   rektor: { name: 'Rektor', heading: 'Universitet nazorati', cards: [['Fakultetlar','Namuna: 4 fakultet'],['Dars ijrosi','Namuna: 18 / 20 dars'],['Barqarorlik','Namuna: aloqa barqaror']] },
