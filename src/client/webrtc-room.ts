@@ -990,16 +990,6 @@ class LiveRoomClient {
     }
   }
 
-  public toggleFullscreen() {
-    const stageBox = document.getElementById('stageBox');
-    if (!stageBox) return;
-    if (document.fullscreenElement) {
-      void document.exitFullscreen();
-    } else {
-      void stageBox.requestFullscreen?.();
-    }
-  }
-
   public async sendSnapshotFallback() {
     if (!this.cfg.isHost) return;
     if (!this.producers.has('screen') && !this.producers.has('camera')) return;
@@ -1342,12 +1332,12 @@ class LiveRoomClient {
     if (mBtn) {
       const on = this.producers.has('mic');
       mBtn.classList.toggle('is-on', on);
-      mBtn.textContent = on ? '🎤 O‘chirish' : '🎤 Mic';
+      mBtn.textContent = on ? '🎤 Mikrofonni o‘chirish' : '🎤 Mikrofon';
     }
     if (cBtn) {
       const on = this.producers.has('camera');
       cBtn.classList.toggle('is-on', on);
-      cBtn.textContent = on ? '📷 O‘chirish' : '📷 Kamera';
+      cBtn.textContent = on ? '📷 Kamerani o‘chirish' : '📷 Kamera';
     }
     if (sBtn) {
       const on = this.producers.has('screen');
@@ -1385,7 +1375,6 @@ class LiveRoomClient {
     document.getElementById('btnScreen')?.addEventListener('click', () => void this.toggleScreen());
     document.getElementById('btnMuteSpeaker')?.addEventListener('click', () => this.toggleSpeakerMute());
     document.getElementById('btnAudioOnly')?.addEventListener('click', () => void this.toggleAudioOnly());
-    document.getElementById('btnFullscreen')?.addEventListener('click', () => this.toggleFullscreen());
 
     document.getElementById('btnSlideMode')?.addEventListener('click', () => {
       document.getElementById('slideBoardBar')?.classList.toggle('hidden');

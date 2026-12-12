@@ -1,0 +1,153 @@
+/* Studio layout for the existing V3 classroom. Media and permissions are unchanged. */
+#webrtcRoomRoot.room-studio {
+  --studio-ink:#071321;
+  --studio-panel:#101f31;
+  --studio-border:#30445d;
+  --studio-light:#f3f8fd;
+  --studio-muted:#b9cce0;
+  height:auto;
+  min-height:0;
+  max-width:1560px;
+  margin-inline:auto;
+}
+.room-studio [hidden] {display:none !important}
+#webrtcRoomRoot.room-studio .studio-heading {
+  display:flex;justify-content:space-between;align-items:center;gap:10px;
+  margin:0 0 8px;padding:8px 12px;background:var(--surface);
+  border:1px solid var(--border);border-radius:4px;
+}
+#webrtcRoomRoot.room-studio .studio-heading-main {
+  min-width:0;display:grid;gap:1px;
+}
+.room-studio .studio-kicker {font-size:10px;color:var(--teal);font-weight:750;letter-spacing:.09em;text-transform:uppercase}
+.room-studio .studio-heading h1 {font-size:17px;line-height:1.16;margin:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.room-studio .studio-host {font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.room-studio .studio-heading-actions {display:flex;align-items:center;gap:6px;min-width:0}
+.room-studio #rtcStatusBadge {margin:0;max-width:26ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.room-studio #mediaProfileSelect {width:auto;max-width:174px;margin:0;padding:6px 8px}
+#webrtcRoomRoot.room-studio .room-layout {
+  grid-template-columns:minmax(0,1fr) minmax(235px,300px);gap:10px;
+  grid-template-rows:auto;align-items:start;
+}
+#webrtcRoomRoot.room-studio .stage-box {
+  height:auto;min-height:0;align-items:stretch;background:var(--studio-ink);color:var(--studio-light);
+  border:1px solid var(--studio-border);border-radius:8px;box-shadow:0 10px 28px #04214123;
+}
+.room-studio .studio-frame {
+  position:relative;isolation:isolate;display:block;width:100%;aspect-ratio:16/9;
+  min-height:0;container-type:size;background:radial-gradient(ellipse at 40% 30%,#132e45,#071321 68%);
+}
+.room-studio .studio-stage-bar {
+  position:absolute;z-index:35;inset:6px 8px auto 8px;display:flex;justify-content:space-between;
+  align-items:center;gap:8px;pointer-events:none;
+}
+.room-studio .studio-source {
+  font-size:11px;font-weight:650;padding:5px 8px;border:1px solid #52657d;border-radius:4px;color:#e1effc;
+  background:#081525ce;white-space:nowrap;
+}
+.room-studio .studio-stage-bar .studio-fullscreen {
+  pointer-events:auto;min-height:38px;padding:5px 9px;white-space:nowrap;border-color:#6b849f;background:#16324a;
+}
+.room-studio .studio-rotate-hint {position:absolute;z-index:38;bottom:6px;left:8px;right:8px;margin:0;padding:5px 7px;background:#0b1b2bea;color:#e6f4ff;text-align:center;font-size:12px;pointer-events:none}
+.room-studio #stageBox .studio-frame > .stage-videos {
+  position:absolute;inset:0;display:flex;align-items:center;justify-content:center;width:100%;height:100%;
+  padding:0;background:transparent;overflow:hidden;container-type:normal;
+}
+.room-studio #stageBox .studio-frame > .stage-slide-box:not(.hidden) {
+  position:absolute;inset:0;display:grid;place-items:center;padding:0;background:#07111c;
+}
+.room-studio #stageBox.has-board:not(.has-screen) .studio-frame > .stage-videos {background:transparent;pointer-events:none}
+.room-studio #stageBox.has-board:not(.has-screen) .studio-frame > .stage-videos video:not([data-owner-role="host"]) {display:none}
+.room-studio #stageBox:not(.has-board):not(.has-screen) .studio-frame video.is-stage-main,
+.room-studio #stageBox .studio-frame video[data-media-tag="screen"] {
+  display:block;aspect-ratio:16/9;width:100%;height:100%;object-fit:contain;border-radius:0;background:#040b15;
+}
+.room-studio #stageBox.has-board .studio-frame video[data-owner-role="host"][data-media-tag="camera"],
+.room-studio #stageBox.has-screen .studio-frame video[data-owner-role="host"][data-media-tag="camera"] {
+  top:51px;right:10px;width:clamp(44px,10cqw,96px);height:clamp(44px,10cqw,96px);border-width:2px;z-index:31;
+}
+.room-studio #stageBox .studio-frame > .slide-board-bar:not(.hidden) {
+  position:absolute;inset:42px 3px 3px;z-index:32;max-height:none;overflow:auto;
+}
+.room-studio #stageBox.has-screen .studio-frame > .slide-board-bar:not(.hidden) {display:none}
+.room-studio #stageBox .studio-frame > .audio-only-notice {
+  position:absolute;inset:0;z-index:32;place-content:center;padding:42px 12px 20px;background:#0d1b2c;font-size:13px;
+}
+.room-studio .audio-only-mode .studio-frame > .audio-only-notice {display:grid}
+.room-studio .stage-videos.waiting-host::after {max-width:80%;text-align:center;padding:6px;border-radius:4px;background:#0b1926b8;color:var(--studio-muted)}
+.room-studio #stageBox .stage-chat-overlay {bottom:8px;right:8px;left:auto;width:min(330px,calc(100% - 16px));max-height:calc(100% - 54px);overflow:auto;z-index:34}
+.room-studio .studio-film-head {display:flex;align-items:center;justify-content:space-between;gap:5px;padding:2px 8px;background:#0e1c2d;color:var(--studio-muted);font-size:11px;line-height:1.15;border-top:1px solid var(--studio-border)}
+.room-studio .studio-film-head button {min-height:26px;background:transparent;color:#e2eefc}
+.room-studio #stageBox #stageRosterGrid {background:#0e1c2d;padding:3px 7px 6px;gap:6px}
+.room-studio #stageBox #stageRosterGrid:empty {padding:0}
+.room-studio #stageBox #stageRosterGrid .roster-tile {flex-basis:122px;grid-template-rows:52px 22px;min-width:0;border-radius:4px}
+.room-studio #stageBox .stage-controls {position:relative;justify-content:flex-start;flex-wrap:nowrap;overflow:auto hidden;scrollbar-width:thin;gap:5px;padding:5px 7px;background:var(--studio-panel)}
+.room-studio #stageBox .ico-btn {flex:none;max-width:none;white-space:nowrap;font-size:12px;min-height:34px}
+.room-studio #stageBox .studio-stage-bar .ico-btn {min-height:38px}
+.room-studio #stageBox :where(.ico-btn,.roster-pin-btn):focus-visible,.studio-side-panel summary:focus-visible {outline:2px solid #8addfc;outline-offset:-1px}
+.room-studio .studio-side-panel {min-width:0;min-height:0}
+.room-studio .studio-side-panel > summary {cursor:pointer;background:var(--surface);border:1px solid var(--border);font-size:12px;font-weight:700;border-radius:4px;padding:9px 10px}
+.room-studio .studio-side-panel .room-side {display:flex;gap:6px;overflow:visible;margin-top:6px}
+.room-studio .studio-side-panel .card {margin:0;height:auto}
+.room-studio .studio-side-panel .card-chat {min-height:190px}
+.room-studio .studio-side-panel .card-chat .chat-log {min-height:58px;max-height:185px}
+.room-studio .studio-side-panel #roomChatInput {margin:0;min-width:0}
+body.studio-locked {overflow:hidden}
+#webrtcRoomRoot.room-studio #stageBox.studio-theater {
+ position:fixed;inset:0;z-index:5000;width:100%;height:100vh;height:100dvh;max-height:none;
+ border:0;border-radius:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+#webrtcRoomRoot.room-studio #stageBox:fullscreen {
+ position:fixed;inset:0;width:100%;height:100vh;height:100dvh;max-height:none;border:0;border-radius:0;
+ padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+#webrtcRoomRoot.room-studio #stageBox:-webkit-full-screen {
+ width:100%;height:100vh;height:100dvh;border:0;border-radius:0;
+}
+.room-studio #stageBox.studio-theater .studio-frame {flex:1 1 0;aspect-ratio:auto}
+.room-studio #stageBox:fullscreen .studio-frame {flex:1 1 0;aspect-ratio:auto}
+.room-studio #stageBox:-webkit-full-screen .studio-frame {flex:1 1 0;aspect-ratio:auto}
+.room-studio #stageBox .studio-frame .stage-videos > video[style] {max-width:100%}
+@media(max-width:900px) {
+  #webrtcRoomRoot.room-studio .room-layout {grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto;gap:7px}
+  #webrtcRoomRoot.room-studio .studio-heading {padding:6px 8px;gap:5px}
+  .room-studio .studio-heading h1 {font-size:14px}
+  .room-studio .studio-heading-actions {gap:4px;flex-shrink:0}
+  .room-studio #mediaProfileSelect {max-width:82px;padding:3px;font-size:11px}
+  .room-studio #rtcStatusBadge {max-width:14ch;font-size:10px}
+  .room-studio #stageBox #stageRosterGrid .roster-tile {flex-basis:96px;grid-template-rows:40px 21px}
+  .room-studio #stageBox .stage-controls > .ico-btn {min-height:42px;padding-inline:8px}
+  .room-studio #stageBox .studio-stage-bar .ico-btn {min-height:42px}
+  .room-studio .studio-heading-actions .btn-danger {line-height:1.15;padding:4px;max-width:13ch;white-space:normal}
+}
+@media (max-height:550px) and (orientation:landscape) {
+  .room-studio .studio-kicker,.room-studio .studio-host {display:none}
+  #webrtcRoomRoot.room-studio .studio-heading {padding-block:3px;margin-bottom:4px}
+  .room-studio .studio-frame {align-self:center;width:min(100%,calc((100dvh - 182px)*1.77778))}
+  .room-studio #stageBox.studio-theater .studio-frame {width:100%}
+  .room-studio #stageBox:fullscreen .studio-frame {width:100%}
+  .room-studio #stageBox:-webkit-full-screen .studio-frame {width:100%}
+  .room-studio #stageBox #stageRosterGrid .roster-tile {flex-basis:98px;grid-template-rows:29px 17px;gap:2px}
+  .room-studio #stageBox #stageRosterGrid .roster-avatar {width:23px;height:23px}
+  .room-studio .studio-film-head button {min-height:20px;padding-block:1px}
+  .room-studio #stageBox .stage-controls {padding-block:4px}
+  .room-studio .studio-side-panel:not([open]) {display:block}
+}
+@media (max-width:600px) and (orientation:portrait) {
+  #webrtcRoomRoot.room-studio .studio-heading {display:grid;grid-template-columns:minmax(0,1fr);gap:5px}
+  #webrtcRoomRoot.room-studio .studio-heading-main {white-space:normal}
+  .room-studio .studio-heading h1 {white-space:normal;overflow-wrap:anywhere}
+  .room-studio .studio-heading-actions {flex-wrap:wrap}
+  .room-studio #rtcStatusBadge {max-width:24ch}
+  .room-studio #mediaProfileSelect {max-width:115px}
+  .room-studio .studio-heading-actions .btn-danger {max-width:none;white-space:nowrap}
+}
+@media (max-height:550px) and (orientation:landscape) {
+  .room-studio .studio-frame {width:min(100%,calc((100dvh - 204px)*1.77778))}
+  .room-studio .studio-heading-actions .btn-danger {max-width:none;white-space:nowrap;padding:3px 5px}
+  .room-studio #stageBox .studio-film-head #studioRosterToggle {min-height:20px;padding:1px 5px}
+  .room-studio #stageBox .stage-controls > .ico-btn {min-height:34px}
+  .room-studio #stageBox.studio-theater .studio-frame {width:100%}
+  .room-studio #stageBox:fullscreen .studio-frame {width:100%}
+  .room-studio #stageBox:-webkit-full-screen .studio-frame {width:100%}
+}
