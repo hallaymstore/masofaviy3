@@ -1531,3 +1531,59 @@ th { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.03em; color
   .live-room-page .room-side { min-height:0; }
 }
 @media(prefers-reduced-motion:reduce) { .sidebar,.roster-tile { transition:none; } }
+
+/* Persistent whiteboard workspace */
+.wb-studio{display:flex;flex-direction:column;gap:12px;min-width:0;color:var(--text);background:var(--bg)}
+.wb-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.wb-head h2,.wb-library h3{margin:0}.wb-head small,.wb-help{color:var(--muted)}
+.wb-head-actions,.wb-toolbar,.wb-settings,.wb-titlebar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.wb-workspace{display:grid;grid-template-columns:230px minmax(0,1fr);gap:14px}
+.wb-library,.wb-editor{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:12px;min-width:0}
+.wb-library h3{font-size:14px;margin-bottom:12px}.wb-list-item{display:block;width:100%;text-align:left;margin:5px 0;white-space:normal;overflow-wrap:anywhere}
+.wb-editor{display:flex;flex-direction:column;gap:10px}.wb-titlebar input{flex:1;min-width:160px}.wb-titlebar select,.wb-settings select,.wb-settings input{width:auto;min-width:0}
+.wb-settings label{display:flex;gap:5px;align-items:center;font-size:12px;color:var(--muted)}
+.wb-settings input[type=number]{width:78px}.wb-settings input[type=color]{width:36px;height:34px;border:1px solid var(--border);background:var(--surface)}
+.wb-toolbar .btn{min-height:42px;padding:8px 10px}.wb-canvas-wrap{width:100%;overflow:auto;border:1px solid var(--border);border-radius:8px;background:#fff}
+#wbCanvas{display:block;width:100%;height:auto;aspect-ratio:1200/750;touch-action:none;cursor:crosshair}
+#wbTextBar[hidden]{display:none}.wb-help{font-size:12px;margin:0}
+.wb-studio:fullscreen,.wb-studio.wb-full{width:100%;height:100%;overflow:auto;padding:12px;background:var(--bg)}
+.wb-studio.wb-full{position:fixed;inset:0;z-index:9001}
+@media(max-width:920px){.wb-workspace{grid-template-columns:minmax(0,1fr)}.wb-library{display:none}.wb-list-open .wb-library{display:block;max-height:240px;overflow:auto}.wb-editor{padding:8px}.wb-toolbar{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}.wb-toolbar .btn{flex:none;min-height:44px}.wb-titlebar input{min-width:100px}.wb-head-actions .btn{padding:8px}.wb-settings{gap:7px}.wb-settings label{flex-wrap:wrap}.wb-settings select,.wb-settings input{font-size:14px}.wb-canvas-wrap{min-height:0}}
+/* Single-chat live room: fixed viewport, internal scrolling only. */
+.live-room-page body{overflow:hidden}
+.live-room-page .app-shell,.live-room-page .main-col{height:100vh;height:100dvh;min-height:0;overflow:hidden}
+.live-room-page .content-wrap{flex:1;min-height:0;display:flex;flex-direction:column;padding:8px;overflow:hidden}
+.live-room-page #webrtcRoomRoot{flex:1;height:auto;min-height:0;overflow:hidden}
+.live-room-page .room-layout{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,23%);gap:8px}
+.live-room-page .stage-box{height:100%;min-height:0}
+.live-room-page .stage-videos{flex:1;min-height:0;aspect-ratio:auto}
+.live-room-page .room-side{display:flex;flex-direction:column;min-height:0;overflow:hidden;gap:7px}
+.live-room-page .room-side>.card:not(.card-chat){flex:0 1 auto;min-height:0;overflow:auto;max-height:27%}
+.live-room-page .room-side .card-chat{flex:1;min-height:0;overflow:hidden}
+.live-room-page .room-side .card-chat .chat-log{flex:1;min-height:0;overflow:auto}
+#singleRoomChat.chat-desktop-hidden:not(.chat-fullscreen){display:none}
+.room-chat-close{min-width:30px}
+#singleRoomChat.chat-fullscreen{display:none;position:absolute;right:8px;bottom:65px;top:8px;width:min(360px,90%);z-index:45;background:var(--surface);color:var(--text);margin:0;flex-direction:column;min-height:0}
+#singleRoomChat.chat-fullscreen.chat-open{display:flex}
+#singleRoomChat .chat-log{flex:1;min-height:0;overflow:auto}
+.live-room-page .stage-controls{flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;scrollbar-width:thin}
+.live-room-page .stage-controls .ico-btn{flex:none}
+@media(max-width:920px){
+ .live-room-page .main-col .topbar{min-height:48px;flex:none}
+ .live-room-page .content-wrap{padding:4px}
+ .live-room-page .room-layout{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;gap:4px}
+ .live-room-page .room-side{display:flex;flex-direction:row;max-height:95px;overflow:hidden}
+ .live-room-page .room-side>.card:not(.card-chat){flex:1;max-height:95px;min-width:0;min-height:0;padding:5px;overflow:auto}
+ .live-room-page .room-side .card-chat{display:none}
+ .live-room-page #singleRoomChat.chat-open:not(.chat-fullscreen){display:flex;position:fixed;inset:auto 6px 6px 6px;height:min(55vh,420px);z-index:65;margin:0;background:var(--surface);border:1px solid var(--border);box-shadow:0 5px 24px #0003}
+ .live-room-page .stage-videos{min-height:0;aspect-ratio:auto;flex:1}
+ .live-room-page .stage-box.has-board:not(.has-screen) .stage-videos{flex:0 0 0}
+ .live-room-page .stage-controls{padding:4px}
+ .live-room-page .stage-controls .ico-btn{min-height:40px}
+ .live-room-page .stage-roster-grid{max-height:85px}
+}
+@media(max-width:920px) and (orientation:landscape) and (max-height:550px){
+ .live-room-page .room-layout{grid-template-columns:minmax(0,1fr) minmax(140px,25%);grid-template-rows:minmax(0,1fr)}
+ .live-room-page .room-side{flex-direction:column;max-height:none}
+ .live-room-page .room-side>.card:not(.card-chat){max-height:50%}
+}
