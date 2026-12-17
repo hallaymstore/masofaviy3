@@ -14,7 +14,7 @@
     else if(o.tool==='arrow'||o.tool==='dimension'){arrow(a,b,o.tool==='dimension');if(o.tool==='dimension'){const label=String(o.label||'').slice(0,60);ctx.font='22px Arial';const x=(a.x+b.x)/2,y=(a.y+b.y)/2-29;const tw=ctx.measureText(label).width;ctx.save();ctx.fillStyle='#fff';ctx.fillRect(x-tw/2-5,y-3,tw+10,28);ctx.restore();ctx.fillText(label,x-tw/2,y);}}
     else if(o.tool==='rect')ctx.strokeRect(a.x,a.y,b.x-a.x,b.y-a.y);
     else if(o.tool==='circle'){ctx.beginPath();ctx.ellipse((a.x+b.x)/2,(a.y+b.y)/2,Math.max(1,Math.abs(b.x-a.x)/2),Math.max(1,Math.abs(b.y-a.y)/2),0,0,Math.PI*2);ctx.stroke();}
-    else if(o.tool==='text'){const lines=String(o.text||'').slice(0,500).split('\n');const height=(Number(o.font)||28)*1.25;lines.forEach((line,i)=>ctx.fillText(line,a.x,a.y+i*height,Math.max(10,W-a.x)));}
+    else if(o.tool==='text'){const lines=String(o.text||'').slice(0,500).split('\n');const height=(Number(o.font)||28)*1.25;const maxWidth=Math.max(10,W-a.x-8);let y=a.y;for(const line of lines){let row='';for(const word of line.split(/\s+/)){const candidate=row?row+' '+word:word;if(row&&ctx.measureText(candidate).width>maxWidth){ctx.fillText(row,a.x,y,maxWidth);y+=height;row=word;}else row=candidate;}ctx.fillText(row,a.x,y,maxWidth);y+=height;}}
     ctx.restore();}
   function draw(){ctx.fillStyle='#fff';ctx.fillRect(0,0,W,H);const bg=$('wbBackground').value;ctx.strokeStyle='#e2e8ef';ctx.lineWidth=1;if(bg!=='plain'){ctx.beginPath();for(let y=25;y<H;y+=25){ctx.moveTo(0,y+.5);ctx.lineTo(W,y+.5);}if(bg==='grid')for(let x=25;x<W;x+=25){ctx.moveTo(x+.5,0);ctx.lineTo(x+.5,H);}ctx.stroke();}items.forEach(renderItem);if(preview)renderItem(preview);}
   function snapshot(){undo.push(items.slice());if(undo.length>25)undo.shift();}
@@ -22,7 +22,7 @@
   async function save(){if(!board||!dirty)return true;if(saving)return false;saving=true;const currentEpoch=epoch,id=board.id;const title=$('wbTitle').value.trim()||'Yangi doska';try{const result=await request(api+'/'+id,{method:'PUT',body:JSON.stringify({title,version:board.version,content:{background:$('wbBackground').value,items,scale:Number($('wbScale').value)||1,unit:$('wbUnit').value}})});board.version=result.version;board.title=title;if(epoch===currentEpoch){dirty=false;status('Saqlandi');}else{clearTimeout(timer);timer=setTimeout(()=>save().catch(e=>status(e.message)),300);}return !dirty;}finally{saving=false;}}
   async function beforeSwitch(){if(saving){status('Saqlash tugagach qayta bosing');return false;}return !dirty||await save();}
   async function list(){const r=await request(api);const el=$('wbList');el.replaceChildren();for(const b of r.boards){const btn=document.createElement('button');btn.type='button';btn.className='btn wb-list-item'+(board&&b.id===board.id?' btn-primary':'');btn.textContent=b.title;btn.addEventListener('click',()=>open(b.id).catch(e=>status(e.message)));el.appendChild(btn);}if(!r.boards.length){el.textContent='Hali doskalar yo‘q.';}return r.boards;}
-  function load(b){board=b;items=Array.isArray(b.content?.items)?b.content.items:[];undo=[];dirty=false;preview=null;$('wbTitle').value=b.title;$('wbBackground').value=b.content?.background||'grid';$('wbScale').value=b.content?.scale||1;$('wbUnit').value=b.content?.unit||'cm';draw();status('Saqlandi');}
+  function load(b){board=b;try{const u=new URL(location.href);u.searchParams.set('id',b.id);history.replaceState(null,'',u.href);}catch{};items=Array.isArray(b.content?.items)?b.content.items:[];undo=[];dirty=false;preview=null;$('wbTitle').value=b.title;$('wbBackground').value=b.content?.background||'grid';$('wbScale').value=b.content?.scale||1;$('wbUnit').value=b.content?.unit||'cm';draw();status('Saqlandi');}
   async function open(id){if(!await beforeSwitch())return;load(await request(api+'/'+id));await list();root.classList.remove('wb-list-open');}
   async function create(){if(!await beforeSwitch())return;load(await request(api,{method:'POST',body:'{}'}));await list();root.classList.remove('wb-list-open');}
   function choose(t){tool=t;document.querySelectorAll('[data-wb-tool]').forEach(b=>{b.classList.toggle('btn-primary',b.dataset.wbTool===t);b.setAttribute('aria-pressed',String(b.dataset.wbTool===t));});$('wbTextBar').hidden=t!=='text';if(t==='text')$('wbText').focus();}
@@ -36,9 +36,11 @@
   $('wbNew').addEventListener('click',()=>create().catch(e=>status(e.message)));
   $('wbSave').addEventListener('click',()=>save().then(()=>list()).catch(e=>status(e.message)));
   $('wbLibrary').addEventListener('click',()=>root.classList.toggle('wb-list-open'));
+  $('wbClear').addEventListener('click',()=>{if(board&&items.length&&confirm('Faqat joriy doskani tozalaysizmi?')){snapshot();items=[];draw();change();}});
+  $('wbTextReady').addEventListener('click',()=>{if(!$('wbText').value.trim()){status('Matn kiriting');return;}$('wbText').blur();canvas.scrollIntoView({block:'nearest'});status('Matn joyini doskada bosing');});
   $('wbUndo').addEventListener('click',()=>{if(board&&undo.length){items=undo.pop();draw();change();}});
   $('wbExport').addEventListener('click',()=>{const a=document.createElement('a');a.href=canvas.toDataURL('image/png');a.download='whiteboard.png';a.click();});
   $('wbFull').addEventListener('click',()=>{if(document.fullscreenElement){document.exitFullscreen().catch(()=>{});}else if(root.requestFullscreen){root.requestFullscreen().catch(()=>root.classList.toggle('wb-full'));}else root.classList.toggle('wb-full');});
   window.addEventListener('beforeunload',e=>{if(dirty||saving){e.preventDefault();e.returnValue='';}});
-  choose('pen');draw();list().then(rows=>rows.length?open(rows[0].id):status('Yangi doska oching')).catch(e=>status(e.message));
+  choose('pen');draw();list().then(rows=>{const wanted=new URLSearchParams(location.search).get('id');const chosen=rows.find(r=>r.id===wanted)||rows[0];return chosen?open(chosen.id):status('Yangi doska oching');}).catch(e=>status(e.message));
 })();
