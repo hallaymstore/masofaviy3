@@ -979,32 +979,21 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
                 <b style="font-size:13px">Yengil Slayd va Doska (2G/3G uchun mos)</b>
                 <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
                   <input type="file" id="slideUploadInput" accept="image/*" style="width:auto;font-size:12px;background:#0f172a;color:#fff;border-color:#334155">
-                  <button type="button" id="btnWbClear" class="btn btn-sm">Tozalash</button>
+                  <a class="btn btn-sm" href="${bp}/boards" target="_blank" rel="noopener">Doskalar ↗</a><button type="button" id="btnWbClear" class="btn btn-sm">Tozalash</button>
                   <button type="button" id="btnWbSend" class="btn btn-sm btn-teal">Doskani yuborish →</button>
                   <button type="button" id="btnSlideClearRemote" class="btn btn-sm btn-danger">Slaydni yopish</button>
                 </div>
               </div>
               <canvas id="slideCanvas" width="760" height="320"></canvas>
             </div>` : ''}
-            <div id="stageChatOverlay" class="stage-chat-overlay hidden">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-                <b style="font-size:12.5px">Jonli Chat</b>
-                <small style="color:#94a3b8">Fullscreen bilan ishlaydi</small>
-              </div>
-              <div id="overlayChatLog" class="chat-log"></div>
-              <form id="overlayChatForm" style="display:flex;gap:4px">
-                <input id="overlayChatInput" type="text" placeholder="Xabar..." style="padding:6px;font-size:12.5px;background:#0f172a;color:#fff;border-color:#334155">
-                <button type="submit" class="btn btn-sm btn-teal">→</button>
-              </form>
-            </div>
             <div class="stage-controls">
               <button type="button" id="btnMic" class="ico-btn" title="Mikrofon (DSP shovqin filtrli)">🎤 Mic</button>
               <button type="button" id="btnCam" class="ico-btn" title="Kamera">📷 Kamera</button>
-              ${isHost ? '<button type="button" id="btnScreen" class="ico-btn" title="Ekran ulashish (PiP bilan)">🖥 Ekran</button><button type="button" id="btnSlideMode" class="ico-btn" title="Slayd / Doska ulashish (kam trafik)">📑 Slayd / Doska</button>' : ''}
+              ${isHost ? '<button type="button" id="btnScreen" class="ico-btn" title="Ekran ulashish (PiP bilan)">🖥 Ekran</button><button type="button" id="btnSlideMode" class="ico-btn" title="Slayd / Doska ulashish (kam trafik)">Slayd / Doska</button>' : ''}
               ${isHost ? '<button type="button" id="btnMuteAll" class="ico-btn" title="Talabalar mikrofonini o‘chirish">🔇 Hammani o‘chir</button>' : '<button type="button" id="btnHand" class="ico-btn" title="Qo‘l ko‘tarish">✋ Qo‘l</button>'}
               <button type="button" id="btnAudioOnly" class="ico-btn" title="Videoni yashirib faqat audio rejimiga o‘tish">🎧 Audio rejim</button>
               <button type="button" id="btnMuteSpeaker" class="ico-btn" title="Yaqin qurilma rejimi: chiyillashni oldini olish uchun dinamikni o‘chirish">🔊 Ovoz</button>
-              <button type="button" id="btnToggleOverlayChat" class="ico-btn" title="Chat oynasini ochish/yopish">💬 Chat</button>
+              <button type="button" id="btnToggleOverlayChat" class="ico-btn" aria-controls="singleRoomChat" aria-expanded="false" title="Chat oynasini ochish/yopish">💬 Chat</button>
               ${isHost ? '<button type="button" id="btnRecStart" class="ico-btn" title="Darsni yozib olish">⏺ Yozish</button><button type="button" id="btnRecStop" class="ico-btn" title="Yozuvni to‘xtatish">⏹ To‘xtat</button>' : ''}
               <button type="button" id="btnFullscreen" class="ico-btn" title="To‘liq ekran (Fullscreen)">⛶ To‘liq</button>
             </div>
@@ -1019,8 +1008,8 @@ export async function registerWebRoutes(app: FastifyInstance): Promise<void> {
               <div class="section-head"><h3>Jonli davomat (Avto)</h3><a class="btn btn-sm" href="${bp}/attendance">Jurnal</a></div>
               <div id="roomAttendanceBox" style="max-height:96px;overflow-y:auto"><small style="color:var(--muted)">Yuklanmoqda...</small></div>
             </div>
-            <div class="card card-chat">
-              <div class="section-head"><h3>Chat va Savol-javob</h3></div>
+            <div class="card card-chat" id="singleRoomChat">
+              <div class="section-head"><h3>Chat va Savol-javob</h3><button type="button" id="roomChatClose" class="btn btn-sm room-chat-close" aria-label="Chatni yopish">×</button></div>
               <div id="roomChatLog" class="chat-log"></div>
               <form id="roomChatForm" style="display:flex;gap:6px;flex-direction:column">
                 <div style="display:flex;gap:6px">
