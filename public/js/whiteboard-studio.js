@@ -1,0 +1,44 @@
+(() => {
+  const root=document.getElementById('whiteboardStudio'); if(!root)return;
+  const $=id=>document.getElementById(id),canvas=$('wbCanvas'),ctx=canvas.getContext('2d'),W=1200,H=750;
+  let board=null,items=[],tool='pen',start=null,preview=null,dirty=false,saving=false,epoch=0,undo=[],timer=null;
+  const api=root.dataset.api, headers={'Content-Type':'application/json','Accept':'application/json','X-CSRF-Token':root.dataset.csrf};
+  const status=t=>$('wbStatus').textContent=t;
+  async function request(url,options={}){const r=await fetch(url,{...options,headers});if(!r.ok){const e=await r.json().catch(()=>({}));throw Error(e.message||'HTTP '+r.status);}return r.json();}
+  function point(e){const r=canvas.getBoundingClientRect();return {x:Math.max(0,Math.min(W,(e.clientX-r.left)*W/r.width)),y:Math.max(0,Math.min(H,(e.clientY-r.top)*H/r.height))};}
+  const validPoint=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y);
+  function arrow(a,b,both=false){const h=12,ang=Math.atan2(b.y-a.y,b.x-a.x);ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);for(const off of [-.45,.45]){ctx.moveTo(b.x,b.y);ctx.lineTo(b.x-h*Math.cos(ang+off),b.y-h*Math.sin(ang+off));if(both){ctx.moveTo(a.x,a.y);ctx.lineTo(a.x+h*Math.cos(ang+off),a.y+h*Math.sin(ang+off));}}ctx.stroke();}
+  function renderItem(o){if(!o||!validPoint(o.a))return;const a=o.a,b=validPoint(o.b)?o.b:a;ctx.save();ctx.strokeStyle=/^#[0-9a-f]{6}$/i.test(o.color)?o.color:'#15263d';ctx.fillStyle=ctx.strokeStyle;ctx.lineWidth=Math.max(1,Math.min(30,Number(o.width)||4));ctx.lineCap='round';ctx.lineJoin='round';ctx.font=Math.max(12,Math.min(80,Number(o.font)||28))+'px Arial';ctx.textBaseline='top';
+    if(o.tool==='pen'&&Array.isArray(o.points)){ctx.beginPath();ctx.moveTo(a.x,a.y);for(const p of o.points)if(validPoint(p))ctx.lineTo(p.x,p.y);ctx.stroke();}
+    else if(o.tool==='line'){ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke();}
+    else if(o.tool==='arrow'||o.tool==='dimension'){arrow(a,b,o.tool==='dimension');if(o.tool==='dimension'){const label=String(o.label||'').slice(0,60);ctx.font='22px Arial';const x=(a.x+b.x)/2,y=(a.y+b.y)/2-29;const tw=ctx.measureText(label).width;ctx.save();ctx.fillStyle='#fff';ctx.fillRect(x-tw/2-5,y-3,tw+10,28);ctx.restore();ctx.fillText(label,x-tw/2,y);}}
+    else if(o.tool==='rect')ctx.strokeRect(a.x,a.y,b.x-a.x,b.y-a.y);
+    else if(o.tool==='circle'){ctx.beginPath();ctx.ellipse((a.x+b.x)/2,(a.y+b.y)/2,Math.max(1,Math.abs(b.x-a.x)/2),Math.max(1,Math.abs(b.y-a.y)/2),0,0,Math.PI*2);ctx.stroke();}
+    else if(o.tool==='text'){const lines=String(o.text||'').slice(0,500).split('\n');const height=(Number(o.font)||28)*1.25;lines.forEach((line,i)=>ctx.fillText(line,a.x,a.y+i*height,Math.max(10,W-a.x)));}
+    ctx.restore();}
+  function draw(){ctx.fillStyle='#fff';ctx.fillRect(0,0,W,H);const bg=$('wbBackground').value;ctx.strokeStyle='#e2e8ef';ctx.lineWidth=1;if(bg!=='plain'){ctx.beginPath();for(let y=25;y<H;y+=25){ctx.moveTo(0,y+.5);ctx.lineTo(W,y+.5);}if(bg==='grid')for(let x=25;x<W;x+=25){ctx.moveTo(x+.5,0);ctx.lineTo(x+.5,H);}ctx.stroke();}items.forEach(renderItem);if(preview)renderItem(preview);}
+  function snapshot(){undo.push(items.slice());if(undo.length>25)undo.shift();}
+  function change(){dirty=true;epoch++;status('Saqlanmagan o‘zgarishlar');clearTimeout(timer);timer=setTimeout(()=>save().catch(e=>status(e.message)),1500);}
+  async function save(){if(!board||!dirty)return true;if(saving)return false;saving=true;const currentEpoch=epoch,id=board.id;const title=$('wbTitle').value.trim()||'Yangi doska';try{const result=await request(api+'/'+id,{method:'PUT',body:JSON.stringify({title,version:board.version,content:{background:$('wbBackground').value,items,scale:Number($('wbScale').value)||1,unit:$('wbUnit').value}})});board.version=result.version;board.title=title;if(epoch===currentEpoch){dirty=false;status('Saqlandi');}else{clearTimeout(timer);timer=setTimeout(()=>save().catch(e=>status(e.message)),300);}return !dirty;}finally{saving=false;}}
+  async function beforeSwitch(){if(saving){status('Saqlash tugagach qayta bosing');return false;}return !dirty||await save();}
+  async function list(){const r=await request(api);const el=$('wbList');el.replaceChildren();for(const b of r.boards){const btn=document.createElement('button');btn.type='button';btn.className='btn wb-list-item'+(board&&b.id===board.id?' btn-primary':'');btn.textContent=b.title;btn.addEventListener('click',()=>open(b.id).catch(e=>status(e.message)));el.appendChild(btn);}if(!r.boards.length){el.textContent='Hali doskalar yo‘q.';}return r.boards;}
+  function load(b){board=b;items=Array.isArray(b.content?.items)?b.content.items:[];undo=[];dirty=false;preview=null;$('wbTitle').value=b.title;$('wbBackground').value=b.content?.background||'grid';$('wbScale').value=b.content?.scale||1;$('wbUnit').value=b.content?.unit||'cm';draw();status('Saqlandi');}
+  async function open(id){if(!await beforeSwitch())return;load(await request(api+'/'+id));await list();root.classList.remove('wb-list-open');}
+  async function create(){if(!await beforeSwitch())return;load(await request(api,{method:'POST',body:'{}'}));await list();root.classList.remove('wb-list-open');}
+  function choose(t){tool=t;document.querySelectorAll('[data-wb-tool]').forEach(b=>{b.classList.toggle('btn-primary',b.dataset.wbTool===t);b.setAttribute('aria-pressed',String(b.dataset.wbTool===t));});$('wbTextBar').hidden=t!=='text';if(t==='text')$('wbText').focus();}
+  function dimension(a,b){const raw=Math.hypot(b.x-a.x,b.y-a.y);const unit=$('wbUnit').value;const val=unit==='px'?raw:raw/25*Math.max(.01,Number($('wbScale').value)||1);return Number(val.toFixed(2))+' '+unit;}
+  canvas.addEventListener('pointerdown',e=>{if(!board||e.button>0||start)return;e.preventDefault();const p=point(e);if(tool==='text'){const text=$('wbText').value.trim();if(!text){status('Avval matn kiriting');return;}snapshot();items.push({tool,a:p,text,color:$('wbColor').value,font:Number($('wbFont').value),width:2});draw();change();return;}if(tool==='erase'){if(items.length){let found=-1;for(let i=items.length-1;i>=0;i--){const o=items[i];if(!validPoint(o.a))continue;const pts=[o.a,...(Array.isArray(o.points)?o.points:[]),...(validPoint(o.b)?[o.b]:[])];const xs=pts.map(q=>q.x),ys=pts.map(q=>q.y);const right=o.tool==='text'?Math.min(W,o.a.x+String(o.text||'').length*(o.font||28)*.6):Math.max(...xs);if(p.x>=Math.min(...xs)-18&&p.x<=right+18&&p.y>=Math.min(...ys)-18&&p.y<=Math.max(...ys)+(o.tool==='text'?40:18)){found=i;break;}}if(found>=0){snapshot();items.splice(found,1);draw();change();}}return;}if(items.length>=1500){status('Doska to‘ldi; yangi doska oching');return;}start=p;canvas.setPointerCapture(e.pointerId);preview={tool,a:p,b:p,color:$('wbColor').value,width:Number($('wbWidth').value),points:[p]};});
+  canvas.addEventListener('pointermove',e=>{if(!start||!preview)return;const p=point(e);preview.b=p;if(tool==='pen'&&preview.points.length<1000)preview.points.push(p);if(tool==='dimension')preview.label=dimension(start,p);draw();});
+  function end(e){if(!start||!preview)return;if(e.type==='pointercancel'){start=null;preview=null;draw();return;}const p=point(e);preview.b=p;if(tool==='pen')preview.points.push(p);if(tool==='dimension')preview.label=dimension(start,p);snapshot();items.push(preview);preview=null;start=null;draw();change();}
+  canvas.addEventListener('pointerup',end);canvas.addEventListener('pointercancel',end);
+  document.querySelectorAll('[data-wb-tool]').forEach(b=>b.addEventListener('click',()=>choose(b.dataset.wbTool)));
+  ['wbTitle','wbBackground','wbScale','wbUnit'].forEach(id=>$(id).addEventListener('change',()=>{if(board){draw();change();}}));
+  $('wbNew').addEventListener('click',()=>create().catch(e=>status(e.message)));
+  $('wbSave').addEventListener('click',()=>save().then(()=>list()).catch(e=>status(e.message)));
+  $('wbLibrary').addEventListener('click',()=>root.classList.toggle('wb-list-open'));
+  $('wbUndo').addEventListener('click',()=>{if(board&&undo.length){items=undo.pop();draw();change();}});
+  $('wbExport').addEventListener('click',()=>{const a=document.createElement('a');a.href=canvas.toDataURL('image/png');a.download='whiteboard.png';a.click();});
+  $('wbFull').addEventListener('click',()=>{if(document.fullscreenElement){document.exitFullscreen().catch(()=>{});}else if(root.requestFullscreen){root.requestFullscreen().catch(()=>root.classList.toggle('wb-full'));}else root.classList.toggle('wb-full');});
+  window.addEventListener('beforeunload',e=>{if(dirty||saving){e.preventDefault();e.returnValue='';}});
+  choose('pen');draw();list().then(rows=>rows.length?open(rows[0].id):status('Yangi doska oching')).catch(e=>status(e.message));
+})();
