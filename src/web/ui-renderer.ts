@@ -29,6 +29,7 @@ const UI_ICON_PATHS: Record<string, string> = {
   'classroom-streams': '<rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="12" cy="12" r="4"/>',
   'manage-classroom-cameras': '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M8 12h8m-4-4v8"/>',
   reminders: '<path d="M5 17h14l-2-4V8a5 5 0 0 0-10 0v5zm5 3h4"/>',
+  boards: '<rect x="3" y="3" width="18" height="15" rx="2"/><path d="M8 21h8m-4-3v3m-6-7 5-5 3 3 4-5"/>',
   more: '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
   theme: '<path d="M20.9 13.1A9 9 0 0 1 10.9 3.1 9 9 0 1 0 20.9 13.1z"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>',
@@ -323,6 +324,7 @@ export function buildNavGroups(user: AuthUser): NavGroup[] {
     learningItems.push({ href: '/courses', label: 'Topshiriqlar', ico: '✎', key: 'courses' });
     learningItems.push({ href: '/recordings', label: 'Dars yozuvlari', ico: '▶', key: 'recordings' });
   }
+  learningItems.push({ href: '/boards', label: 'Elektron doskalar', ico: '▤', key: 'boards' });
   groups.push({ title: 'O‘quv jarayoni', items: learningItems });
 
   const assessItems: NavItem[] = [];
