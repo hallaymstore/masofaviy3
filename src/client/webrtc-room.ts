@@ -88,7 +88,7 @@ class LiveRoomClient {
   }
 
   private appendChat(sender: string, body: string, channel = 'room_chat') {
-    for (const targetId of ['roomChatLog', 'overlayChatLog']) {
+    for (const targetId of ['roomChatLog']) {
       const log = document.getElementById(targetId);
       if (!log) continue;
       const div = document.createElement('div');
@@ -1312,10 +1312,36 @@ class LiveRoomClient {
       }).catch(() => {});
     });
 
-    document.getElementById('btnToggleOverlayChat')?.addEventListener('click', () => {
-      const ov = document.getElementById('stageChatOverlay');
-      if (ov) ov.classList.toggle('hidden');
+    // The same chat DOM, messages and draft are reused in normal and fullscreen views.
+    const chat = document.getElementById('singleRoomChat');
+    const chatHome = chat?.parentElement;
+    const chatButton = document.getElementById('btnToggleOverlayChat');
+    const stage = document.getElementById('stageBox');
+    const narrow = window.matchMedia('(max-width: 920px)');
+    const syncChat = () => {
+      const fullscreen = document.fullscreenElement === stage;
+      if (chat && stage && chatHome) {
+        const parent = fullscreen ? stage : chatHome;
+        if (chat.parentElement !== parent) parent.appendChild(chat);
+        chat.classList.toggle('chat-fullscreen', fullscreen);
+      }
+      const open = fullscreen || narrow.matches ? Boolean(chat?.classList.contains('chat-open')) : !chat?.classList.contains('chat-desktop-hidden');
+      chatButton?.setAttribute('aria-expanded', String(open));
+    };
+    chatButton?.addEventListener('click', () => {
+      if (!chat) return;
+      if (narrow.matches || document.fullscreenElement === stage) chat.classList.toggle('chat-open');
+      else chat.classList.toggle('chat-desktop-hidden');
+      syncChat();
     });
+    document.getElementById('roomChatClose')?.addEventListener('click', () => {
+      chat?.classList.remove('chat-open');
+      if (!narrow.matches && document.fullscreenElement !== stage) chat?.classList.add('chat-desktop-hidden');
+      syncChat();
+    });
+    document.addEventListener('fullscreenchange', syncChat);
+    narrow.addEventListener?.('change', syncChat);
+    syncChat();
 
     let raised = false;
     document.getElementById('btnHand')?.addEventListener('click', () => {
@@ -1362,7 +1388,6 @@ class LiveRoomClient {
       });
     };
     wireChatForm('roomChatForm', 'roomChatInput', 'roomChatChannel');
-    wireChatForm('overlayChatForm', 'overlayChatInput');
 
     if (this.cfg.isHost) {
       window.setInterval(() => void this.sendSnapshotFallback(), 8000);
