@@ -801,7 +801,7 @@ class LiveRoomClient {
     const btn = document.getElementById('btnAudioOnly');
     if (btn) {
       btn.classList.toggle('is-on', this.audioOnly);
-      btn.textContent = this.audioOnly ? '🎧 Audio rejim: Yoniq' : '🎧 Audio rejim';
+      (btn.querySelector('.control-label') || btn).textContent = this.audioOnly ? 'Audio: on' : 'Audio';
     }
     await this.rpc('setProfile', { profile: nextProfile }).catch(() => {});
     this.refreshCameras();
@@ -833,7 +833,7 @@ class LiveRoomClient {
     const btn = document.getElementById('btnMuteSpeaker');
     if (btn) {
       btn.classList.toggle('is-danger', this.speakerMuted);
-      btn.textContent = this.speakerMuted ? '🔇 Ovoz o‘chiq' : '🔊 Ovoz';
+      (btn.querySelector('.control-label') || btn).textContent = this.speakerMuted ? 'Ovoz: off' : 'Ovoz';
     }
   }
 
@@ -1189,17 +1189,17 @@ class LiveRoomClient {
     if (mBtn) {
       const on = this.producers.has('mic');
       mBtn.classList.toggle('is-on', on);
-      mBtn.textContent = on ? '🎤 O‘chirish' : '🎤 Mic';
+      (mBtn.querySelector('.control-label') || mBtn).textContent = on ? 'Mic: on' : 'Mic';
     }
     if (cBtn) {
       const on = this.producers.has('camera');
       cBtn.classList.toggle('is-on', on);
-      cBtn.textContent = on ? '📷 O‘chirish' : '📷 Kamera';
+      (cBtn.querySelector('.control-label') || cBtn).textContent = on ? 'Cam: on' : 'Kamera';
     }
     if (sBtn) {
       const on = this.producers.has('screen');
       sBtn.classList.toggle('is-on', on);
-      sBtn.textContent = on ? '🖥 To‘xtatish' : '🖥 Ekran';
+      (sBtn.querySelector('.control-label') || sBtn).textContent = on ? 'To‘xtatish' : 'Ekran';
     }
   }
 
@@ -1350,7 +1350,7 @@ class LiveRoomClient {
       const b = document.getElementById('btnHand');
       if (b) {
         b.classList.toggle('is-on', raised);
-        b.textContent = raised ? '✋ Tushirish' : '✋ Qo‘l';
+        (b.querySelector('.control-label') || b).textContent = raised ? 'Tushirish' : 'Qo‘l';
       }
     });
 
