@@ -213,4 +213,41 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
       WHERE id=$1 AND status='pending' AND user_id=ANY($5::bigint[]) RETURNING id,status`,[id.data,p.data.status,p.data.note,user.id,ids]);
     return reply.code(r.rowCount?200:404).send({ok:!!r.rowCount,absence:r.rows[0]});
   });
+
+  app.post('/api/organization/contests',async(req,reply)=>{
+    const user=await requireAuth(req,reply); if(!user)return;
+    if(user.isPreviewRole || !verifyCsrf(req,user) || !(user.actualRole==='rektor'||(user.actualRole==='admin'&&user.permissions.has('structure.manage'))))return reply.code(403).send({ok:false});
+    const p=z.object({title:z.string().trim().min(3).max(200),description:z.string().max(20000),
+      registrationUntil:z.string().datetime({offset:true}),startsAt:z.string().datetime({offset:true}),endsAt:z.string().datetime({offset:true}),
+      published:z.boolean().default(false)}).safeParse(req.body);
+    if(!p.success)return reply.code(400).send({ok:false});
+    const d=p.data;
+    if(Date.parse(d.registrationUntil)>Date.parse(d.startsAt)||Date.parse(d.endsAt)<=Date.parse(d.startsAt))return reply.code(400).send({ok:false,message:'Sanalar noto‘g‘ri'});
+    const result=await query('INSERT INTO org_contests(creator_id,title,description,registration_until,starts_at,ends_at,published) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *',[user.id,d.title,d.description,d.registrationUntil,d.startsAt,d.endsAt,d.published]);
+    return reply.code(201).send({ok:true,contest:result.rows[0]});
+  });
+  app.post('/api/organization/tutor/assign',async(req,reply)=>{
+    const user=await requireAuth(req,reply); if(!user)return;
+    if(user.isPreviewRole||!verifyCsrf(req,user)||!['admin','rektor','dekan'].includes(user.actualRole))return reply.code(403).send({ok:false});
+    const p=z.object({tutorId:z.coerce.number().int().positive(),groupId:z.coerce.number().int().positive(),assigned:z.boolean().default(true)}).safeParse(req.body);
+    if(!p.success)return reply.code(400).send({ok:false});
+    const d=p.data;
+    if(!(await staffScope(user)).some(r=>r.id===d.tutorId&&r.role==='tyutor'))return reply.code(403).send({ok:false});
+    const group=await query('SELECT id FROM groups WHERE id=$1 AND is_active AND ($2::boolean OR faculty_id=$3)',[d.groupId,user.actualRole!=='dekan',user.facultyId??null]);
+    if(!group.rowCount)return reply.code(403).send({ok:false});
+    if(d.assigned)await query('INSERT INTO org_tutor_groups(tutor_id,group_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[d.tutorId,d.groupId]);
+    else await query('DELETE FROM org_tutor_groups WHERE tutor_id=$1 AND group_id=$2',[d.tutorId,d.groupId]);
+    return {ok:true};
+  });
+  app.post('/api/organization/zones',async(req,reply)=>{
+    const user=await requireAuth(req,reply); if(!user)return;
+    if(user.isPreviewRole||!verifyCsrf(req,user)||!(user.actualRole==='rektor'||(user.actualRole==='admin'&&user.permissions.has('structure.manage'))))return reply.code(403).send({ok:false});
+    const p=z.object({name:z.string().trim().min(2).max(200),facultyId:z.number().int().positive().nullable().default(null),
+      latitude:z.number().min(-90).max(90),longitude:z.number().min(-180).max(180),radius:z.number().int().min(20).max(5000),active:z.boolean().default(false)}).safeParse(req.body);
+    if(!p.success)return reply.code(400).send({ok:false});
+    const d=p.data;
+    if(d.facultyId!==null&&!(await query('SELECT id FROM faculties WHERE id=$1 AND is_active',[d.facultyId])).rowCount)return reply.code(400).send({ok:false});
+    const result=await query('INSERT INTO org_work_zones(name,faculty_id,latitude,longitude,radius_m,active) VALUES($1,$2,$3,$4,$5,$6) RETURNING *',[d.name,d.facultyId,d.latitude,d.longitude,d.radius,d.active]);
+    return reply.code(201).send({ok:true,zone:result.rows[0]});
+  });
 }
