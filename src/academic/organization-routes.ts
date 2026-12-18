@@ -329,16 +329,33 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
     if(user.isPreviewRole)return reply.code(403).send('Ruxsat yo‘q');
     const bp=config.basePath;
     const student=user.primaryRole==='talaba';
-    const ids=student?[]:(await staffScope(user)).map(r=>r.id);
+    const members=student?[]:await staffScope(user);
+    const ids=members.map(r=>r.id);
+    const assignable=members.filter(r=>canAssignStaff(user,r));
+    const names=assignable.length?(await query('SELECT id,full_name FROM users WHERE id=ANY($1::bigint[]) ORDER BY full_name',[assignable.map(r=>r.id)])).rows:[];
     const tasks=student?[]:(await query(`SELECT t.title,t.status,t.due_at,u.full_name FROM org_work_tasks t JOIN users u ON u.id=t.assignee_id
       WHERE t.creator_id=$1 OR t.assignee_id=$1 OR t.assignee_id=ANY($2::bigint[]) ORDER BY t.created_at DESC LIMIT 50`,[user.id,ids])).rows;
     const contests=(await query('SELECT title,description,registration_until,starts_at FROM org_contests WHERE published ORDER BY starts_at DESC LIMIT 30')).rows;
     const labels:Record<string,string>={assigned:'Biriktirilgan',in_progress:'Jarayonda',submitted:'Tekshiruvda',approved:'Tasdiqlangan',returned:'Qaytarilgan',cancelled:'Bekor qilingan'};
     const bodyHtml=`<div class="hero-banner"><div><h2>Tashkilot markazi</h2><p class="section-sub">Topshiriqlar va universitet tanlovlari</p></div></div>
       ${student?'':`<div class="item-grid"><div class="item-card"><div class="item-title">Vakolatdagi xodimlar</div><h2>${ids.length}</h2></div><div class="item-card"><div class="item-title">So‘nggi topshiriqlar</div><h2>${tasks.length}</h2></div></div>
-      <h3>Topshiriqlar</h3><div class="item-grid">${tasks.map(t=>`<div class="item-card"><div class="item-title">${esc(t.title)}</div><div class="item-meta">${esc(t.full_name)}</div><span class="badge">${esc(labels[String(t.status)]??t.status)}</span></div>`).join('')||'<p>Topshiriqlar mavjud emas.</p>'}</div>`}
+      <h3>Topshiriqlar</h3>${names.length?`<form class="card" method="post" action="${bp}/organization/task-create"><h3>Yangi topshiriq</h3><input type="hidden" name="_csrf" value="${esc(user.csrfToken)}"><div class="field"><label for="org-assignee">Ijrochi</label><select id="org-assignee" name="assigneeId" required>${names.map(n=>`<option value="${esc(n.id)}">${esc(n.full_name)}</option>`).join('')}</select></div><div class="field"><label for="org-title">Topshiriq nomi</label><input id="org-title" name="title" maxlength="200" required></div><div class="field"><label for="org-desc">Tavsif</label><textarea id="org-desc" name="description" maxlength="10000"></textarea></div><button class="btn btn-primary" type="submit">Biriktirish</button></form>`:''}<div class="item-grid">${tasks.map(t=>`<div class="item-card"><div class="item-title">${esc(t.title)}</div><div class="item-meta">${esc(t.full_name)}</div><span class="badge">${esc(labels[String(t.status)]??t.status)}</span></div>`).join('')||'<p>Topshiriqlar mavjud emas.</p>'}</div>`}
       <h3>Tanlovlar</h3><div class="item-grid">${contests.map(t=>`<div class="item-card"><div class="item-title">${esc(t.title)}</div><p>${esc(t.description)}</p><div class="item-meta">Ro‘yxatdan o‘tish: ${esc(new Date(t.registration_until).toLocaleDateString('uz-UZ',{timeZone:'Asia/Tashkent'}))}</div></div>`).join('')||'<p>Hozircha e’lon qilingan tanlovlar yo‘q.</p>'}</div>
       <a class="btn" href="${bp}/">Bosh sahifa</a>`;
     return reply.type('text/html; charset=utf-8').send(renderAppShell({user,activeKey:'organization',title:'Tashkilot markazi',bodyHtml}));
+  });
+
+  app.post('/organization/task-create',async(req,reply)=>{
+    const user=await requireAuth(req,reply);if(!user)return;
+    if(user.isPreviewRole||!verifyCsrf(req,user))return reply.code(403).send('Ruxsat yo‘q');
+    const p=taskInput.safeParse(req.body);
+    if(!p.success)return reply.code(400).send('Topshiriq ma’lumotlari noto‘g‘ri');
+    const d=p.data;
+    if(!(await staffScope(user)).some(r=>r.id===d.assigneeId&&canAssignStaff(user,r)))return reply.code(403).send('Ruxsat yo‘q');
+    await withTransaction(async c=>{
+      const result=await c.query('INSERT INTO org_work_tasks(creator_id,assignee_id,title,description,category,due_at) VALUES($1,$2,$3,$4,$5,$6) RETURNING id',[user.id,d.assigneeId,d.title,d.description,d.category,d.dueAt??null]);
+      await c.query('INSERT INTO org_task_events(task_id,actor_id,action) VALUES($1,$2,$3)',[result.rows[0].id,user.id,'assigned']);
+    });
+    return reply.code(303).redirect(config.basePath+'/organization');
   });
 }
