@@ -436,7 +436,7 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
         if(!manager)return null;
         handler=manager.id;
       }
-      const a=(await c.query('INSERT INTO org_appeals(applicant_id,handler_id,category,title,body,confidential,due_at) VALUES($1,$2,$3,$4,$5,$6,now()+(SELECT duration_hours * interval '1 hour' FROM org_appeal_deadline_policy WHERE category=$3)) RETURNING *',[user.id,handler,p.data.category,p.data.title,p.data.body,confidential])).rows[0];
+      const a=(await c.query('INSERT INTO org_appeals(applicant_id,handler_id,category,title,body,confidential,due_at) VALUES($1,$2,$3,$4,$5,$6,now()+(SELECT duration_hours * make_interval(hours => 1) FROM org_appeal_deadline_policy WHERE category=$3)) RETURNING *',[user.id,handler,p.data.category,p.data.title,p.data.body,confidential])).rows[0];
       await c.query("INSERT INTO org_appeal_events(appeal_id,actor_id,to_handler_id,action) VALUES($1,$2,$3,'created')",[a.id,user.id,handler]);
       return a;
     });
