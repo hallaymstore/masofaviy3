@@ -266,6 +266,7 @@ export function buildNavGroups(user: AuthUser): NavGroup[] {
     if (!isStudent) groups[0].items.push({ href: '/organization/contests', label: 'Universitet tanlovlari', ico: '☆', key: 'contests' });
     groups[0].items.push({ href: '/organization/appeals', label: 'Elektron murojaatlar', ico: '✉', key: 'appeals' });
     if (!isStudent) groups[0].items.push({ href: '/organization/monitoring', label: 'Tashkilot monitoringi', ico: '▦', key: 'monitoring' });
+    if (!isStudent) groups[0].items.push({ href: '/organization/reports', label: 'Topshiriqlar hisoboti', ico: '▥', key: 'reports' });
     if (!isStudent) groups[0].items.push({ href: '/organization/absences', label: 'Ishda bo‘lmaslik arizalari', ico: '◷', key: 'absences' });
     if (user.primaryRole === 'tyutor' && user.actualRole === 'tyutor') groups[0].items.push({ href: '/organization/tutor', label: 'Tyutor markazi', ico: '▤', key: 'tutor-center' });
   }
