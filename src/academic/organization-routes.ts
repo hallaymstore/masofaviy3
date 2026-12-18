@@ -644,13 +644,14 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
     const canManage=user.primaryRole==='rektor'||(user.primaryRole==='admin'&&user.permissions.has('users.manage'));
     const options=members.map(m=>'<option value="'+esc(m.id)+'">'+esc((m as unknown as {fullName:string}).fullName)+' · '+esc(m.role)+'</option>').join('');
     const reportingForm=canManage?`<form method="post" action="${bp}/api/organization/reporting-lines"><input type="hidden" name="_csrf" value="${csrf}"><label>Xodim<select name="staffId" required>${options}</select></label><label>Bevosita rahbar<select name="managerId" required>${options}</select></label><button class="btn" type="submit">Biriktirish</button></form>`:'';
+    const zones=canManage?(await query("SELECT id,name,radius_m,active FROM org_work_zones ORDER BY name")).rows:[];
     const latest=new Map(checkins.rows.map(c=>[String(c.user_id),c]));
     const statuses:Record<string,string>={inside:'Hudud ichida',outside:'Hudud tashqarisida',unknown:'Aniqlanmagan'};
     const table=(headers:string[],rows:unknown[][])=>'<div style="overflow-x:auto"><table><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(v=>'<td>'+esc(String(v??'—'))+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
     const bodyHtml=`<div class="hero-banner"><div><h2>Tashkilot monitoringi</h2><p>Vakolatingiz doirasidagi xodimlar va darslar</p></div></div>
       <div class="card"><h3>Bugungi joylashuv qaydlari</h3><form id="org-checkin" data-endpoint="${bp}/api/organization/checkin"><input type="hidden" name="_csrf" value="${csrf}"><label><input type="checkbox" required> Joylashuvimni bir martalik tekshirishga roziman</label><button class="btn" type="submit">Joylashuvni tasdiqlash</button><p role="status"></p></form><script defer src="${bp}/public/org-checkin.js"></script><p>Qayd mavjud emasligi ishga kelmaganlikni anglatmaydi.</p>${table(['Xodim','Holat','Hudud','Qayd vaqti'],members.map(m=>{const c=latest.get(String(m.id));return [(m as unknown as {fullName:string}).fullName,statuses[c?.status]??'Qayd yo‘q',c?.zone_name,c?new Date(c.created_at).toLocaleString('uz-UZ',{timeZone:'Asia/Tashkent'}):'—'];}))}</div>
       <div class="card"><h3>Umumiy dars jadvali</h3><p>Ko‘pi bilan 2000 ta faol jadval yozuvi.</p>${table(['Hafta kuni','Boshlanish','Tugash','O‘qituvchi','Guruh','Fan','Xona'],schedule.rows.map(x=>[x.weekday,x.starts,x.ends,x.teacher,x.group_name,x.subject,x.room]))}</div>
-      <div class="card"><h3>Subordinatsiya</h3>${reportingForm}${table(['Xodim','Bevosita rahbar'],lines.rows.map(x=>[x.staff,x.manager]))}</div><a class="btn" href="${bp}/organization">Tashkilot markazi</a>`;
+      ${canManage?`<div class="card"><h3>Ish hududlari</h3>${table(["Hudud","Radius (m)","Holat"],zones.map(z=>[z.name,z.radius_m,z.active?"Faol":"Nofaol"]))}<form method="post" action="${bp}/organization/zones"><input type="hidden" name="_csrf" value="${csrf}"><label>Hudud nomi<input name="name" required maxlength="200"></label><label>Kenglik<input name="latitude" type="number" step="any" min="-90" max="90" required></label><label>Uzunlik<input name="longitude" type="number" step="any" min="-180" max="180" required></label><label>Radius (metr)<input name="radius" type="number" min="20" max="5000" required></label><button class="btn">Nofaol hudud yaratish</button></form>${zones.map(z=>`<form method="post" action="${bp}/organization/zones/${esc(z.id)}/toggle"><input type="hidden" name="_csrf" value="${csrf}"><button class="btn">${esc(z.name)}: ${z.active?"O‘chirish":"Faollashtirish"}</button></form>`).join("")}</div>`:""}<div class="card"><h3>Subordinatsiya</h3>${reportingForm}${table(['Xodim','Bevosita rahbar'],lines.rows.map(x=>[x.staff,x.manager]))}</div><a class="btn" href="${bp}/organization">Tashkilot markazi</a>`;
     return reply.header('Cache-Control','no-store').type('text/html; charset=utf-8').send(renderAppShell({user,activeKey:'monitoring',title:'Tashkilot monitoringi',bodyHtml}));
   });
 
@@ -746,5 +747,23 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
     const row=(await query('SELECT p.mime_type,p.image_data FROM org_contest_photos p JOIN org_contests c ON c.id=p.contest_id WHERE p.id=$1 AND (c.published OR $2::boolean)',[id.data,manage])).rows[0];
     if(!row)return reply.code(404).send({ok:false});
     return reply.header('Cache-Control','private, no-store').header('X-Content-Type-Options','nosniff').type(row.mime_type).send(row.image_data);
+  });
+
+  app.post('/organization/zones',async(req,reply)=>{
+    const user=await requireAuth(req,reply);if(!user)return;
+    if(user.isPreviewRole||!verifyCsrf(req,user)||!(user.actualRole==='rektor'||(user.actualRole==='admin'&&user.permissions.has('users.manage')&&user.permissions.has('structure.manage'))))return reply.code(403).send({ok:false});
+    const p=z.object({name:z.string().trim().min(2).max(200),latitude:z.coerce.number().min(-90).max(90),longitude:z.coerce.number().min(-180).max(180),radius:z.coerce.number().int().min(20).max(5000)}).safeParse(req.body);
+    if(!p.success)return reply.code(400).send({ok:false});
+    await query('INSERT INTO org_work_zones(name,latitude,longitude,radius_m,active) VALUES($1,$2,$3,$4,false)',[p.data.name,p.data.latitude,p.data.longitude,p.data.radius]);
+    return reply.code(303).redirect(config.basePath+'/organization/monitoring');
+  });
+  app.post('/organization/zones/:id/toggle',async(req,reply)=>{
+    const user=await requireAuth(req,reply);if(!user)return;
+    if(user.isPreviewRole||!verifyCsrf(req,user)||!(user.actualRole==='rektor'||(user.actualRole==='admin'&&user.permissions.has('users.manage')&&user.permissions.has('structure.manage'))))return reply.code(403).send({ok:false});
+    const id=z.coerce.number().int().positive().safeParse((req.params as {id:string}).id);
+    if(!id.success)return reply.code(400).send({ok:false});
+    const result=await query('UPDATE org_work_zones SET active=NOT active WHERE id=$1 RETURNING id',[id.data]);
+    if(!result.rowCount)return reply.code(404).send({ok:false});
+    return reply.code(303).redirect(config.basePath+'/organization/monitoring');
   });
 }
