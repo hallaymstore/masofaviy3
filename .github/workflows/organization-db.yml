@@ -56,3 +56,9 @@ jobs:
             console.log('All organization tables and required columns verified.');
           } finally { await client.end(); }
           JS
+      - name: Verify whiteboard routes and storage
+        env:
+          WHITEBOARD_DB_TEST: '1'
+        run: |
+          npm run build:server
+          node --test dist/tests/whiteboard.test.js
