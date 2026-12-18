@@ -2,6 +2,46 @@ import { config } from '../config.js';
 import type { AuthUser } from '../auth/session.js';
 import { ALL_ROLES } from '../security/rbac.js';
 
+
+/** Shared inline SVGs: no icon-font or external browser requests. */
+const UI_ICON_PATHS: Record<string, string> = {
+  home: '<path d="m3 10 9-7 9 7v10H3zM9 20v-7h6v7"/>',
+  search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',
+  comm: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m3 7 9 6 9-6"/>',
+  tasks: '<rect x="4" y="4" width="16" height="17" rx="2"/><path d="m8 12 3 3 5-6"/>',
+  subjects: '<path d="M3 5h7a2 2 0 0 1 2 2v14a4 4 0 0 0-4-3H3zm18 0h-7a2 2 0 0 0-2 2v14a4 4 0 0 1 4-3h5z"/>',
+  schedule: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18"/>',
+  live: '<rect x="3" y="5" width="13" height="14" rx="3"/><path d="m16 10 5-3v10l-5-3"/>',
+  courses: '<path d="M5 3h9l5 5v13H5zM14 3v6h5M8 13h8m-8 4h6"/>',
+  recordings: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="m10 8 6 4-6 4z"/>',
+  attendance: '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+  grades: '<path d="M3 3v18h18M7 17v-5m5 5V7m5 10v-8"/>',
+  exams: '<rect x="4" y="4" width="16" height="17" rx="2"/><path d="m7 10 2 2 3-4m2 3h3M7 17h10"/>',
+  library: '<path d="M4 4h4v16H4zM10 4h4v16h-4zm6 1 4-1 4 15-4 1z"/>',
+  admin: '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
+  rector: '<path d="M12 3v18M5 21h14M3 7h18M6 7l-4 8h8zm12 0-4 8h8z"/>',
+  directory: '<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2m2-15a3 3 0 0 1 0 6m1 3a5 5 0 0 1 3 4v2"/>',
+  manage: '<circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4M5 5l3 3m8 8 3 3M5 19l3-3m8-8 3-3"/>',
+  monitoring: '<path d="M3 12h4l3-7 4 14 3-7h4"/>',
+  profile: '<circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/>',
+  bugs: '<path d="M4 21V3m0 2h15l-3 5 3 5H4"/>',
+  'interactive-lessons': '<path d="m12 2 3 7 7 3-7 3-3 7-3-7-7-3 7-3z"/>',
+  'classroom-streams': '<rect x="3" y="5" width="18" height="14" rx="3"/><circle cx="12" cy="12" r="4"/>',
+  'manage-classroom-cameras': '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M8 12h8m-4-4v8"/>',
+  reminders: '<path d="M5 17h14l-2-4V8a5 5 0 0 0-10 0v5zm5 3h4"/>',
+  boards: '<rect x="3" y="3" width="18" height="15" rx="2"/><path d="M8 21h8m-4-3v3m-6-7 5-5 3 3 4-5"/>',
+  more: '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
+  theme: '<path d="M20.9 13.1A9 9 0 0 1 10.9 3.1 9 9 0 1 0 20.9 13.1z"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/>',
+  eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>',
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  collapse: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m7-12-3 4 3 4"/>',
+  close: '<path d="m6 6 12 12M6 18 18 6"/>'
+};
+function uiIcon(key: string): string {
+  return '<svg class="ui-svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + (UI_ICON_PATHS[key] || UI_ICON_PATHS.more) + '</svg>';
+}
+
 export const ASSET_VER = Date.now().toString(36);
 export const WEEKDAYS = ['', 'Dushanba', 'Seshanba', 'Chorshanba', 'Payshanba', 'Juma', 'Shanba', 'Yakshanba'];
 const ROLE_LABEL_MAP = new Map<string, string>(ALL_ROLES.map((r) => [r.code, r.label]));
@@ -99,7 +139,7 @@ export function renderLoginPage(opts: {
 <html lang="uz">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Kirish · ${esc(config.institutionShort)} Masofaviy 3 (Lite)</title>
 <style>
 body{margin:0;padding:12px;background:#f4f7fb;color:#0f172a;font:15px/1.45 Arial,sans-serif}
@@ -151,7 +191,7 @@ button{background:#0b4fd8;color:#fff;border-color:#0b4fd8;font-weight:700;margin
 <html lang="uz" data-theme="light" data-base-path="${esc(bp)}" data-asset-ver="${ASSET_VER}">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Kirish | ${esc(config.institutionName)} · MASOFAVIY 3</title>
 <link rel="icon" href="${bp}/public/img/qdtu-logo.png">
 <link rel="stylesheet" href="${bp}/public/css/app.css?v=${ASSET_VER}">
@@ -159,8 +199,8 @@ button{background:#0b4fd8;color:#fff;border-color:#0b4fd8;font-weight:700;margin
 <body class="login-page">
   <main class="login-card">
     <div class="login-top-tools">
-      <button type="button" class="btn btn-sm" data-toggle-theme title="Tungi/Kunduzgi rejim">◐</button>
-      <button type="button" id="loginMenuBtn" class="btn btn-sm" title="Qo‘shimcha imkoniyatlar">⋮</button>
+      <button type="button" class="btn btn-sm" data-toggle-theme title="Tungi/Kunduzgi rejim" aria-label="Tungi/Kunduzgi rejim">${uiIcon('theme')}</button>
+      <button type="button" id="loginMenuBtn" class="btn btn-sm" title="Qo‘shimcha imkoniyatlar" aria-label="Qo‘shimcha imkoniyatlar">${uiIcon('more')}</button>
     </div>
 
     <div class="login-brand">
@@ -203,7 +243,7 @@ button{background:#0b4fd8;color:#fff;border-color:#0b4fd8;font-weight:700;margin
         <label for="passwordInput">Parol</label>
         <div style="display:flex;gap:6px">
           <input id="passwordInput" name="password" type="password" required autocomplete="current-password" placeholder="Parol">
-          <button type="button" id="togglePwBtn" class="btn btn-sm" aria-label="Parolni ko‘rsatish">👁</button>
+          <button type="button" id="togglePwBtn" class="btn btn-sm" aria-label="Parolni ko‘rsatish">${uiIcon('eye')}</button>
         </div>
       </div>
 
@@ -216,7 +256,7 @@ button{background:#0b4fd8;color:#fff;border-color:#0b4fd8;font-weight:700;margin
     </form>
 
     <div style="margin-top:10px;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12.5px">
-      <a href="${bp}/login?mode=lite">📱 Kuchsiz telefonlar (Lite)</a>
+      <a href="${bp}/login?mode=lite">Kuchsiz telefonlar (Lite)</a>
       <a href="https://student.kstu.uz" target="_blank" rel="noopener">student.kstu.uz</a>
     </div>
   </main>
@@ -284,6 +324,7 @@ export function buildNavGroups(user: AuthUser): NavGroup[] {
     learningItems.push({ href: '/courses', label: 'Topshiriqlar', ico: '✎', key: 'courses' });
     learningItems.push({ href: '/recordings', label: 'Dars yozuvlari', ico: '▶', key: 'recordings' });
   }
+  learningItems.push({ href: '/boards', label: 'Elektron doskalar', ico: '▤', key: 'boards' });
   groups.push({ title: 'O‘quv jarayoni', items: learningItems });
 
   const assessItems: NavItem[] = [];
@@ -341,6 +382,10 @@ export function renderAppShell(opts: {
   const flatLinks = groups.flatMap((g) => g.items);
   const activeItem = flatLinks.find((i) => i.key === opts.activeKey);
   const activeHref = activeItem ? activeItem.href : '/';
+  const mobileKeys = ['home', 'schedule', flatLinks.some(i => i.key === 'live') ? 'live' : flatLinks.some(i => i.key === 'admin') ? 'admin' : 'search', 'profile'];
+  const mobileLabels: Record<string, string> = { home: 'Asosiy', schedule: 'Jadval', live: 'Jonli', admin: 'Nazorat', search: 'Qidiruv', profile: 'Profil' };
+  const mobileLinks = mobileKeys.map(key => flatLinks.find(i => i.key === key)).filter((i): i is NavItem => Boolean(i));
+  const mobileNavLink = (i: NavItem) => `<a class="mobile-tab ${i.key === opts.activeKey ? 'is-active' : ''}" href="${bp}${i.href}" ${i.key === opts.activeKey ? 'aria-current="page"' : ''}>${uiIcon(i.key)}<span>${esc(mobileLabels[i.key] || i.label)}</span></a>`;
   const roleTitleMap = new Map<string, string>(ALL_ROLES.map((r) => [r.code, r.label]));
   const roleDisplay = roleTitleMap.get(opts.user.primaryRole) || opts.user.primaryRole;
 
@@ -350,7 +395,7 @@ export function renderAppShell(opts: {
 <html lang="uz">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>${esc(opts.title)} · Masofaviy 3 Lite</title>
 <style>
 *,*:before,*:after{box-sizing:border-box}
@@ -408,7 +453,7 @@ button,.btn{display:inline-block;font:inherit;font-weight:700;padding:7px 12px;b
 <html lang="uz" data-theme="light" data-base-path="${esc(bp)}" data-asset-ver="${ASSET_VER}">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#0b4fd8">
 <title>${esc(opts.title)} · ${esc(config.institutionShort)} Masofaviy 3</title>
 <link rel="icon" href="${bp}/public/img/qdtu-logo.png">
@@ -426,7 +471,7 @@ button,.btn{display:inline-block;font:inherit;font-weight:700;padding:7px 12px;b
           <small>MASOFAVIY 3 · QDTU</small>
         </div>
       </div>
-      <button type="button" id="collapseSidebarBtn" class="btn btn-sm" title="Menyuni yig‘ish">«</button>
+      <button type="button" id="collapseSidebarBtn" class="btn btn-sm" title="Menyuni yig‘ish" aria-label="Menyuni yig‘ish">${uiIcon('collapse')}</button><button type="button" id="mobileCloseBtn" class="mobile-drawer-close btn" aria-label="Menyuni yopish">${uiIcon('close')}</button>
     </div>
     <div class="nav-wrap">
       ${groups
@@ -435,8 +480,8 @@ button,.btn{display:inline-block;font:inherit;font-weight:700;padding:7px 12px;b
             <summary><span>${esc(g.title)}</span><span>⌄</span></summary>
             ${g.items
               .map(
-                (it) => `<a class="nav-link ${it.key === opts.activeKey ? 'is-active' : ''}" href="${bp}${it.href}">
-                  <span class="nav-ico">${it.ico}</span>
+                (it) => `<a class="nav-link ${it.key === opts.activeKey ? 'is-active' : ''}" href="${bp}${it.href}" ${it.key === opts.activeKey ? 'aria-current="page"' : ''}>
+                  <span class="nav-ico">${uiIcon(it.key)}</span>
                   <span class="nav-label">${esc(it.label)}</span>
                 </a>`
               )
@@ -445,12 +490,24 @@ button,.btn{display:inline-block;font:inherit;font-weight:700;padding:7px 12px;b
         )
         .join('')}
     </div>
+    <div class="mobile-account">
+      <b>${esc(opts.user.fullName)}</b><small>${esc(roleDisplay)}</small>
+      ${opts.user.actualRole === 'superadmin' || opts.user.actualRole === 'admin' ? `<form method="post" action="${bp}/auth/switch-view-role">
+        <input type="hidden" name="_csrf" value="${esc(opts.user.csrfToken)}">
+        <label for="mobileRoleSelect">Rol paneli</label>
+        <select id="mobileRoleSelect" name="viewRole">${ALL_ROLES.map(r => `<option value="${esc(r.code)}" ${r.code === opts.user.primaryRole ? 'selected' : ''}>${esc(r.label)}</option>`).join('')}</select>
+        <button type="submit" class="btn btn-block">O‘tish</button>
+      </form>` : ''}
+      <a class="btn btn-block" href="${bp}${activeHref}?mode=lite">Ultra Lite</a>
+      <form method="post" action="${bp}/auth/logout-form"><input type="hidden" name="_csrf" value="${esc(opts.user.csrfToken)}"><button type="submit" class="btn btn-block">Chiqish</button></form>
+    </div>
   </aside>
+  <button type="button" class="mobile-scrim" id="mobileScrim" aria-label="Menyuni yopish" hidden></button>
 
   <div class="main-col">
     <header class="topbar">
       <div class="topbar-left">
-        <button type="button" id="mobileMenuBtn" class="btn btn-sm mobile-only">☰ Menyu</button>
+        <button type="button" id="mobileMenuBtn" class="btn mobile-only" aria-controls="appSidebar" aria-expanded="false" aria-label="Menyu">${uiIcon('menu')}</button>
         <b style="font-size:15px">${esc(opts.title)}</b>
       </div>
       <div class="topbar-right">
@@ -464,7 +521,7 @@ button,.btn{display:inline-block;font:inherit;font-weight:700;padding:7px 12px;b
         <span class="badge badge-teal">${esc(roleDisplay)}</span>
         <span style="font-weight:600;font-size:13px">${esc(opts.user.fullName)}</span>
         <a class="btn btn-sm" href="${bp}${activeHref}?mode=lite" title="Kuchsiz qurilmalar rejimi">Lite</a>
-        <button type="button" class="btn btn-sm" data-toggle-theme title="Tungi rejim">◐</button>
+        <button type="button" class="btn theme-toggle" data-toggle-theme title="Tungi/Kunduzgi rejim" aria-label="Tungi/Kunduzgi rejim">${uiIcon('theme')}</button>
         <form method="post" action="${bp}/auth/logout-form" style="margin:0">
           <input type="hidden" name="_csrf" value="${esc(opts.user.csrfToken)}">
           <button type="submit" class="btn btn-sm">Chiqish</button>
@@ -484,6 +541,11 @@ button,.btn{display:inline-block;font:inherit;font-weight:700;padding:7px 12px;b
       ${opts.bodyHtml}
     </main>
   </div>
+  <nav class="mobile-bottom" aria-label="Mobil navigatsiya">
+    ${mobileLinks.filter(i => i.key !== 'profile').map(mobileNavLink).join('')}
+    <button type="button" id="mobileMoreBtn" class="mobile-tab ${!mobileKeys.includes(opts.activeKey) ? 'is-active' : ''}" aria-controls="appSidebar" aria-expanded="false">${uiIcon('more')}<span>Xizmatlar</span></button>
+    ${mobileLinks.filter(i => i.key === 'profile').map(mobileNavLink).join('')}
+  </nav>
 </div>
 <script src="${bp}/public/js/app.js?v=${ASSET_VER}" defer></script>
 <script src="${bp}/public/js/ai-assistant.js?v=20261210c" data-endpoint="${bp}/api/ai/assistant" data-csrf="${esc(opts.user.csrfToken)}" defer></script>

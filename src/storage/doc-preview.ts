@@ -1,10 +1,12 @@
 import type { FastifyInstance } from 'fastify';
+import { registerWhiteboardRoutes } from '../web/whiteboard-routes.js';
 import { requireAuth } from '../auth/session.js';
 import { config } from '../config.js';
 import { esc, renderAppShell } from '../web/ui-renderer.js';
 import { canAccessStoredFile, getStoredFile } from './file-store.js';
 
 export async function registerDocPreviewRoutes(app: FastifyInstance): Promise<void> {
+  await registerWhiteboardRoutes(app);
   const bp = config.basePath;
 
   app.get<{ Params: { id: string } }>('/files/:id/view', async (req, reply) => {
@@ -59,6 +61,7 @@ export async function registerDocPreviewRoutes(app: FastifyInstance): Promise<vo
       '<div class="doc-preview' + (boardMode ? ' is-board' : '') + '">' +
         '<div class="doc-preview-head"><div><h2>' + name + '</h2><p class="section-sub">' + esc(file.category) + ' · ' + (Number(file.size_bytes) / 1024 / 1024).toFixed(2) + ' MB</p></div>' +
         '<div style="display:flex;gap:6px;flex-wrap:wrap"><a class="btn btn-sm" href="' + backUrl + '">← Orqaga</a><a class="btn btn-sm btn-teal" href="' + downloadUrl + '">⬇ Yuklab olish</a>' +
+        (boardMode ? '<a class="btn btn-sm" href="' + bp + '/boards" target="_blank" rel="noopener">Elektron doskalar</a>' : '') +
         (!boardMode ? '<button type="button" class="btn btn-sm" id="doc-fullscreen">⛶ To‘liq ekran</button>' : '') + '</div></div>' +
         preview +
       '</div>' +

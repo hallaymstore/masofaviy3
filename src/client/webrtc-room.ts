@@ -88,7 +88,7 @@ class LiveRoomClient {
   }
 
   private appendChat(sender: string, body: string, channel = 'room_chat') {
-    for (const targetId of ['roomChatLog', 'overlayChatLog']) {
+    for (const targetId of ['roomChatLog']) {
       const log = document.getElementById(targetId);
       if (!log) continue;
       const div = document.createElement('div');
@@ -801,7 +801,7 @@ class LiveRoomClient {
     const btn = document.getElementById('btnAudioOnly');
     if (btn) {
       btn.classList.toggle('is-on', this.audioOnly);
-      btn.textContent = this.audioOnly ? '🎧 Audio rejim: Yoniq' : '🎧 Audio rejim';
+      (btn.querySelector('.control-label') || btn).textContent = this.audioOnly ? 'Audio: on' : 'Audio';
     }
     await this.rpc('setProfile', { profile: nextProfile }).catch(() => {});
     this.refreshCameras();
@@ -833,7 +833,7 @@ class LiveRoomClient {
     const btn = document.getElementById('btnMuteSpeaker');
     if (btn) {
       btn.classList.toggle('is-danger', this.speakerMuted);
-      btn.textContent = this.speakerMuted ? '🔇 Ovoz o‘chiq' : '🔊 Ovoz';
+      (btn.querySelector('.control-label') || btn).textContent = this.speakerMuted ? 'Ovoz: off' : 'Ovoz';
     }
   }
 
@@ -1189,17 +1189,17 @@ class LiveRoomClient {
     if (mBtn) {
       const on = this.producers.has('mic');
       mBtn.classList.toggle('is-on', on);
-      mBtn.textContent = on ? '🎤 O‘chirish' : '🎤 Mic';
+      (mBtn.querySelector('.control-label') || mBtn).textContent = on ? 'Mic: on' : 'Mic';
     }
     if (cBtn) {
       const on = this.producers.has('camera');
       cBtn.classList.toggle('is-on', on);
-      cBtn.textContent = on ? '📷 O‘chirish' : '📷 Kamera';
+      (cBtn.querySelector('.control-label') || cBtn).textContent = on ? 'Cam: on' : 'Kamera';
     }
     if (sBtn) {
       const on = this.producers.has('screen');
       sBtn.classList.toggle('is-on', on);
-      sBtn.textContent = on ? '🖥 To‘xtatish' : '🖥 Ekran';
+      (sBtn.querySelector('.control-label') || sBtn).textContent = on ? 'To‘xtatish' : 'Ekran';
     }
   }
 
@@ -1312,10 +1312,36 @@ class LiveRoomClient {
       }).catch(() => {});
     });
 
-    document.getElementById('btnToggleOverlayChat')?.addEventListener('click', () => {
-      const ov = document.getElementById('stageChatOverlay');
-      if (ov) ov.classList.toggle('hidden');
+    // The same chat DOM, messages and draft are reused in normal and fullscreen views.
+    const chat = document.getElementById('singleRoomChat');
+    const chatHome = chat?.parentElement;
+    const chatButton = document.getElementById('btnToggleOverlayChat');
+    const stage = document.getElementById('stageBox');
+    const narrow = window.matchMedia('(max-width: 920px)');
+    const syncChat = () => {
+      const fullscreen = document.fullscreenElement === stage;
+      if (chat && stage && chatHome) {
+        const parent = fullscreen ? stage : chatHome;
+        if (chat.parentElement !== parent) parent.appendChild(chat);
+        chat.classList.toggle('chat-fullscreen', fullscreen);
+      }
+      const open = fullscreen || narrow.matches ? Boolean(chat?.classList.contains('chat-open')) : !chat?.classList.contains('chat-desktop-hidden');
+      chatButton?.setAttribute('aria-expanded', String(open));
+    };
+    chatButton?.addEventListener('click', () => {
+      if (!chat) return;
+      if (narrow.matches || document.fullscreenElement === stage) chat.classList.toggle('chat-open');
+      else chat.classList.toggle('chat-desktop-hidden');
+      syncChat();
     });
+    document.getElementById('roomChatClose')?.addEventListener('click', () => {
+      chat?.classList.remove('chat-open');
+      if (!narrow.matches && document.fullscreenElement !== stage) chat?.classList.add('chat-desktop-hidden');
+      syncChat();
+    });
+    document.addEventListener('fullscreenchange', syncChat);
+    narrow.addEventListener?.('change', syncChat);
+    syncChat();
 
     let raised = false;
     document.getElementById('btnHand')?.addEventListener('click', () => {
@@ -1324,7 +1350,7 @@ class LiveRoomClient {
       const b = document.getElementById('btnHand');
       if (b) {
         b.classList.toggle('is-on', raised);
-        b.textContent = raised ? '✋ Tushirish' : '✋ Qo‘l';
+        (b.querySelector('.control-label') || b).textContent = raised ? 'Tushirish' : 'Qo‘l';
       }
     });
 
@@ -1362,7 +1388,6 @@ class LiveRoomClient {
       });
     };
     wireChatForm('roomChatForm', 'roomChatInput', 'roomChatChannel');
-    wireChatForm('overlayChatForm', 'overlayChatInput');
 
     if (this.cfg.isHost) {
       window.setInterval(() => void this.sendSnapshotFallback(), 8000);

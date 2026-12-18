@@ -1,3 +1,4 @@
+import { renderLectureWhiteboard } from './lecture-whiteboard-renderer.js';
 import type { FastifyInstance } from 'fastify';
 import { requireAuth } from '../auth/session.js';
 import { config } from '../config.js';
@@ -38,6 +39,7 @@ export async function registerInteractiveLessonRoutes(app: FastifyInstance): Pro
     const bodyHtml = `<link rel="stylesheet" href="${bp}/public/vendor/katex.min.css">
       <div id="il-presentation" class="il-presentation">
         <div class="il-tools">
+          ${renderLectureWhiteboard(bp)}
           <a href="${bp}/" class="il-brand"><img src="${bp}/public/img/qdtu-logo.png" width="34" height="34" alt="QDTU">
           <span>Qarshi davlat texnika universiteti<small>HALLAYM EDU · Interaktiv ma’ruzalar</small></span></a>
           <button class="btn btn-sm" id="il-theme" type="button">◐ Mavzu</button>
