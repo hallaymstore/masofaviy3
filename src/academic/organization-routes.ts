@@ -540,18 +540,21 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
     const csrf=`<input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">`;
     const labels:Record<string,string>={pending:'Yangi',in_review:'Ko‘rib chiqilmoqda',resolved:'Hal etilgan',reopened:'Qayta ochilgan'};
     const categories:Record<string,string>={application:'Ariza',complaint:'Shikoyat',suggestion:'Taklif',other:'Boshqa'};
+    const files=(await query('SELECT id,appeal_id,mime_type FROM org_appeal_attachments WHERE appeal_id=ANY($1::bigint[]) ORDER BY id',[rows.map(a=>a.id)])).rows;
     const cards=rows.map(a=>{
       const form=(action:string,label:string,placeholder?:string)=>`<form method="post" action="${bp}/api/organization/appeals/${esc(a.id)}/transition">${csrf}<input type="hidden" name="action" value="${action}">${placeholder?`<textarea name="note" required maxlength="20000" placeholder="${esc(placeholder)}"></textarea>`:''}<button class="btn" type="submit">${label}</button></form>`;
       const handler=String(a.handler_id)===String(user.id);
       return `<div class="item-card"><div class="item-title">#${esc(a.id)} · ${esc(a.title)}</div><span class="badge">${esc(labels[a.status]??a.status)}</span><div class="item-meta">${esc(categories[a.category]??a.category)} · ${esc(a.applicant_name)} → ${esc(a.handler_name??'')}</div><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(a.body)}</p>
+      ${files.filter(f=>String(f.appeal_id)===String(a.id)).map(f=>`<a class="btn" href="${bp}/api/organization/appeals/attachments/${esc(f.id)}/image">Rasm #${esc(f.id)}</a>`).join("")}
       ${a.due_at?`<p>Muddat: ${esc(new Date(a.due_at).toLocaleString("uz-UZ",{timeZone:"Asia/Tashkent"}))}${a.status!=="resolved"&&new Date(a.due_at).getTime()<Date.now()?" · Muddati o‘tgan":""}</p>`:""}
       ${a.resolution?`<p><strong>Yakuniy javob:</strong> ${esc(a.resolution)}</p>`:''}
+      ${(handler||String(a.applicant_id)===String(user.id))&&a.status!=="resolved"?`<form class="appeal-upload" data-endpoint="${bp}/api/organization/appeals/${esc(a.id)}/attachments">${csrf}<label>Rasm biriktirish <input type="file" accept="image/jpeg,image/png,image/webp" required></label><button class="btn" type="submit">Yuklash</button><p role="status"></p></form>`:""}
       ${handler&&a.status!=='resolved'?(a.status==='pending'?form('accepted','Qabul qilish'):'')+form('resolved','Hal etish','Yakuniy javob')+form('escalated','Yuqori rahbarga yuborish','Yo‘naltirish sababi'):''}
       ${String(a.applicant_id)===String(user.id)&&a.status==='resolved'?form('reopened','Qayta ochish','Qoniqmaslik sababi'):''}</div>`;
     }).join('');
     const bodyHtml=`<div class="hero-banner"><div><h2>Elektron murojaatlar</h2><p class="section-sub">Ariza, shikoyat va takliflar</p></div></div>
       ${student?`<form class="card" method="post" action="${bp}/api/organization/appeals">${csrf}<h3>Yangi murojaat</h3><label for="appeal-category">Murojaat turi</label><select id="appeal-category" name="category"><option value="application">Ariza</option><option value="complaint">Shikoyat</option><option value="suggestion">Taklif</option><option value="other">Boshqa</option></select><label for="appeal-title">Mavzu</label><input id="appeal-title" name="title" required minlength="3" maxlength="200"><label for="appeal-body">Murojaat matni</label><textarea id="appeal-body" name="body" required minlength="5" maxlength="20000"></textarea><label><input type="checkbox" name="againstTutor" value="yes"> Shikoyat tyutorning o‘zi haqida (maxfiy, bevosita rahbariga yuboriladi)</label><p>Oddiy murojaatlar guruhingizga biriktirilgan tyutorga yuboriladi.</p><button class="btn btn-primary" type="submit">Yuborish</button></form>`:''}
-      <h3>Murojaatlar</h3><div class="item-grid">${cards||'<p>Hozircha murojaatlar mavjud emas.</p>'}</div><a class="btn" href="${bp}/organization">Tashkilot markazi</a>`;
+      <script defer src="${bp}/public/appeal-upload.js"></script><h3>Murojaatlar</h3><div class="item-grid">${cards||'<p>Hozircha murojaatlar mavjud emas.</p>'}</div><a class="btn" href="${bp}/organization">Tashkilot markazi</a>`;
     return reply.header('Cache-Control','no-store').type('text/html; charset=utf-8').send(renderAppShell({user,activeKey:'appeals',title:'Elektron murojaatlar',bodyHtml}));
   });
 
