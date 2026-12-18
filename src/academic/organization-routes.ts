@@ -676,7 +676,19 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
     if(user.isPreviewRole||user.actualRole!=='tyutor'||user.primaryRole!=='tyutor')return reply.code(403).send('Ruxsat yo‘q');
     const groups=(await query('SELECT g.id,g.name FROM org_tutor_groups tg JOIN groups g ON g.id=tg.group_id WHERE tg.tutor_id=$1 AND g.is_active ORDER BY g.name',[user.id])).rows;
     const students=(await query(`SELECT s.group_id,u.full_name FROM students s JOIN users u ON u.id=s.user_id JOIN org_tutor_groups tg ON tg.group_id=s.group_id WHERE tg.tutor_id=$1 AND u.is_active ORDER BY u.full_name`,[user.id])).rows;
-    const bodyHtml=`<div class="hero-banner"><h2>Tyutor markazi</h2><p>Biriktirilgan guruhlar: ${groups.length} · Faol talabalar: ${students.length}</p></div><div class="item-grid">${groups.map(g=>{const list=students.filter(s=>String(s.group_id)===String(g.id));return `<div class="item-card"><h3>${esc(g.name)}</h3><p>Talabalar: ${list.length}</p><details><summary>Talabalar ro‘yxati</summary><ol>${list.map(s=>'<li>'+esc(s.full_name)+'</li>').join('')}</ol></details></div>`;}).join('')||'<p>Guruh biriktirilmagan.</p>'}</div><a class="btn" href="${config.basePath}/organization/appeals">Elektron murojaatlar</a>`;
+    const analytics=(await query(`SELECT s.group_id,u.full_name,
+      a.total,a.present,a.rate,g.grade_count,g.avg_pct
+      FROM students s JOIN users u ON u.id=s.user_id
+      JOIN org_tutor_groups tg ON tg.group_id=s.group_id
+      JOIN groups grp ON grp.id=s.group_id AND grp.is_active
+      LEFT JOIN LATERAL (SELECT count(*)::int AS total,count(*) FILTER(WHERE status IN ('present','late'))::int AS present,
+        round(100.0*count(*) FILTER(WHERE status IN ('present','late'))/NULLIF(count(*),0),1) AS rate
+        FROM attendance WHERE student_id=s.id AND attendance_date>=CURRENT_DATE-29 AND attendance_date<=CURRENT_DATE) a ON true
+      LEFT JOIN LATERAL (SELECT count(*)::int AS grade_count,round(avg(100.0*score/NULLIF(max_score,0)),1) AS avg_pct
+        FROM grades WHERE student_id=s.id AND created_at>=now()-interval '30 days') g ON true
+      WHERE tg.tutor_id=$1 AND u.is_active ORDER BY grp.name,u.full_name`,[user.id])).rows;
+    const analyticsHtml=groups.map(group=>`<div class="card" style="overflow-x:auto"><h3>${esc(group.name)} · 30 kunlik tahlil</h3><table><thead><tr><th>Talaba</th><th>Davomat qaydlari</th><th>Qatnashgan</th><th>Davomat %</th><th>Baholar soni</th><th>O‘rtacha %</th></tr></thead><tbody>${analytics.filter(a=>String(a.group_id)===String(group.id)).map(a=>'<tr>'+[a.full_name,a.total,a.present,a.rate??'Ma’lumot yo‘q',a.grade_count,a.avg_pct??'Ma’lumot yo‘q'].map(v=>'<td>'+esc(String(v))+'</td>').join('')+'</tr>').join('')}</tbody></table></div>`).join('');
+    const bodyHtml=`<div class="hero-banner"><h2>Tyutor markazi</h2><p>Biriktirilgan guruhlar: ${groups.length} · Faol talabalar: ${students.length}</p></div><div class="item-grid">${groups.map(g=>{const list=students.filter(s=>String(s.group_id)===String(g.id));return `<div class="item-card"><h3>${esc(g.name)}</h3><p>Talabalar: ${list.length}</p><details><summary>Talabalar ro‘yxati</summary><ol>${list.map(s=>'<li>'+esc(s.full_name)+'</li>').join('')}</ol></details></div>`;}).join('')||'<p>Guruh biriktirilmagan.</p>'}</div>${analyticsHtml}<p>Davomat faqat mavjud qaydlar asosida; baho foizi rasmiy semestr bahosi emas.</p><a class="btn" href="${config.basePath}/organization/appeals">Elektron murojaatlar</a>`;
     return reply.header('Cache-Control','no-store').type('text/html; charset=utf-8').send(renderAppShell({user,activeKey:'tutor-center',title:'Tyutor markazi',bodyHtml}));
   });
 
