@@ -353,11 +353,14 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
       WHERE t.creator_id=$1 OR t.assignee_id=$1 OR t.assignee_id=ANY($2::bigint[]) ORDER BY t.created_at DESC LIMIT 50`,[user.id,ids])).rows;
     const contests=(await query('SELECT title,description,registration_until,starts_at FROM org_contests WHERE published ORDER BY starts_at DESC LIMIT 30')).rows;
     const labels:Record<string,string>={assigned:'Biriktirilgan',in_progress:'Jarayonda',submitted:'Tekshiruvda',approved:'Tasdiqlangan',returned:'Qaytarilgan',cancelled:'Bekor qilingan'};
+    const evidence=student?[]:(await query('SELECT id,task_id FROM org_task_evidence WHERE task_id=ANY($1::bigint[]) ORDER BY id',[tasks.map(t=>t.id)])).rows;
     const taskCard=(t:Record<string,any>)=>{
       const late=t.due_at&&t.status!=='cancelled'?Math.max(0,Math.floor(((t.approved_at?new Date(t.approved_at).getTime():Date.now())-new Date(t.due_at).getTime())/60000)):0;
       const open=['assigned','in_progress','returned'].includes(t.status);
       const form=(action:string,inner:string)=>`<form method="post" action="${bp}/organization/tasks/${esc(t.id)}/${action}"><input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">${inner}</form>`;
       return `<div class="item-card"><div class="item-title">${esc(t.title)}</div><div class="item-meta">${esc(t.full_name)}</div><span class="badge">${esc(labels[String(t.status)]??t.status)}</span><span class="badge ${t.priority==='urgent'?'badge-err':t.priority==='important'?'badge-warn':''}">${t.priority==='urgent'?'Shoshilinch':t.priority==='important'?'Muhim':'Oddiy'}</span><p>Muddat: ${t.due_at?esc(new Date(t.due_at).toLocaleString('uz-UZ',{timeZone:'Asia/Tashkent'})):'Belgilanmagan'}</p>${late?'<p class="alert alert-err">Kechikish: '+Math.floor(late/60)+' soat '+late%60+' daqiqa</p>':''}
+      ${evidence.filter(e=>String(e.task_id)===String(t.id)).map(e=>`<a class="btn" href="${bp}/api/organization/tasks/evidence/${esc(e.id)}">Dalil #${esc(e.id)}</a>`).join('')}
+      ${String(t.assignee_id)===String(user.id)&&t.status==='in_progress'&&t.last_action!=='unable'?`<form class="appeal-upload" data-endpoint="${bp}/api/organization/tasks/${esc(t.id)}/evidence"><input type="hidden" name="_csrf" value="${esc(user.csrfToken)}"><input type="file" accept="image/jpeg,image/png,image/webp" required><button class="btn">Rasmli dalil qo‘shish</button><p role="status"></p></form>`:''}
       ${t.last_action==='unable'?'<p class="alert alert-err">Ijrochi bajara olmasligini bildirdi: '+esc(t.unable_reason??'')+'</p>':''}
       ${String(t.assignee_id)===String(user.id)&&['assigned','returned'].includes(t.status)&&t.last_action!=='unable'?form('start','<button class="btn btn-primary" type="submit">Ishni boshlash</button>'):''}
       ${String(t.assignee_id)===String(user.id)&&t.status==='in_progress'&&t.last_action!=='unable'?form('submit','<textarea name="note" required maxlength="10000" placeholder="Bajarilgan ish natijasi"></textarea><button class="btn btn-primary" type="submit">Tekshiruvga yuborish</button>'):''}
@@ -367,7 +370,7 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
     };
     const bodyHtml=`<div class="hero-banner"><div><h2>Tashkilot markazi</h2><p class="section-sub">Topshiriqlar va universitet tanlovlari</p></div></div>
       ${student?'':`<div class="item-grid"><div class="item-card"><div class="item-title">Vakolatdagi xodimlar</div><h2>${ids.length}</h2></div><div class="item-card"><div class="item-title">So‘nggi topshiriqlar</div><h2>${tasks.length}</h2></div></div>
-      <h3>Topshiriqlar</h3>${names.length?`<form class="card" method="post" action="${bp}/organization/task-create"><h3>Yangi topshiriq</h3><input type="hidden" name="_csrf" value="${esc(user.csrfToken)}"><div class="field"><label for="org-assignee">Ijrochi</label><select id="org-assignee" name="assigneeId" required>${names.map(n=>`<option value="${esc(n.id)}">${esc(n.full_name)}</option>`).join('')}</select></div><div class="field"><label for="org-title">Topshiriq nomi</label><input id="org-title" name="title" maxlength="200" required></div><div class="field"><label for="org-desc">Tavsif</label><textarea id="org-desc" name="description" maxlength="10000"></textarea></div><div class="field"><label for="org-priority">Muhimlik darajasi</label><select id="org-priority" name="priority"><option value="normal">Oddiy</option><option value="important">Muhim</option><option value="urgent">Shoshilinch</option></select></div><div class="field"><label for="org-due">Bajarish muddati (Toshkent vaqti)</label><input id="org-due" name="dueLocal" type="datetime-local" required></div><button class="btn btn-primary" type="submit">Biriktirish</button></form>`:''}<div class="item-grid">${tasks.map(taskCard).join('')||'<p>Topshiriqlar mavjud emas.</p>'}</div>`}
+      <script defer src="${bp}/public/appeal-upload.js"></script><h3>Topshiriqlar</h3>${names.length?`<form class="card" method="post" action="${bp}/organization/task-create"><h3>Yangi topshiriq</h3><input type="hidden" name="_csrf" value="${esc(user.csrfToken)}"><div class="field"><label for="org-assignee">Ijrochi</label><select id="org-assignee" name="assigneeId" required>${names.map(n=>`<option value="${esc(n.id)}">${esc(n.full_name)}</option>`).join('')}</select></div><div class="field"><label for="org-title">Topshiriq nomi</label><input id="org-title" name="title" maxlength="200" required></div><div class="field"><label for="org-desc">Tavsif</label><textarea id="org-desc" name="description" maxlength="10000"></textarea></div><div class="field"><label for="org-priority">Muhimlik darajasi</label><select id="org-priority" name="priority"><option value="normal">Oddiy</option><option value="important">Muhim</option><option value="urgent">Shoshilinch</option></select></div><div class="field"><label for="org-due">Bajarish muddati (Toshkent vaqti)</label><input id="org-due" name="dueLocal" type="datetime-local" required></div><button class="btn btn-primary" type="submit">Biriktirish</button></form>`:''}<div class="item-grid">${tasks.map(taskCard).join('')||'<p>Topshiriqlar mavjud emas.</p>'}</div>`}
       <a class="btn btn-primary" href="${bp}/organization/appeals">Elektron murojaatlar</a><h3>Tanlovlar</h3><div class="item-grid">${contests.map(t=>`<div class="item-card"><div class="item-title">${esc(t.title)}</div><p>${esc(t.description)}</p><div class="item-meta">Ro‘yxatdan o‘tish: ${esc(new Date(t.registration_until).toLocaleDateString('uz-UZ',{timeZone:'Asia/Tashkent'}))}</div></div>`).join('')||'<p>Hozircha e’lon qilingan tanlovlar yo‘q.</p>'}</div>
       <a class="btn" href="${bp}/">Bosh sahifa</a>`;
     return reply.type('text/html; charset=utf-8').send(renderAppShell({user,activeKey:'organization',title:'Tashkilot markazi',bodyHtml}));
@@ -789,5 +792,35 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
     const periods:Record<string,string>={day:'Kunlik',week:'Haftalik',month:'Oylik',quarter:'Choraklik',year:'Yillik'};
     const bodyHtml=`<div class="hero-banner"><h2>Topshiriqlar hisoboti</h2><p>Yaratilgan sana bo‘yicha guruhlangan joriy holatlar</p></div><form class="card" method="get"><label>Davr<select name="period">${Object.entries(periods).map(([k,v])=>`<option value="${k}" ${k===period?'selected':''}>${v}</option>`).join('')}</select></label><label>Dan<input type="date" name="from" value="${esc(from)}"></label><label>Gacha<input type="date" name="to" value="${esc(to)}"></label><button class="btn">Hisoblash</button></form><div class="card" style="overflow-x:auto"><table><thead><tr><th>Davr</th><th>Jami</th><th>Tasdiqlangan</th><th>Tekshiruvda</th><th>Qaytarilgan</th><th>Muddati o‘tgan</th></tr></thead><tbody>${rows.map(r=>'<tr>'+[r.period,r.total,r.approved,r.submitted,r.returned,r.overdue].map(v=>'<td>'+esc(String(v))+'</td>').join('')+'</tr>').join('')}</tbody></table><a class="btn" href="${config.basePath}/api/organization/tasks/export.xlsx?from=${encodeURIComponent(new Date(start).toISOString())}&amp;to=${encodeURIComponent(new Date(end).toISOString())}">Excel yuklash</a></div>`;
     return reply.header('Cache-Control','no-store').type('text/html; charset=utf-8').send(renderAppShell({user,activeKey:'reports',title:'Topshiriqlar hisoboti',bodyHtml}));
+  });
+
+  app.post('/api/organization/tasks/:id/evidence',{bodyLimit:3000000},async(req,reply)=>{
+    const user=await requireAuth(req,reply);if(!user)return;
+    if(user.isPreviewRole||user.primaryRole==='talaba'||!verifyCsrf(req,user))return reply.code(403).send({ok:false});
+    const id=z.coerce.number().int().positive().safeParse((req.params as {id:string}).id);
+    const p=z.object({data:z.string().min(16).max(2796204).regex(/^[A-Za-z0-9+/]+={0,2}$/)}).safeParse(req.body);
+    if(!id.success||!p.success)return reply.code(400).send({ok:false});
+    const bytes=Buffer.from(p.data.data,'base64');
+    if(bytes.length>2097152||bytes.toString('base64')!==p.data.data)return reply.code(400).send({ok:false});
+    const mime=bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))?'image/png':bytes[0]===255&&bytes[1]===216&&bytes[2]===255?'image/jpeg':bytes.toString('ascii',0,4)==='RIFF'&&bytes.toString('ascii',8,12)==='WEBP'?'image/webp':null;
+    if(!mime)return reply.code(415).send({ok:false});
+    const status=await withTransaction(async c=>{
+      const t=(await c.query('SELECT assignee_id,status FROM org_work_tasks WHERE id=$1 FOR UPDATE',[id.data])).rows[0];
+      if(!t||String(t.assignee_id)!==String(user.id))return 404;
+      if(t.status!=='in_progress')return 409;
+      if(Number((await c.query('SELECT count(*) AS n FROM org_task_evidence WHERE task_id=$1',[id.data])).rows[0].n)>=10)return 409;
+      await c.query('INSERT INTO org_task_evidence(task_id,uploader_id,mime_type,image_data) VALUES($1,$2,$3,$4)',[id.data,user.id,mime,bytes]);return 201;
+    });
+    return reply.code(status).send({ok:status===201});
+  });
+  app.get('/api/organization/tasks/evidence/:id',async(req,reply)=>{
+    const user=await requireAuth(req,reply);if(!user)return;
+    if(user.isPreviewRole||user.primaryRole==='talaba')return reply.code(403).send({ok:false});
+    const id=z.coerce.number().int().positive().safeParse((req.params as {id:string}).id);
+    if(!id.success)return reply.code(400).send({ok:false});
+    const ids=(await staffScope(user)).map(m=>m.id);
+    const row=(await query('SELECT e.mime_type,e.image_data FROM org_task_evidence e JOIN org_work_tasks t ON t.id=e.task_id WHERE e.id=$1 AND (t.creator_id=$2 OR t.assignee_id=$2 OR t.assignee_id=ANY($3::bigint[]))',[id.data,user.id,ids])).rows[0];
+    if(!row)return reply.code(404).send({ok:false});
+    return reply.header('Cache-Control','private, no-store').header('X-Content-Type-Options','nosniff').type(row.mime_type).send(row.image_data);
   });
 }
