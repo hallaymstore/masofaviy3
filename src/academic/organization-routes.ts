@@ -436,7 +436,7 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
         if(!manager)return null;
         handler=manager.id;
       }
-      const a=(await c.query('INSERT INTO org_appeals(applicant_id,handler_id,category,title,body,confidential) VALUES($1,$2,$3,$4,$5,$6) RETURNING *',[user.id,handler,p.data.category,p.data.title,p.data.body,confidential])).rows[0];
+      const a=(await c.query('INSERT INTO org_appeals(applicant_id,handler_id,category,title,body,confidential,due_at) VALUES($1,$2,$3,$4,$5,$6,now()+(SELECT duration_hours * interval '1 hour' FROM org_appeal_deadline_policy WHERE category=$3)) RETURNING *',[user.id,handler,p.data.category,p.data.title,p.data.body,confidential])).rows[0];
       await c.query("INSERT INTO org_appeal_events(appeal_id,actor_id,to_handler_id,action) VALUES($1,$2,$3,'created')",[a.id,user.id,handler]);
       return a;
     });
@@ -544,6 +544,7 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
       const form=(action:string,label:string,placeholder?:string)=>`<form method="post" action="${bp}/api/organization/appeals/${esc(a.id)}/transition">${csrf}<input type="hidden" name="action" value="${action}">${placeholder?`<textarea name="note" required maxlength="20000" placeholder="${esc(placeholder)}"></textarea>`:''}<button class="btn" type="submit">${label}</button></form>`;
       const handler=String(a.handler_id)===String(user.id);
       return `<div class="item-card"><div class="item-title">#${esc(a.id)} · ${esc(a.title)}</div><span class="badge">${esc(labels[a.status]??a.status)}</span><div class="item-meta">${esc(categories[a.category]??a.category)} · ${esc(a.applicant_name)} → ${esc(a.handler_name??'')}</div><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(a.body)}</p>
+      ${a.due_at?`<p>Muddat: ${esc(new Date(a.due_at).toLocaleString("uz-UZ",{timeZone:"Asia/Tashkent"}))}${a.status!=="resolved"&&new Date(a.due_at).getTime()<Date.now()?" · Muddati o‘tgan":""}</p>`:""}
       ${a.resolution?`<p><strong>Yakuniy javob:</strong> ${esc(a.resolution)}</p>`:''}
       ${handler&&a.status!=='resolved'?(a.status==='pending'?form('accepted','Qabul qilish'):'')+form('resolved','Hal etish','Yakuniy javob')+form('escalated','Yuqori rahbarga yuborish','Yo‘naltirish sababi'):''}
       ${String(a.applicant_id)===String(user.id)&&a.status==='resolved'?form('reopened','Qayta ochish','Qoniqmaslik sababi'):''}</div>`;
@@ -558,7 +559,7 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
     const user=await requireAuth(req,reply);if(!user)return;
     if(user.isPreviewRole||user.primaryRole==='talaba')return reply.code(403).send({ok:false});
     const ids=(await staffScope(user)).map(r=>r.id);
-    const rows=await query(`SELECT category,status,count(*)::int AS total
+    const rows=await query(`SELECT category,status,count(*)::int AS total,count(*) FILTER (WHERE status<>\'resolved\' AND due_at<now())::int AS overdue
       FROM org_appeals WHERE handler_id=$1 OR (NOT confidential AND handler_id=ANY($2::bigint[]))
       GROUP BY category,status ORDER BY category,status`,[user.id,ids]);
     return reply.header('Cache-Control','no-store').send({ok:true,summary:rows.rows});
