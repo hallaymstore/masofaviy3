@@ -143,12 +143,6 @@
     document.body.appendChild(script);
   }
 
-  if (document.getElementById('whiteboardStudio')) {
-    const s = document.createElement('script');
-    s.src = basePath + '/public/js/whiteboard-studio.js?v=' + encodeURIComponent(root.dataset.assetVer || '');
-    s.defer = true;
-    document.body.appendChild(s);
-  }
   const boardStage = document.getElementById('boardStage');
   if (boardStage) {
     const ver = document.documentElement.getAttribute('data-asset-ver') || '';
