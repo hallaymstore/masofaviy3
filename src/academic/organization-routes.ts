@@ -200,9 +200,10 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
   app.post('/api/organization/absences',async(req,reply)=>{
     const user=await requireAuth(req,reply); if(!user)return;
     if(user.isPreviewRole || user.primaryRole==='talaba' || !verifyCsrf(req,user))return reply.code(403).send({ok:false});
-    const p=z.object({startsAt:z.string().datetime({offset:true}),endsAt:z.string().datetime({offset:true}),reason:z.string().trim().min(3).max(4000)}).safeParse(req.body);
+    const p=z.object({startsAt:z.preprocess(v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v)?v+':00+05:00':v,z.string().datetime({offset:true})),endsAt:z.preprocess(v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v)?v+':00+05:00':v,z.string().datetime({offset:true})),reason:z.string().trim().min(3).max(4000)}).safeParse(req.body);
     if(!p.success || Date.parse(p.data.endsAt)<=Date.parse(p.data.startsAt))return reply.code(400).send({ok:false});
     const r=await query('INSERT INTO org_absence_requests(user_id,starts_at,ends_at,reason) VALUES($1,$2,$3,$4) RETURNING *',[user.id,p.data.startsAt,p.data.endsAt,p.data.reason]);
+    if(String(req.headers['content-type']).startsWith('application/x-www-form-urlencoded'))return reply.code(303).redirect(config.basePath+'/organization/absences');
     return reply.code(201).send({ok:true,absence:r.rows[0]});
   });
   app.get('/api/organization/absences',async(req,reply)=>{
@@ -221,6 +222,7 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
     const ids=(await staffScope(user)).filter(r=>canAssignStaff(user,r)).map(r=>r.id);
     const r=await query(`UPDATE org_absence_requests SET status=$2,review_note=$3,reviewer_id=$4,reviewed_at=now()
       WHERE id=$1 AND status='pending' AND user_id=ANY($5::bigint[]) RETURNING id,status`,[id.data,p.data.status,p.data.note,user.id,ids]);
+    if(r.rowCount&&String(req.headers['content-type']).startsWith('application/x-www-form-urlencoded'))return reply.code(303).redirect(config.basePath+'/organization/absences');
     return reply.code(r.rowCount?200:404).send({ok:!!r.rowCount,absence:r.rows[0]});
   });
 
@@ -639,5 +641,25 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
       <div class="card"><h3>Umumiy dars jadvali</h3><p>Ko‘pi bilan 2000 ta faol jadval yozuvi.</p>${table(['Hafta kuni','Boshlanish','Tugash','O‘qituvchi','Guruh','Fan','Xona'],schedule.rows.map(x=>[x.weekday,x.starts,x.ends,x.teacher,x.group_name,x.subject,x.room]))}</div>
       <div class="card"><h3>Subordinatsiya</h3>${reportingForm}${table(['Xodim','Bevosita rahbar'],lines.rows.map(x=>[x.staff,x.manager]))}</div><a class="btn" href="${bp}/organization">Tashkilot markazi</a>`;
     return reply.header('Cache-Control','no-store').type('text/html; charset=utf-8').send(renderAppShell({user,activeKey:'monitoring',title:'Tashkilot monitoringi',bodyHtml}));
+  });
+
+  app.get('/organization/absences',async(req,reply)=>{
+    const user=await requireAuth(req,reply);if(!user)return;
+    if(user.isPreviewRole||user.primaryRole==='talaba')return reply.code(403).send('Ruxsat yo‘q');
+    const members=await staffScope(user),ids=members.map(m=>m.id),reviewIds=new Set(members.filter(m=>canAssignStaff(user,m)).map(m=>String(m.id))),bp=config.basePath;
+    const rows=(await query('SELECT a.*,u.full_name FROM org_absence_requests a JOIN users u ON u.id=a.user_id WHERE a.user_id=ANY($1::bigint[]) ORDER BY a.created_at DESC LIMIT 500',[ids])).rows;
+    const csrf=`<input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">`;
+    const date=(v:unknown)=>esc(new Date(String(v)).toLocaleString('uz-UZ',{timeZone:'Asia/Tashkent'}));
+    const labels:Record<string,string>={pending:'Kutilmoqda',approved:'Tasdiqlangan',rejected:'Rad etilgan'};
+    const bodyHtml=`<div class="hero-banner"><h2>Ishda bo‘lmaslik arizalari</h2></div><form class="card" method="post" action="${bp}/api/organization/absences">${csrf}<h3>Yangi ariza</h3><label>Boshlanish (Toshkent vaqti)<input type="datetime-local" name="startsAt" required></label><label>Tugash<input type="datetime-local" name="endsAt" required></label><label>Sabab<textarea name="reason" required minlength="3" maxlength="4000"></textarea></label><button class="btn btn-primary">Yuborish</button></form><div class="item-grid">${rows.map(a=>`<div class="item-card"><h3>${esc(a.full_name)}</h3><span class="badge">${esc(labels[a.status]??a.status)}</span><p>${date(a.starts_at)} — ${date(a.ends_at)}</p><p>${esc(a.reason)}</p>${a.review_note?`<p>Rahbar izohi: ${esc(a.review_note)}</p>`:''}${a.status==='pending'&&reviewIds.has(String(a.user_id))?`<form method="post" action="${bp}/api/organization/absences/${esc(a.id)}/review">${csrf}<textarea name="note" required maxlength="4000" placeholder="Qaror izohi"></textarea><button class="btn" name="status" value="approved">Tasdiqlash</button><button class="btn" name="status" value="rejected">Rad etish</button></form>`:''}</div>`).join('')||'<p>Arizalar mavjud emas.</p>'}</div>`;
+    return reply.header('Cache-Control','no-store').type('text/html; charset=utf-8').send(renderAppShell({user,activeKey:'absences',title:'Ishda bo‘lmaslik arizalari',bodyHtml}));
+  });
+  app.get('/organization/tutor',async(req,reply)=>{
+    const user=await requireAuth(req,reply);if(!user)return;
+    if(user.isPreviewRole||user.actualRole!=='tyutor'||user.primaryRole!=='tyutor')return reply.code(403).send('Ruxsat yo‘q');
+    const groups=(await query('SELECT g.id,g.name FROM org_tutor_groups tg JOIN groups g ON g.id=tg.group_id WHERE tg.tutor_id=$1 AND g.is_active ORDER BY g.name',[user.id])).rows;
+    const students=(await query(`SELECT s.group_id,u.full_name FROM students s JOIN users u ON u.id=s.user_id JOIN org_tutor_groups tg ON tg.group_id=s.group_id WHERE tg.tutor_id=$1 AND u.is_active ORDER BY u.full_name`,[user.id])).rows;
+    const bodyHtml=`<div class="hero-banner"><h2>Tyutor markazi</h2><p>Biriktirilgan guruhlar: ${groups.length} · Faol talabalar: ${students.length}</p></div><div class="item-grid">${groups.map(g=>{const list=students.filter(s=>String(s.group_id)===String(g.id));return `<div class="item-card"><h3>${esc(g.name)}</h3><p>Talabalar: ${list.length}</p><details><summary>Talabalar ro‘yxati</summary><ol>${list.map(s=>'<li>'+esc(s.full_name)+'</li>').join('')}</ol></details></div>`;}).join('')||'<p>Guruh biriktirilmagan.</p>'}</div><a class="btn" href="${config.basePath}/organization/appeals">Elektron murojaatlar</a>`;
+    return reply.header('Cache-Control','no-store').type('text/html; charset=utf-8').send(renderAppShell({user,activeKey:'tutor-center',title:'Tyutor markazi',bodyHtml}));
   });
 }
