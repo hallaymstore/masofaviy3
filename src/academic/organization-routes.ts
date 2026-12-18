@@ -70,6 +70,8 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
     const result=await withTransaction(async c=>{
       const r=await c.query('SELECT * FROM org_work_tasks WHERE id=$1 FOR UPDATE',[id.data]);
       const t=r.rows[0]; if(!t)return 404;
+      const last=(await c.query('SELECT action FROM org_task_events WHERE task_id=$1 ORDER BY id DESC LIMIT 1',[id.data])).rows[0]?.action;
+      if(last==='unable')return 409;
       const assignee=String(t.assignee_id)===String(user.id), creator=String(t.creator_id)===String(user.id);
       if((action==='start'||action==='submit')?!assignee:!creator)return 403;
       const next=action==='start'&&['assigned','returned'].includes(t.status)?'in_progress':
@@ -333,7 +335,7 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
     const ids=members.map(r=>r.id);
     const assignable=members.filter(r=>canAssignStaff(user,r));
     const names=assignable.length?(await query('SELECT id,full_name FROM users WHERE id=ANY($1::bigint[]) ORDER BY full_name',[assignable.map(r=>r.id)])).rows:[];
-    const tasks=student?[]:(await query(`SELECT t.*,u.full_name, (SELECT e.action FROM org_task_events e WHERE e.task_id=t.id ORDER BY e.id DESC LIMIT 1) AS last_action, (SELECT min(e.created_at) FROM org_task_events e WHERE e.task_id=t.id AND e.action='approved') AS approved_at FROM org_work_tasks t JOIN users u ON u.id=t.assignee_id
+    const tasks=student?[]:(await query(`SELECT t.*,u.full_name, (SELECT e.action FROM org_task_events e WHERE e.task_id=t.id ORDER BY e.id DESC LIMIT 1) AS last_action, (SELECT e.note FROM org_task_events e WHERE e.task_id=t.id AND e.action='unable' ORDER BY e.id DESC LIMIT 1) AS unable_reason, (SELECT min(e.created_at) FROM org_task_events e WHERE e.task_id=t.id AND e.action='approved') AS approved_at FROM org_work_tasks t JOIN users u ON u.id=t.assignee_id
       WHERE t.creator_id=$1 OR t.assignee_id=$1 OR t.assignee_id=ANY($2::bigint[]) ORDER BY t.created_at DESC LIMIT 50`,[user.id,ids])).rows;
     const contests=(await query('SELECT title,description,registration_until,starts_at FROM org_contests WHERE published ORDER BY starts_at DESC LIMIT 30')).rows;
     const labels:Record<string,string>={assigned:'Biriktirilgan',in_progress:'Jarayonda',submitted:'Tekshiruvda',approved:'Tasdiqlangan',returned:'Qaytarilgan',cancelled:'Bekor qilingan'};
@@ -342,7 +344,10 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
       const open=['assigned','in_progress','returned'].includes(t.status);
       const form=(action:string,inner:string)=>`<form method="post" action="${bp}/organization/tasks/${esc(t.id)}/${action}"><input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">${inner}</form>`;
       return `<div class="item-card"><div class="item-title">${esc(t.title)}</div><div class="item-meta">${esc(t.full_name)}</div><span class="badge">${esc(labels[String(t.status)]??t.status)}</span><p>Muddat: ${t.due_at?esc(new Date(t.due_at).toLocaleString('uz-UZ',{timeZone:'Asia/Tashkent'})):'Belgilanmagan'}</p>${late?'<p class="alert alert-err">Kechikish: '+Math.floor(late/60)+' soat '+late%60+' daqiqa</p>':''}
-      ${t.last_action==='unable'?'<p class="alert alert-err">Ijrochi bajara olmasligini bildirdi</p>':''}
+      ${t.last_action==='unable'?'<p class="alert alert-err">Ijrochi bajara olmasligini bildirdi: '+esc(t.unable_reason??'')+'</p>':''}
+      ${String(t.assignee_id)===String(user.id)&&['assigned','returned'].includes(t.status)&&t.last_action!=='unable'?form('start','<button class="btn btn-primary" type="submit">Ishni boshlash</button>'):''}
+      ${String(t.assignee_id)===String(user.id)&&t.status==='in_progress'&&t.last_action!=='unable'?form('submit','<textarea name="note" required maxlength="10000" placeholder="Bajarilgan ish natijasi"></textarea><button class="btn btn-primary" type="submit">Tekshiruvga yuborish</button>'):''}
+      ${String(t.creator_id)===String(user.id)&&t.status==='submitted'?form('approve','<button class="btn btn-primary" type="submit">Tasdiqlash</button>')+form('return','<textarea name="note" required maxlength="10000" placeholder="Qaytarish sababi"></textarea><button class="btn" type="submit">Qayta ishlashga qaytarish</button>'):''}
       ${open&&String(t.assignee_id)===String(user.id)&&t.last_action!=='unable'?form('unable','<textarea name="reason" required maxlength="2000" placeholder="Bajara olmaslik sababi"></textarea><button class="btn" type="submit">Bajara olmayman</button>'):''}
       ${open&&String(t.creator_id)===String(user.id)&&t.last_action==='unable'&&names.some(n=>String(n.id)!==String(t.assignee_id))?form('reassign','<select name="assigneeId" required>'+names.filter(n=>String(n.id)!==String(t.assignee_id)).map(n=>'<option value="'+esc(n.id)+'">'+esc(n.full_name)+'</option>').join('')+'</select><button class="btn btn-primary" type="submit">Boshqa xodimga yo‘naltirish</button>'):''}</div>`;
     };
@@ -377,15 +382,28 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
     const params=req.params as {id:string;action:string};
     const id=z.coerce.number().int().positive().safeParse(params.id);
     const body=req.body as Record<string,unknown>;
-    if(!id.success||!['unable','reassign'].includes(params.action))return reply.code(400).send('Noto‘g‘ri amal');
+    if(!id.success||!['unable','reassign','start','submit','approve','return'].includes(params.action))return reply.code(400).send('Noto‘g‘ri amal');
     const target=z.coerce.number().int().positive().safeParse(body.assigneeId);
     const reason=z.string().trim().min(1).max(2000).safeParse(body.reason);
     if(params.action==='reassign'&&(!target.success||!(await staffScope(user)).some(r=>r.id===target.data&&canAssignStaff(user,r))))return reply.code(403).send('Ruxsat yo‘q');
     const result=await withTransaction(async c=>{
       const t=(await c.query('SELECT * FROM org_work_tasks WHERE id=$1 FOR UPDATE',[id.data])).rows[0];
-      if(!t||!['assigned','in_progress','returned'].includes(t.status))return 409;
+      if(!t)return 404;
+      if(['unable','reassign'].includes(params.action)&&!['assigned','in_progress','returned'].includes(t.status))return 409;
       const last=(await c.query('SELECT action FROM org_task_events WHERE task_id=$1 ORDER BY id DESC LIMIT 1',[id.data])).rows[0]?.action;
-      if(params.action==='unable'){
+      if(['start','submit','approve','return'].includes(params.action)){
+        const action=params.action;
+        const actor=String(user.id);
+        if((action==='start'||action==='submit')?String(t.assignee_id)!==actor:String(t.creator_id)!==actor)return 403;
+        if(last==='unable')return 409;
+        const next=action==='start'&&['assigned','returned'].includes(t.status)?'in_progress':action==='submit'&&t.status==='in_progress'?'submitted':action==='approve'&&t.status==='submitted'?'approved':action==='return'&&t.status==='submitted'?'returned':null;
+        if(!next)return 409;
+        const note=z.string().trim().max(10000).default('').safeParse(body.note);
+        if(!note.success||(['submit','return'].includes(action)&&!note.data))return 400;
+        if(['submit','approve'].includes(action)&&(await c.query("SELECT 1 FROM org_work_tasks WHERE parent_id=$1 AND status NOT IN ('approved','cancelled') LIMIT 1",[id.data])).rowCount)return 409;
+        await c.query('UPDATE org_work_tasks SET status=$2,updated_at=now() WHERE id=$1',[id.data,next]);
+        await c.query('INSERT INTO org_task_events(task_id,actor_id,action,note) VALUES($1,$2,$3,$4)',[id.data,user.id,next,note.data]);
+      }else if(params.action==='unable'){
         if(String(t.assignee_id)!==String(user.id)||!reason.success)return 403;
         if(last==='unable')return 409;
         await c.query('INSERT INTO org_task_events(task_id,actor_id,action,note) VALUES($1,$2,$3,$4)',[id.data,user.id,'unable',reason.data]);
