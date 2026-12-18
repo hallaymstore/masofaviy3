@@ -155,4 +155,62 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
     });
     return reply.code(result?200:409).send({ok:result});
   });
+
+  app.post('/api/organization/checkin',async(req,reply)=>{
+    const user=await requireAuth(req,reply); if(!user)return;
+    if(user.isPreviewRole || user.primaryRole==='talaba' || !verifyCsrf(req,user))return reply.code(403).send({ok:false});
+    const p=z.object({latitude:z.number().min(-90).max(90),longitude:z.number().min(-180).max(180),
+      accuracy:z.number().finite().min(0).max(100000),consent:z.literal(true)}).safeParse(req.body);
+    if(!p.success)return reply.code(400).send({ok:false,message:'Joylashuv va rozilik talab qilinadi'});
+    const d=p.data;
+    const zones=await query<{id:number;latitude:number;longitude:number;radius_m:number}>(
+      'SELECT id,latitude,longitude,radius_m FROM org_work_zones WHERE active AND (faculty_id IS NULL OR faculty_id=$1)',[user.facultyId??null]);
+    const rad=Math.PI/180;
+    const distances=zones.rows.map(z=>{
+      const a=Math.sin((z.latitude-d.latitude)*rad/2)**2+Math.cos(d.latitude*rad)*Math.cos(z.latitude*rad)*Math.sin((z.longitude-d.longitude)*rad/2)**2;
+      return {zone:z,distance:6371000*2*Math.asin(Math.sqrt(Math.min(1,Math.max(0,a))))};
+    });
+    const inside=distances.find(x=>x.distance+d.accuracy<=x.zone.radius_m);
+    const status=d.accuracy>100||!distances.length?'unknown':inside?'inside':
+      distances.every(x=>x.distance-d.accuracy>x.zone.radius_m)?'outside':'unknown';
+    const row=await query('INSERT INTO org_work_checkins(user_id,zone_id,status,accuracy_m) VALUES($1,$2,$3,$4) RETURNING id,status,created_at',
+      [user.id,status==='inside'?inside?.zone.id:null,status,d.accuracy]);
+    return {ok:true,checkin:row.rows[0]};
+  });
+  app.get('/api/organization/checkins',async(req,reply)=>{
+    const user=await requireAuth(req,reply); if(!user)return;
+    if(user.isPreviewRole || user.primaryRole==='talaba')return reply.code(403).send({ok:false});
+    const ids=(await staffScope(user)).map(r=>r.id);
+    const rows=await query(`SELECT DISTINCT ON(c.user_id) c.user_id,u.full_name,c.status,c.created_at,z.name AS zone_name
+      FROM org_work_checkins c JOIN users u ON u.id=c.user_id LEFT JOIN org_work_zones z ON z.id=c.zone_id
+      WHERE c.user_id=ANY($1::bigint[]) AND c.created_at>=date_trunc('day',now() AT TIME ZONE 'Asia/Tashkent') AT TIME ZONE 'Asia/Tashkent'
+      ORDER BY c.user_id,c.created_at DESC,c.id DESC`,[ids]);
+    return {ok:true,checkins:rows.rows};
+  });
+  app.post('/api/organization/absences',async(req,reply)=>{
+    const user=await requireAuth(req,reply); if(!user)return;
+    if(user.isPreviewRole || user.primaryRole==='talaba' || !verifyCsrf(req,user))return reply.code(403).send({ok:false});
+    const p=z.object({startsAt:z.string().datetime({offset:true}),endsAt:z.string().datetime({offset:true}),reason:z.string().trim().min(3).max(4000)}).safeParse(req.body);
+    if(!p.success || Date.parse(p.data.endsAt)<=Date.parse(p.data.startsAt))return reply.code(400).send({ok:false});
+    const r=await query('INSERT INTO org_absence_requests(user_id,starts_at,ends_at,reason) VALUES($1,$2,$3,$4) RETURNING *',[user.id,p.data.startsAt,p.data.endsAt,p.data.reason]);
+    return reply.code(201).send({ok:true,absence:r.rows[0]});
+  });
+  app.get('/api/organization/absences',async(req,reply)=>{
+    const user=await requireAuth(req,reply); if(!user)return;
+    if(user.isPreviewRole || user.primaryRole==='talaba')return reply.code(403).send({ok:false});
+    const ids=(await staffScope(user)).map(r=>r.id);
+    const r=await query('SELECT a.*,u.full_name FROM org_absence_requests a JOIN users u ON u.id=a.user_id WHERE a.user_id=ANY($1::bigint[]) ORDER BY a.created_at DESC LIMIT 500',[ids]);
+    return {ok:true,absences:r.rows};
+  });
+  app.post('/api/organization/absences/:id/review',async(req,reply)=>{
+    const user=await requireAuth(req,reply); if(!user)return;
+    if(user.isPreviewRole || !verifyCsrf(req,user))return reply.code(403).send({ok:false});
+    const id=z.coerce.number().int().positive().safeParse((req.params as {id:string}).id);
+    const p=z.object({status:z.enum(['approved','rejected']),note:z.string().trim().min(1).max(4000)}).safeParse(req.body);
+    if(!id.success||!p.success)return reply.code(400).send({ok:false});
+    const ids=(await staffScope(user)).map(r=>r.id).filter(i=>String(i)!==String(user.id));
+    const r=await query(`UPDATE org_absence_requests SET status=$2,review_note=$3,reviewer_id=$4,reviewed_at=now()
+      WHERE id=$1 AND status='pending' AND user_id=ANY($5::bigint[]) RETURNING id,status`,[id.data,p.data.status,p.data.note,user.id,ids]);
+    return reply.code(r.rowCount?200:404).send({ok:!!r.rowCount,absence:r.rows[0]});
+  });
 }
