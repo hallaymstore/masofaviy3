@@ -1,3 +1,4 @@
+import ExcelJS from 'exceljs';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requireAuth, verifyCsrf, type AuthUser } from '../auth/session.js';
@@ -249,5 +250,37 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
     if(d.facultyId!==null&&!(await query('SELECT id FROM faculties WHERE id=$1 AND is_active',[d.facultyId])).rowCount)return reply.code(400).send({ok:false});
     const result=await query('INSERT INTO org_work_zones(name,faculty_id,latitude,longitude,radius_m,active) VALUES($1,$2,$3,$4,$5,$6) RETURNING *',[d.name,d.facultyId,d.latitude,d.longitude,d.radius,d.active]);
     return reply.code(201).send({ok:true,zone:result.rows[0]});
+  });
+
+  app.get('/api/organization/tasks/export.xlsx',async(req,reply)=>{
+    const user=await requireAuth(req,reply); if(!user)return;
+    if(user.isPreviewRole||user.primaryRole==='talaba')return reply.code(403).send({ok:false});
+    const p=z.object({from:z.string().datetime({offset:true}),to:z.string().datetime({offset:true})}).safeParse(req.query);
+    if(!p.success||Date.parse(p.data.to)<=Date.parse(p.data.from))return reply.code(400).send({ok:false});
+    const ids=(await staffScope(user)).map(r=>r.id);
+    const result=await query(`SELECT t.id,t.title,t.category,t.status,t.created_at,t.due_at,
+      a.full_name AS assignee,c.full_name AS creator FROM org_work_tasks t
+      JOIN users a ON a.id=t.assignee_id JOIN users c ON c.id=t.creator_id
+      WHERE t.created_at >= $3::timestamptz AND t.created_at < $4::timestamptz
+      AND (t.creator_id=$1 OR t.assignee_id=$1 OR t.assignee_id=ANY($2::bigint[]))
+      ORDER BY t.created_at DESC LIMIT 10001`,[user.id,ids,p.data.from,p.data.to]);
+    if(result.rows.length>10000)return reply.code(413).send({ok:false,message:'Hisobot davrini qisqartiring'});
+    const wb=new ExcelJS.Workbook();
+    const sheet=wb.addWorksheet('Topshiriqlar',{views:[{state:'frozen',ySplit:1}]});
+    sheet.columns=[
+      {header:'ID',key:'id',width:12},{header:'Topshiriq',key:'title',width:45},
+      {header:'Toifa',key:'category',width:20},{header:'Holat',key:'status',width:20},
+      {header:'Ijrochi',key:'assignee',width:32},{header:'Rahbar',key:'creator',width:32},
+      {header:'Yaratilgan',key:'created_at',width:26},{header:'Muddat',key:'due_at',width:26}
+    ];
+    const labels:Record<string,string>={assigned:'Biriktirilgan',in_progress:'Jarayonda',submitted:'Tekshiruvda',approved:'Tasdiqlangan',returned:'Qaytarilgan',cancelled:'Bekor qilingan'};
+    const format=(v:unknown)=>v?new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Tashkent',dateStyle:'short',timeStyle:'short'}).format(new Date(String(v))):'';
+    for(const row of result.rows)sheet.addRow({...row,status:labels[String(row.status)]??String(row.status),created_at:format(row.created_at),due_at:format(row.due_at)});
+    sheet.getRow(1).font={bold:true,color:{argb:'FFFFFFFF'}};
+    sheet.getRow(1).fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF166534'}};
+    sheet.autoFilter='A1:H1';
+    const buffer=await wb.xlsx.writeBuffer();
+    return reply.header('Cache-Control','no-store').header('Content-Disposition','attachment; filename="topshiriqlar.xlsx"')
+      .type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(Buffer.from(buffer));
   });
 }
