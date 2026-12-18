@@ -423,17 +423,25 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
   app.post('/api/organization/appeals',async(req,reply)=>{
     const user=await requireAuth(req,reply);if(!user)return;
     if(user.isPreviewRole||user.primaryRole!=='talaba'||!verifyCsrf(req,user))return reply.code(403).send({ok:false});
-    const p=z.object({category:z.enum(['application','complaint','suggestion','other']),title:z.string().trim().min(3).max(200),body:z.string().trim().min(5).max(20000)}).safeParse(req.body);
+    const p=z.object({category:z.enum(['application','complaint','suggestion','other']),title:z.string().trim().min(3).max(200),body:z.string().trim().min(5).max(20000),againstTutor:z.union([z.literal(true),z.literal('yes')]).optional()}).safeParse(req.body);
     if(!p.success)return reply.code(400).send({ok:false});
     const result=await withTransaction(async c=>{
       const tutors=(await c.query("SELECT DISTINCT u.id FROM org_tutor_groups g JOIN users u ON u.id=g.tutor_id WHERE g.group_id=$1 AND u.is_active AND u.primary_role='tyutor'",[user.groupId??null])).rows;
       if(tutors.length!==1)return null;
-      const a=(await c.query('INSERT INTO org_appeals(applicant_id,handler_id,category,title,body) VALUES($1,$2,$3,$4,$5) RETURNING *',[user.id,tutors[0].id,p.data.category,p.data.title,p.data.body])).rows[0];
-      await c.query("INSERT INTO org_appeal_events(appeal_id,actor_id,to_handler_id,action) VALUES($1,$2,$3,'created')",[a.id,user.id,tutors[0].id]);
+      let handler=tutors[0].id;
+      const confidential=!!p.data.againstTutor;
+      if(confidential){
+        if(p.data.category!=='complaint')return null;
+        const manager=(await c.query("SELECT u.id FROM org_reporting_lines l JOIN users u ON u.id=l.manager_id WHERE l.staff_id=$1 AND u.is_active AND u.primary_role NOT IN ('talaba','tyutor')",[handler])).rows[0];
+        if(!manager)return null;
+        handler=manager.id;
+      }
+      const a=(await c.query('INSERT INTO org_appeals(applicant_id,handler_id,category,title,body,confidential) VALUES($1,$2,$3,$4,$5,$6) RETURNING *',[user.id,handler,p.data.category,p.data.title,p.data.body,confidential])).rows[0];
+      await c.query("INSERT INTO org_appeal_events(appeal_id,actor_id,to_handler_id,action) VALUES($1,$2,$3,'created')",[a.id,user.id,handler]);
       return a;
     });
     if(result&&req.headers['content-type']?.startsWith('application/x-www-form-urlencoded'))return reply.code(303).redirect(config.basePath+'/organization/appeals');
-    return reply.code(result?201:409).send({ok:!!result,appeal:result,message:result?undefined:'Guruhga bitta faol tyutor biriktirilishi kerak'});
+    return reply.code(result?201:409).send({ok:!!result,appeal:result,message:result?undefined:'Murojaat uchun vakolatli qabul qiluvchi aniqlanmadi'});
   });
   app.get('/api/organization/appeals',async(req,reply)=>{
     const user=await requireAuth(req,reply);if(!user)return;
@@ -541,8 +549,8 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
       ${String(a.applicant_id)===String(user.id)&&a.status==='resolved'?form('reopened','Qayta ochish','Qoniqmaslik sababi'):''}</div>`;
     }).join('');
     const bodyHtml=`<div class="hero-banner"><div><h2>Elektron murojaatlar</h2><p class="section-sub">Ariza, shikoyat va takliflar</p></div></div>
-      ${student?`<form class="card" method="post" action="${bp}/api/organization/appeals">${csrf}<h3>Yangi murojaat</h3><label for="appeal-category">Murojaat turi</label><select id="appeal-category" name="category"><option value="application">Ariza</option><option value="complaint">Shikoyat</option><option value="suggestion">Taklif</option><option value="other">Boshqa</option></select><label for="appeal-title">Mavzu</label><input id="appeal-title" name="title" required minlength="3" maxlength="200"><label for="appeal-body">Murojaat matni</label><textarea id="appeal-body" name="body" required minlength="5" maxlength="20000"></textarea><p>Qabul qiluvchi: guruhingizga biriktirilgan tyutor.</p><button class="btn btn-primary" type="submit">Yuborish</button></form>`:''}
+      ${student?`<form class="card" method="post" action="${bp}/api/organization/appeals">${csrf}<h3>Yangi murojaat</h3><label for="appeal-category">Murojaat turi</label><select id="appeal-category" name="category"><option value="application">Ariza</option><option value="complaint">Shikoyat</option><option value="suggestion">Taklif</option><option value="other">Boshqa</option></select><label for="appeal-title">Mavzu</label><input id="appeal-title" name="title" required minlength="3" maxlength="200"><label for="appeal-body">Murojaat matni</label><textarea id="appeal-body" name="body" required minlength="5" maxlength="20000"></textarea><label><input type="checkbox" name="againstTutor" value="yes"> Shikoyat tyutorning o‘zi haqida (maxfiy, bevosita rahbariga yuboriladi)</label><p>Oddiy murojaatlar guruhingizga biriktirilgan tyutorga yuboriladi.</p><button class="btn btn-primary" type="submit">Yuborish</button></form>`:''}
       <h3>Murojaatlar</h3><div class="item-grid">${cards||'<p>Hozircha murojaatlar mavjud emas.</p>'}</div><a class="btn" href="${bp}/organization">Tashkilot markazi</a>`;
-    return reply.header('Cache-Control','no-store').type('text/html; charset=utf-8').send(renderAppShell({user,activeKey:'organization',title:'Elektron murojaatlar',bodyHtml}));
+    return reply.header('Cache-Control','no-store').type('text/html; charset=utf-8').send(renderAppShell({user,activeKey:'appeals',title:'Elektron murojaatlar',bodyHtml}));
   });
 }
