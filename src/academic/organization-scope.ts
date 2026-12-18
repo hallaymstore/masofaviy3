@@ -33,3 +33,16 @@ export function canViewStaff(actor: AuthUser, target: OrganizationMember, scope:
 export function canViewTutorGroup(actor: AuthUser, groupId: number, assignedGroupIds: ReadonlySet<number>): boolean {
   return !actor.isPreviewRole && actor.actualRole === 'tyutor' && actor.primaryRole === 'tyutor' && assignedGroupIds.has(groupId);
 }
+
+/** Assignment is stricter than visibility; callers must also enforce staff scope. */
+export function canAssignStaff(actor: AuthUser, target: OrganizationMember): boolean {
+  if(actor.isPreviewRole || actor.actualRole!==actor.primaryRole || !target.active || String(actor.id)===String(target.id))return false;
+  if(target.role==='talaba'||target.role==='rektor'||target.role==='admin')return false;
+  if(actor.primaryRole==='rektor')return true;
+  if(actor.primaryRole==='admin')return actor.permissions.has('users.manage');
+  if(actor.primaryRole==='prorektor')return target.role!=='prorektor';
+  if(actor.primaryRole==='dekan')return !['prorektor','dekan'].includes(target.role);
+  if(actor.primaryRole==='dekan_orinbosari')return !['prorektor','dekan','dekan_orinbosari'].includes(target.role);
+  if(actor.primaryRole==='kafedra_mudiri')return target.role==='oqituvchi';
+  return false;
+}
