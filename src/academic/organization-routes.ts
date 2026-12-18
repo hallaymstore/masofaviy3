@@ -257,7 +257,7 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
     if(!p.success)return reply.code(400).send({ok:false});
     const d=p.data;
     if(d.facultyId!==null&&!(await query('SELECT id FROM faculties WHERE id=$1 AND is_active',[d.facultyId])).rowCount)return reply.code(400).send({ok:false});
-    const result=await query('INSERT INTO org_work_zones(name,faculty_id,latitude,longitude,radius_m,active) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *',[d.name,d.facultyId,d.latitude,d.longitude,d.radius,d.active]);
+    const result=await query('INSERT INTO org_work_zones(name,faculty_id,latitude,longitude,radius_m,active) VALUES($1,$2,$3,$4,$5,$6) RETURNING *',[d.name,d.facultyId,d.latitude,d.longitude,d.radius,d.active]);
     return reply.code(201).send({ok:true,zone:result.rows[0]});
   });
 
@@ -552,5 +552,15 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
       ${student?`<form class="card" method="post" action="${bp}/api/organization/appeals">${csrf}<h3>Yangi murojaat</h3><label for="appeal-category">Murojaat turi</label><select id="appeal-category" name="category"><option value="application">Ariza</option><option value="complaint">Shikoyat</option><option value="suggestion">Taklif</option><option value="other">Boshqa</option></select><label for="appeal-title">Mavzu</label><input id="appeal-title" name="title" required minlength="3" maxlength="200"><label for="appeal-body">Murojaat matni</label><textarea id="appeal-body" name="body" required minlength="5" maxlength="20000"></textarea><label><input type="checkbox" name="againstTutor" value="yes"> Shikoyat tyutorning o‘zi haqida (maxfiy, bevosita rahbariga yuboriladi)</label><p>Oddiy murojaatlar guruhingizga biriktirilgan tyutorga yuboriladi.</p><button class="btn btn-primary" type="submit">Yuborish</button></form>`:''}
       <h3>Murojaatlar</h3><div class="item-grid">${cards||'<p>Hozircha murojaatlar mavjud emas.</p>'}</div><a class="btn" href="${bp}/organization">Tashkilot markazi</a>`;
     return reply.header('Cache-Control','no-store').type('text/html; charset=utf-8').send(renderAppShell({user,activeKey:'appeals',title:'Elektron murojaatlar',bodyHtml}));
+  });
+
+  app.get('/api/organization/appeals/summary',async(req,reply)=>{
+    const user=await requireAuth(req,reply);if(!user)return;
+    if(user.isPreviewRole||user.primaryRole==='talaba')return reply.code(403).send({ok:false});
+    const ids=(await staffScope(user)).map(r=>r.id);
+    const rows=await query(`SELECT category,status,count(*)::int AS total
+      FROM org_appeals WHERE handler_id=$1 OR (NOT confidential AND handler_id=ANY($2::bigint[]))
+      GROUP BY category,status ORDER BY category,status`,[user.id,ids]);
+    return reply.header('Cache-Control','no-store').send({ok:true,summary:rows.rows});
   });
 }
