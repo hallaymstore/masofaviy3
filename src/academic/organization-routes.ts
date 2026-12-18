@@ -419,4 +419,57 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
     if(result!==200)return reply.code(result).send('Amal bajarilmadi');
     return reply.code(303).redirect(config.basePath+'/organization');
   });
+
+  app.post('/api/organization/appeals',async(req,reply)=>{
+    const user=await requireAuth(req,reply);if(!user)return;
+    if(user.isPreviewRole||user.primaryRole!=='talaba'||!verifyCsrf(req,user))return reply.code(403).send({ok:false});
+    const p=z.object({category:z.enum(['application','complaint','suggestion','other']),title:z.string().trim().min(3).max(200),body:z.string().trim().min(5).max(20000)}).safeParse(req.body);
+    if(!p.success)return reply.code(400).send({ok:false});
+    const result=await withTransaction(async c=>{
+      const tutors=(await c.query("SELECT DISTINCT u.id FROM org_tutor_groups g JOIN users u ON u.id=g.tutor_id WHERE g.group_id=$1 AND u.is_active AND u.primary_role='tyutor'",[user.groupId??null])).rows;
+      if(tutors.length!==1)return null;
+      const a=(await c.query('INSERT INTO org_appeals(applicant_id,handler_id,category,title,body) VALUES($1,$2,$3,$4,$5) RETURNING *',[user.id,tutors[0].id,p.data.category,p.data.title,p.data.body])).rows[0];
+      await c.query("INSERT INTO org_appeal_events(appeal_id,actor_id,to_handler_id,action) VALUES($1,$2,$3,'created')",[a.id,user.id,tutors[0].id]);
+      return a;
+    });
+    return reply.code(result?201:409).send({ok:!!result,appeal:result,message:result?undefined:'Guruhga bitta faol tyutor biriktirilishi kerak'});
+  });
+  app.get('/api/organization/appeals',async(req,reply)=>{
+    const user=await requireAuth(req,reply);if(!user)return;
+    if(user.isPreviewRole)return reply.code(403).send({ok:false});
+    const ids=user.primaryRole==='talaba'?[]:(await staffScope(user)).map(r=>r.id);
+    const rows=await query(`SELECT a.*,u.full_name AS applicant_name,h.full_name AS handler_name FROM org_appeals a
+      JOIN users u ON u.id=a.applicant_id LEFT JOIN users h ON h.id=a.handler_id
+      WHERE a.applicant_id=$1 OR a.handler_id=$1 OR (NOT a.confidential AND a.handler_id=ANY($2::bigint[]))
+      ORDER BY a.updated_at DESC LIMIT 200`,[user.id,ids]);
+    return {ok:true,appeals:rows.rows};
+  });
+  app.post('/api/organization/appeals/:id/transition',async(req,reply)=>{
+    const user=await requireAuth(req,reply);if(!user)return;
+    if(user.isPreviewRole||!verifyCsrf(req,user))return reply.code(403).send({ok:false});
+    const id=z.coerce.number().int().positive().safeParse((req.params as {id:string}).id);
+    const p=z.object({action:z.enum(['accepted','escalated','resolved','reopened']),note:z.string().trim().max(20000).default('')}).safeParse(req.body);
+    if(!id.success||!p.success)return reply.code(400).send({ok:false});
+    const {action,note}=p.data;
+    if(action!=='accepted'&&!note)return reply.code(400).send({ok:false});
+    const result=await withTransaction(async c=>{
+      const a=(await c.query('SELECT * FROM org_appeals WHERE id=$1 FOR UPDATE',[id.data])).rows[0];
+      if(!a)return 404;
+      if(action==='reopened'?String(a.applicant_id)!==String(user.id):String(a.handler_id)!==String(user.id))return 403;
+      if(action==='reopened'?a.status!=='resolved':!['pending','in_review','reopened'].includes(a.status))return 409;
+      let handler=a.handler_id;
+      if(action==='escalated'){
+        const m=(await c.query("SELECT u.id FROM org_reporting_lines l JOIN users u ON u.id=l.manager_id WHERE l.staff_id=$1 AND u.is_active AND u.primary_role<>'talaba'",[user.id])).rows[0];
+        if(!m)return 409;
+        const seen=await c.query('SELECT 1 FROM org_appeal_events WHERE appeal_id=$1 AND to_handler_id=$2 LIMIT 1',[id.data,m.id]);
+        if(seen.rowCount)return 409;
+        handler=m.id;
+      }
+      const status=action==='resolved'?'resolved':action==='reopened'?'reopened':action==='escalated'?'pending':'in_review';
+      await c.query('UPDATE org_appeals SET handler_id=$2,status=$3,updated_at=now() WHERE id=$1',[id.data,handler,status]);
+      await c.query('INSERT INTO org_appeal_events(appeal_id,actor_id,from_handler_id,to_handler_id,action,note) VALUES($1,$2,$3,$4,$5,$6)',[id.data,user.id,a.handler_id,handler,action,note]);
+      return 200;
+    });
+    return reply.code(result).send({ok:result===200});
+  });
 }
