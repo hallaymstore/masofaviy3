@@ -613,4 +613,26 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
     if(!row)return reply.code(404).send({ok:false});
     return reply.header('Cache-Control','private, no-store').header('X-Content-Type-Options','nosniff').header('Content-Disposition','attachment').type(row.mime_type).send(row.image_data);
   });
+
+  app.get('/organization/monitoring',async(req,reply)=>{
+    const user=await requireAuth(req,reply);if(!user)return;
+    if(user.isPreviewRole||user.primaryRole==='talaba')return reply.code(403).send('Ruxsat yo‘q');
+    const members=await staffScope(user),ids=members.map(m=>m.id),bp=config.basePath;
+    const [schedule,checkins,lines]=await Promise.all([
+      query(`SELECT s.weekday,to_char(s.start_time,'HH24:MI') AS starts,to_char(s.end_time,'HH24:MI') AS ends,s.room,u.full_name AS teacher,g.name AS group_name,sub.name AS subject
+      FROM schedules s JOIN teachers t ON t.id=s.teacher_id JOIN users u ON u.id=t.user_id JOIN groups g ON g.id=s.group_id JOIN subjects sub ON sub.id=s.subject_id
+      WHERE s.is_active AND u.id=ANY($1::bigint[]) ORDER BY s.weekday,s.start_time,u.full_name LIMIT 2000`,[ids]),
+      query(`SELECT DISTINCT ON(c.user_id) c.user_id,c.status,c.created_at,z.name AS zone_name FROM org_work_checkins c LEFT JOIN org_work_zones z ON z.id=c.zone_id
+      WHERE c.user_id=ANY($1::bigint[]) AND c.created_at>=date_trunc('day',now() AT TIME ZONE 'Asia/Tashkent') AT TIME ZONE 'Asia/Tashkent' ORDER BY c.user_id,c.created_at DESC,c.id DESC`,[ids]),
+      query(`SELECT u.full_name AS staff,m.full_name AS manager FROM org_reporting_lines l JOIN users u ON u.id=l.staff_id JOIN users m ON m.id=l.manager_id WHERE l.staff_id=ANY($1::bigint[]) ORDER BY u.full_name`,[ids])
+    ]);
+    const latest=new Map(checkins.rows.map(c=>[String(c.user_id),c]));
+    const statuses:Record<string,string>={inside:'Hudud ichida',outside:'Hudud tashqarisida',unknown:'Aniqlanmagan'};
+    const table=(headers:string[],rows:unknown[][])=>'<div style="overflow-x:auto"><table><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(v=>'<td>'+esc(String(v??'—'))+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+    const bodyHtml=`<div class="hero-banner"><div><h2>Tashkilot monitoringi</h2><p>Vakolatingiz doirasidagi xodimlar va darslar</p></div></div>
+      <div class="card"><h3>Bugungi joylashuv qaydlari</h3><p>Qayd mavjud emasligi ishga kelmaganlikni anglatmaydi.</p>${table(['Xodim','Holat','Hudud','Qayd vaqti'],members.map(m=>{const c=latest.get(String(m.id));return [(m as unknown as {fullName:string}).fullName,statuses[c?.status]??'Qayd yo‘q',c?.zone_name,c?new Date(c.created_at).toLocaleString('uz-UZ',{timeZone:'Asia/Tashkent'}):'—'];}))}</div>
+      <div class="card"><h3>Umumiy dars jadvali</h3><p>Ko‘pi bilan 2000 ta faol jadval yozuvi.</p>${table(['Hafta kuni','Boshlanish','Tugash','O‘qituvchi','Guruh','Fan','Xona'],schedule.rows.map(x=>[x.weekday,x.starts,x.ends,x.teacher,x.group_name,x.subject,x.room]))}</div>
+      <div class="card"><h3>Subordinatsiya</h3>${table(['Xodim','Bevosita rahbar'],lines.rows.map(x=>[x.staff,x.manager]))}</div><a class="btn" href="${bp}/organization">Tashkilot markazi</a>`;
+    return reply.header('Cache-Control','no-store').type('text/html; charset=utf-8').send(renderAppShell({user,activeKey:'monitoring',title:'Tashkilot monitoringi',bodyHtml}));
+  });
 }
