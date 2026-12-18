@@ -80,4 +80,36 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
     });
     return reply.code(result).send({ok:result===200});
   });
+
+  app.get('/api/organization/schedule',async(req,reply)=>{
+    const user=await requireAuth(req,reply); if(!user)return;
+    if(user.isPreviewRole || user.primaryRole==='talaba')return reply.code(403).send({ok:false});
+    const ids=(await staffScope(user)).map(r=>r.id);
+    const rows=await query(`SELECT s.id,s.weekday,to_char(s.start_time,'HH24:MI') AS start_time,
+      to_char(s.end_time,'HH24:MI') AS end_time,s.room,s.delivery_mode,
+      u.full_name AS teacher_name,g.name AS group_name,sub.name AS subject_name
+      FROM schedules s JOIN teachers t ON t.id=s.teacher_id JOIN users u ON u.id=t.user_id
+      JOIN groups g ON g.id=s.group_id JOIN subjects sub ON sub.id=s.subject_id
+      WHERE s.is_active AND u.id=ANY($1::bigint[]) ORDER BY s.weekday,s.start_time,u.full_name`,[ids]);
+    return {ok:true,schedules:rows.rows};
+  });
+  app.get('/api/organization/task-report',async(req,reply)=>{
+    const user=await requireAuth(req,reply); if(!user)return;
+    if(user.isPreviewRole || user.primaryRole==='talaba')return reply.code(403).send({ok:false});
+    const parsed=z.object({period:z.enum(['day','week','month','quarter','year']).default('month'),
+      from:z.string().datetime({offset:true}),to:z.string().datetime({offset:true})}).safeParse(req.query);
+    if(!parsed.success)return reply.code(400).send({ok:false});
+    const {period,from,to}=parsed.data;
+    if(Date.parse(to)<=Date.parse(from))return reply.code(400).send({ok:false});
+    const ids=(await staffScope(user)).map(r=>r.id);
+    const rows=await query(`SELECT date_trunc($1,created_at AT TIME ZONE 'Asia/Tashkent') AS period,
+      count(*)::int AS total,count(*) FILTER(WHERE status='approved')::int AS approved,
+      count(*) FILTER(WHERE status='submitted')::int AS submitted,
+      count(*) FILTER(WHERE status='returned')::int AS returned,
+      count(*) FILTER(WHERE due_at<now() AND status NOT IN ('approved','cancelled'))::int AS overdue
+      FROM org_work_tasks WHERE created_at >= $2::timestamptz AND created_at < $3::timestamptz
+      AND (creator_id=$4 OR assignee_id=$4 OR assignee_id=ANY($5::bigint[]))
+      GROUP BY 1 ORDER BY 1`,[period,from,to,user.id,ids]);
+    return {ok:true,period,rows:rows.rows};
+  });
 }
