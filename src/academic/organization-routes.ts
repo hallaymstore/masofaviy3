@@ -564,4 +564,50 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
       GROUP BY category,status ORDER BY category,status`,[user.id,ids]);
     return reply.header('Cache-Control','no-store').send({ok:true,summary:rows.rows});
   });
+
+  app.post('/api/organization/appeals/:id/attachments',{bodyLimit:3000000},async(req,reply)=>{
+    const user=await requireAuth(req,reply);if(!user)return;
+    if(user.isPreviewRole||!verifyCsrf(req,user))return reply.code(403).send({ok:false});
+    const id=z.coerce.number().int().positive().safeParse((req.params as {id:string}).id);
+    const p=z.object({data:z.string().min(16).max(2796204).regex(/^[A-Za-z0-9+/]+={0,2}$/)}).safeParse(req.body);
+    if(!id.success||!p.success)return reply.code(400).send({ok:false});
+    const bytes=Buffer.from(p.data.data,'base64');
+    if(bytes.length>2097152||bytes.toString('base64')!==p.data.data)return reply.code(400).send({ok:false});
+    const mime=bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))?'image/png':
+      bytes[0]===255&&bytes[1]===216&&bytes[2]===255?'image/jpeg':
+      bytes.toString('ascii',0,4)==='RIFF'&&bytes.toString('ascii',8,12)==='WEBP'?'image/webp':null;
+    if(!mime)return reply.code(415).send({ok:false});
+    const result=await withTransaction(async c=>{
+      const a=(await c.query('SELECT applicant_id,handler_id,status FROM org_appeals WHERE id=$1 FOR UPDATE',[id.data])).rows[0];
+      if(!a||![String(a.applicant_id),String(a.handler_id)].includes(String(user.id)))return {status:404};
+      if(a.status==='resolved')return {status:409};
+      const count=(await c.query('SELECT count(*)::int AS total FROM org_appeal_attachments WHERE appeal_id=$1',[id.data])).rows[0].total;
+      if(count>=5)return {status:409};
+      const row=(await c.query('INSERT INTO org_appeal_attachments(appeal_id,uploader_id,mime_type,image_data) VALUES($1,$2,$3,$4) RETURNING id,mime_type,created_at',[id.data,user.id,mime,bytes])).rows[0];
+      return {status:201,attachment:row};
+    });
+    return reply.code(result.status).send({ok:result.status===201,attachment:result.attachment});
+  });
+  app.get('/api/organization/appeals/:id/attachments',async(req,reply)=>{
+    const user=await requireAuth(req,reply);if(!user)return;
+    if(user.isPreviewRole)return reply.code(403).send({ok:false});
+    const id=z.coerce.number().int().positive().safeParse((req.params as {id:string}).id);
+    if(!id.success)return reply.code(400).send({ok:false});
+    const ids=user.primaryRole==='talaba'?[]:(await staffScope(user)).map(r=>r.id);
+    const allowed=await query('SELECT id FROM org_appeals WHERE id=$1 AND (applicant_id=$2 OR handler_id=$2 OR (NOT confidential AND handler_id=ANY($3::bigint[])))',[id.data,user.id,ids]);
+    if(!allowed.rowCount)return reply.code(404).send({ok:false});
+    const rows=await query('SELECT id,mime_type,created_at,octet_length(image_data) AS size FROM org_appeal_attachments WHERE appeal_id=$1 ORDER BY id',[id.data]);
+    return reply.header('Cache-Control','no-store').send({ok:true,attachments:rows.rows});
+  });
+  app.get('/api/organization/appeals/attachments/:id/image',async(req,reply)=>{
+    const user=await requireAuth(req,reply);if(!user)return;
+    if(user.isPreviewRole)return reply.code(403).send({ok:false});
+    const id=z.coerce.number().int().positive().safeParse((req.params as {id:string}).id);
+    if(!id.success)return reply.code(400).send({ok:false});
+    const ids=user.primaryRole==='talaba'?[]:(await staffScope(user)).map(r=>r.id);
+    const row=(await query(`SELECT f.mime_type,f.image_data FROM org_appeal_attachments f JOIN org_appeals a ON a.id=f.appeal_id
+      WHERE f.id=$1 AND (a.applicant_id=$2 OR a.handler_id=$2 OR (NOT a.confidential AND a.handler_id=ANY($3::bigint[])))`,[id.data,user.id,ids])).rows[0];
+    if(!row)return reply.code(404).send({ok:false});
+    return reply.header('Cache-Control','private, no-store').header('X-Content-Type-Options','nosniff').header('Content-Disposition','attachment').type(row.mime_type).send(row.image_data);
+  });
 }
