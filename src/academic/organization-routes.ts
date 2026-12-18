@@ -112,4 +112,47 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
       GROUP BY 1 ORDER BY 1`,[period,from,to,user.id,ids]);
     return {ok:true,period,rows:rows.rows};
   });
+
+  app.get('/api/organization/tutor/groups',async(req,reply)=>{
+    const user=await requireAuth(req,reply); if(!user)return;
+    if(user.isPreviewRole || user.actualRole!=='tyutor' || user.primaryRole!=='tyutor')return reply.code(403).send({ok:false});
+    const rows=await query(`SELECT g.id,g.name,count(s.id)::int AS student_count
+      FROM org_tutor_groups tg JOIN groups g ON g.id=tg.group_id
+      LEFT JOIN students s ON s.group_id=g.id
+      WHERE tg.tutor_id=$1 AND g.is_active GROUP BY g.id,g.name ORDER BY g.name`,[user.id]);
+    return {ok:true,groups:rows.rows};
+  });
+  app.get('/api/organization/tutor/groups/:id/students',async(req,reply)=>{
+    const user=await requireAuth(req,reply); if(!user)return;
+    if(user.isPreviewRole || user.actualRole!=='tyutor' || user.primaryRole!=='tyutor')return reply.code(403).send({ok:false});
+    const id=z.coerce.number().int().positive().safeParse((req.params as {id:string}).id);
+    if(!id.success)return reply.code(400).send({ok:false});
+    const assigned=await query('SELECT 1 FROM org_tutor_groups WHERE tutor_id=$1 AND group_id=$2',[user.id,id.data]);
+    if(!assigned.rowCount)return reply.code(403).send({ok:false});
+    const rows=await query(`SELECT s.id,u.full_name,s.group_id FROM students s JOIN users u ON u.id=s.user_id
+      JOIN org_tutor_groups tg ON tg.group_id=s.group_id AND tg.tutor_id=$1
+      WHERE s.group_id=$2 AND u.is_active ORDER BY u.full_name`,[user.id,id.data]);
+    return {ok:true,students:rows.rows};
+  });
+  app.get('/api/organization/contests',async(req,reply)=>{
+    const user=await requireAuth(req,reply); if(!user)return;
+    const rows=await query(`SELECT c.id,c.title,c.description,c.registration_until,c.starts_at,c.ends_at,
+      CASE WHEN c.ends_at<=now() THEN c.results ELSE NULL END AS results,
+      EXISTS(SELECT 1 FROM org_contest_entries e WHERE e.contest_id=c.id AND e.user_id=$1) AS registered
+      FROM org_contests c WHERE c.published ORDER BY c.starts_at DESC LIMIT 200`,[user.id]);
+    return {ok:true,contests:rows.rows};
+  });
+  app.post('/api/organization/contests/:id/register',async(req,reply)=>{
+    const user=await requireAuth(req,reply); if(!user)return;
+    if(user.isPreviewRole || user.actualRole!=='talaba' || !verifyCsrf(req,user))return reply.code(403).send({ok:false});
+    const id=z.coerce.number().int().positive().safeParse((req.params as {id:string}).id);
+    if(!id.success)return reply.code(400).send({ok:false});
+    const result=await withTransaction(async c=>{
+      const contest=await c.query('SELECT id FROM org_contests WHERE id=$1 AND published AND registration_until>now() AND ends_at>now() FOR UPDATE',[id.data]);
+      if(!contest.rowCount)return false;
+      await c.query('INSERT INTO org_contest_entries(contest_id,user_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[id.data,user.id]);
+      return true;
+    });
+    return reply.code(result?200:409).send({ok:result});
+  });
 }
