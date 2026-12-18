@@ -261,6 +261,10 @@ export function buildNavGroups(user: AuthUser): NavGroup[] {
     groups[0].items.push({ href: '/tasks', label: 'Xizmat topshiriqlari', ico: '✓', key: 'tasks' });
   }
 
+  if (!user.isPreviewRole) {
+    groups[0].items.push({ href: '/organization', label: isStudent ? 'Universitet tanlovlari' : 'Tashkilot markazi', ico: '▦', key: 'organization' });
+  }
+
   const learningItems: NavItem[] = [
     { href: '/subjects', label: 'Mening fanlarim', ico: '▤', key: 'subjects' },
     { href: '/schedule', label: 'Dars jadvali', ico: '▦', key: 'schedule' }
