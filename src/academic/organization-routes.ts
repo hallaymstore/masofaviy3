@@ -163,6 +163,7 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
       await c.query('INSERT INTO org_contest_entries(contest_id,user_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[id.data,user.id]);
       return true;
     });
+    if(result&&String(req.headers['content-type']).startsWith('application/x-www-form-urlencoded'))return reply.code(303).redirect(config.basePath+'/organization/contests');
     return reply.code(result?200:409).send({ok:result});
   });
 
@@ -230,12 +231,13 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
     const user=await requireAuth(req,reply); if(!user)return;
     if(user.isPreviewRole || !verifyCsrf(req,user) || !(user.actualRole==='rektor'||(user.actualRole==='admin'&&user.permissions.has('structure.manage'))))return reply.code(403).send({ok:false});
     const p=z.object({title:z.string().trim().min(3).max(200),description:z.string().max(20000),
-      registrationUntil:z.string().datetime({offset:true}),startsAt:z.string().datetime({offset:true}),endsAt:z.string().datetime({offset:true}),
-      published:z.boolean().default(false)}).safeParse(req.body);
+      registrationUntil:z.preprocess(v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v)?v+':00+05:00':v,z.string().datetime({offset:true})),startsAt:z.preprocess(v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v)?v+':00+05:00':v,z.string().datetime({offset:true})),endsAt:z.preprocess(v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v)?v+':00+05:00':v,z.string().datetime({offset:true})),
+      published:z.union([z.boolean(),z.literal('yes')]).transform(v=>v===true||v==='yes').default(false)}).safeParse(req.body);
     if(!p.success)return reply.code(400).send({ok:false});
     const d=p.data;
     if(Date.parse(d.registrationUntil)>Date.parse(d.startsAt)||Date.parse(d.endsAt)<=Date.parse(d.startsAt))return reply.code(400).send({ok:false,message:'Sanalar noto‘g‘ri'});
     const result=await query('INSERT INTO org_contests(creator_id,title,description,registration_until,starts_at,ends_at,published) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *',[user.id,d.title,d.description,d.registrationUntil,d.startsAt,d.endsAt,d.published]);
+    if(String(req.headers['content-type']).startsWith('application/x-www-form-urlencoded'))return reply.code(303).redirect(config.basePath+'/organization/contests');
     return reply.code(201).send({ok:true,contest:result.rows[0]});
   });
   app.post('/api/organization/tutor/assign',async(req,reply)=>{
@@ -661,5 +663,32 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
     const students=(await query(`SELECT s.group_id,u.full_name FROM students s JOIN users u ON u.id=s.user_id JOIN org_tutor_groups tg ON tg.group_id=s.group_id WHERE tg.tutor_id=$1 AND u.is_active ORDER BY u.full_name`,[user.id])).rows;
     const bodyHtml=`<div class="hero-banner"><h2>Tyutor markazi</h2><p>Biriktirilgan guruhlar: ${groups.length} · Faol talabalar: ${students.length}</p></div><div class="item-grid">${groups.map(g=>{const list=students.filter(s=>String(s.group_id)===String(g.id));return `<div class="item-card"><h3>${esc(g.name)}</h3><p>Talabalar: ${list.length}</p><details><summary>Talabalar ro‘yxati</summary><ol>${list.map(s=>'<li>'+esc(s.full_name)+'</li>').join('')}</ol></details></div>`;}).join('')||'<p>Guruh biriktirilmagan.</p>'}</div><a class="btn" href="${config.basePath}/organization/appeals">Elektron murojaatlar</a>`;
     return reply.header('Cache-Control','no-store').type('text/html; charset=utf-8').send(renderAppShell({user,activeKey:'tutor-center',title:'Tyutor markazi',bodyHtml}));
+  });
+
+  app.get('/organization/contests',async(req,reply)=>{
+    const user=await requireAuth(req,reply);if(!user)return;
+    if(user.isPreviewRole)return reply.code(403).send('Ruxsat yo‘q');
+    const manage=user.actualRole==='rektor'||(user.actualRole==='admin'&&user.permissions.has('structure.manage')),bp=config.basePath;
+    const rows=(await query(`SELECT c.*,EXISTS(SELECT 1 FROM org_contest_entries e WHERE e.contest_id=c.id AND e.user_id=$1) AS registered,
+      CASE WHEN $2::boolean THEN (SELECT count(*) FROM org_contest_entries e WHERE e.contest_id=c.id) ELSE NULL END AS entries
+      FROM org_contests c WHERE c.published OR $2::boolean ORDER BY c.starts_at DESC LIMIT 200`,[user.id,manage])).rows;
+    const csrf=`<input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">`;
+    const date=(v:unknown)=>esc(new Date(String(v)).toLocaleString('uz-UZ',{timeZone:'Asia/Tashkent'}));
+    const bodyHtml=`<div class="hero-banner"><h2>Universitet tanlovlari</h2><p>Tanlovlar, ro‘yxatdan o‘tish va natijalar</p></div>
+      ${manage?`<form class="card" method="post" action="${bp}/api/organization/contests">${csrf}<h3>Yangi tanlov</h3><label>Nomi<input name="title" required minlength="3" maxlength="200"></label><label>Tavsif<textarea name="description" required maxlength="20000"></textarea></label><label>Ro‘yxatdan o‘tish muddati<input type="datetime-local" name="registrationUntil" required></label><label>Boshlanish<input type="datetime-local" name="startsAt" required></label><label>Tugash<input type="datetime-local" name="endsAt" required></label><label><input type="checkbox" name="published" value="yes"> E’lon qilish</label><button class="btn btn-primary">Saqlash</button></form>`:''}
+      <div class="item-grid">${rows.map(c=>{const ended=Date.parse(c.ends_at)<=Date.now(),open=c.published&&Date.parse(c.registration_until)>Date.now()&&!ended;return `<div class="item-card"><h3>${esc(c.title)}</h3><span class="badge">${!c.published?'Qoralama':ended?'Yakunlangan':open?'Ro‘yxat ochiq':'Ro‘yxat yopilgan'}</span><p style="white-space:pre-wrap">${esc(c.description)}</p><p>Ro‘yxat muddati: ${date(c.registration_until)}</p><p>Tanlov: ${date(c.starts_at)} — ${date(c.ends_at)}</p>${c.registered?'<p>Ro‘yxatdan o‘tilgan</p>':open&&user.actualRole==='talaba'?`<form method="post" action="${bp}/api/organization/contests/${esc(c.id)}/register">${csrf}<button class="btn btn-primary">Qatnashish</button></form>`:''}${ended&&c.results?`<p>Natijalar: ${esc(c.results)}</p>`:''}${manage?`<p>Ishtirokchilar: ${esc(c.entries)}</p><form method="post" action="${bp}/api/organization/contests/${esc(c.id)}/manage">${csrf}<button class="btn" name="action" value="${c.published?'unpublish':'publish'}">${c.published?'E’lonni yashirish':'E’lon qilish'}</button></form>${ended?`<form method="post" action="${bp}/api/organization/contests/${esc(c.id)}/manage">${csrf}<textarea name="results" required maxlength="20000">${esc(c.results??'')}</textarea><button class="btn" name="action" value="results">Natijalarni saqlash</button></form>`:''}`:''}</div>`;}).join('')||'<p>Tanlovlar mavjud emas.</p>'}</div>`;
+    return reply.header('Cache-Control','no-store').type('text/html; charset=utf-8').send(renderAppShell({user,activeKey:'contests',title:'Universitet tanlovlari',bodyHtml}));
+  });
+  app.post('/api/organization/contests/:id/manage',async(req,reply)=>{
+    const user=await requireAuth(req,reply);if(!user)return;
+    if(user.isPreviewRole||!verifyCsrf(req,user)||!(user.actualRole==='rektor'||(user.actualRole==='admin'&&user.permissions.has('structure.manage'))))return reply.code(403).send({ok:false});
+    const id=z.coerce.number().int().positive().safeParse((req.params as {id:string}).id);
+    const p=z.object({action:z.enum(['publish','unpublish','results']),results:z.string().trim().max(20000).optional()}).safeParse(req.body);
+    if(!id.success||!p.success)return reply.code(400).send({ok:false});
+    if(p.data.action==='results'&&!p.data.results)return reply.code(400).send({ok:false});
+    const result=p.data.action==='results'?await query('UPDATE org_contests SET results=$2 WHERE id=$1 AND ends_at<=now() RETURNING id',[id.data,p.data.results]):await query('UPDATE org_contests SET published=$2 WHERE id=$1 RETURNING id',[id.data,p.data.action==='publish']);
+    if(!result.rowCount)return reply.code(409).send({ok:false});
+    if(String(req.headers['content-type']).startsWith('application/x-www-form-urlencoded'))return reply.code(303).redirect(config.basePath+'/organization/contests');
+    return {ok:true};
   });
 }
