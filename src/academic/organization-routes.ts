@@ -681,11 +681,12 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
     const rows=(await query(`SELECT c.*,EXISTS(SELECT 1 FROM org_contest_entries e WHERE e.contest_id=c.id AND e.user_id=$1) AS registered,
       CASE WHEN $2::boolean THEN (SELECT count(*) FROM org_contest_entries e WHERE e.contest_id=c.id) ELSE NULL END AS entries
       FROM org_contests c WHERE c.published OR $2::boolean ORDER BY c.starts_at DESC LIMIT 200`,[user.id,manage])).rows;
+    const photos=(await query('SELECT id,contest_id FROM org_contest_photos WHERE contest_id=ANY($1::bigint[]) ORDER BY id',[rows.map(c=>c.id)])).rows;
     const csrf=`<input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">`;
     const date=(v:unknown)=>esc(new Date(String(v)).toLocaleString('uz-UZ',{timeZone:'Asia/Tashkent'}));
     const bodyHtml=`<div class="hero-banner"><h2>Universitet tanlovlari</h2><p>Tanlovlar, ro‘yxatdan o‘tish va natijalar</p></div>
       ${manage?`<form class="card" method="post" action="${bp}/api/organization/contests">${csrf}<h3>Yangi tanlov</h3><label>Nomi<input name="title" required minlength="3" maxlength="200"></label><label>Tavsif<textarea name="description" required maxlength="20000"></textarea></label><label>Ro‘yxatdan o‘tish muddati<input type="datetime-local" name="registrationUntil" required></label><label>Boshlanish<input type="datetime-local" name="startsAt" required></label><label>Tugash<input type="datetime-local" name="endsAt" required></label><label><input type="checkbox" name="published" value="yes"> E’lon qilish</label><button class="btn btn-primary">Saqlash</button></form>`:''}
-      <div class="item-grid">${rows.map(c=>{const ended=Date.parse(c.ends_at)<=Date.now(),open=c.published&&Date.parse(c.registration_until)>Date.now()&&!ended;return `<div class="item-card"><h3>${esc(c.title)}</h3><span class="badge">${!c.published?'Qoralama':ended?'Yakunlangan':open?'Ro‘yxat ochiq':'Ro‘yxat yopilgan'}</span><p style="white-space:pre-wrap">${esc(c.description)}</p><p>Ro‘yxat muddati: ${date(c.registration_until)}</p><p>Tanlov: ${date(c.starts_at)} — ${date(c.ends_at)}</p>${c.registered?'<p>Ro‘yxatdan o‘tilgan</p>':open&&user.actualRole==='talaba'?`<form method="post" action="${bp}/api/organization/contests/${esc(c.id)}/register">${csrf}<button class="btn btn-primary">Qatnashish</button></form>`:''}${ended&&c.results?`<p>Natijalar: ${esc(c.results)}</p>`:''}${manage?`<p>Ishtirokchilar: ${esc(c.entries)}</p><a class="btn" href="${bp}/api/organization/contests/${esc(c.id)}/entries.xlsx">Excel yuklash</a><form method="post" action="${bp}/api/organization/contests/${esc(c.id)}/manage">${csrf}<button class="btn" name="action" value="${c.published?'unpublish':'publish'}">${c.published?'E’lonni yashirish':'E’lon qilish'}</button></form>${ended?`<form method="post" action="${bp}/api/organization/contests/${esc(c.id)}/manage">${csrf}<textarea name="results" required maxlength="20000">${esc(c.results??'')}</textarea><button class="btn" name="action" value="results">Natijalarni saqlash</button></form>`:''}`:''}</div>`;}).join('')||'<p>Tanlovlar mavjud emas.</p>'}</div>`;
+      <script defer src="${bp}/public/appeal-upload.js"></script><div class="item-grid">${rows.map(c=>{const ended=Date.parse(c.ends_at)<=Date.now(),open=c.published&&Date.parse(c.registration_until)>Date.now()&&!ended;return `<div class="item-card"><h3>${esc(c.title)}</h3><span class="badge">${!c.published?'Qoralama':ended?'Yakunlangan':open?'Ro‘yxat ochiq':'Ro‘yxat yopilgan'}</span><p style="white-space:pre-wrap">${esc(c.description)}</p><p>Ro‘yxat muddati: ${date(c.registration_until)}</p><p>Tanlov: ${date(c.starts_at)} — ${date(c.ends_at)}</p>${c.registered?'<p>Ro‘yxatdan o‘tilgan</p>':open&&user.actualRole==='talaba'?`<form method="post" action="${bp}/api/organization/contests/${esc(c.id)}/register">${csrf}<button class="btn btn-primary">Qatnashish</button></form>`:''}${ended&&c.results?`<p>Natijalar: ${esc(c.results)}</p>`:''}${photos.filter(f=>String(f.contest_id)===String(c.id)).map(f=>`<a href="${bp}/api/organization/contests/photos/${esc(f.id)}"><img loading="lazy" style="max-width:160px;max-height:120px;object-fit:contain" alt="Tanlov rasmi" src="${bp}/api/organization/contests/photos/${esc(f.id)}"></a>`).join("")}${manage?`<form class="appeal-upload" data-endpoint="${bp}/api/organization/contests/${esc(c.id)}/photos">${csrf}<input type="file" accept="image/jpeg,image/png,image/webp" required><button class="btn">Rasm qo‘shish</button><p role="status"></p></form><p>Ishtirokchilar: ${esc(c.entries)}</p><a class="btn" href="${bp}/api/organization/contests/${esc(c.id)}/entries.xlsx">Excel yuklash</a><form method="post" action="${bp}/api/organization/contests/${esc(c.id)}/manage">${csrf}<button class="btn" name="action" value="${c.published?'unpublish':'publish'}">${c.published?'E’lonni yashirish':'E’lon qilish'}</button></form>${ended?`<form method="post" action="${bp}/api/organization/contests/${esc(c.id)}/manage">${csrf}<textarea name="results" required maxlength="20000">${esc(c.results??'')}</textarea><button class="btn" name="action" value="results">Natijalarni saqlash</button></form>`:''}`:''}</div>`;}).join('')||'<p>Tanlovlar mavjud emas.</p>'}</div>`;
     return reply.header('Cache-Control','no-store').type('text/html; charset=utf-8').send(renderAppShell({user,activeKey:'contests',title:'Universitet tanlovlari',bodyHtml}));
   });
   app.post('/api/organization/contests/:id/manage',async(req,reply)=>{
@@ -717,5 +718,33 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
     sheet.getRow(1).fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF087F5B'}};
     sheet.autoFilter='A1:D1';
     return reply.header('Cache-Control','private, no-store').header('Content-Disposition','attachment; filename="contest-'+id.data+'-entries.xlsx"').type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(Buffer.from(await book.xlsx.writeBuffer()));
+  });
+
+  app.post('/api/organization/contests/:id/photos',{bodyLimit:3000000},async(req,reply)=>{
+    const user=await requireAuth(req,reply);if(!user)return;
+    if(user.isPreviewRole||!verifyCsrf(req,user)||!(user.actualRole==='rektor'||(user.actualRole==='admin'&&user.permissions.has('structure.manage'))))return reply.code(403).send({ok:false});
+    const id=z.coerce.number().int().positive().safeParse((req.params as {id:string}).id);
+    const p=z.object({data:z.string().min(16).max(2796204).regex(/^[A-Za-z0-9+/]+={0,2}$/)}).safeParse(req.body);
+    if(!id.success||!p.success)return reply.code(400).send({ok:false});
+    const bytes=Buffer.from(p.data.data,'base64');
+    if(bytes.length>2097152||bytes.toString('base64')!==p.data.data)return reply.code(400).send({ok:false});
+    const mime=bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))?'image/png':bytes[0]===255&&bytes[1]===216&&bytes[2]===255?'image/jpeg':bytes.toString('ascii',0,4)==='RIFF'&&bytes.toString('ascii',8,12)==='WEBP'?'image/webp':null;
+    if(!mime)return reply.code(415).send({ok:false});
+    const status=await withTransaction(async c=>{
+      if(!(await c.query('SELECT id FROM org_contests WHERE id=$1 FOR UPDATE',[id.data])).rowCount)return 404;
+      if(Number((await c.query('SELECT count(*) AS n FROM org_contest_photos WHERE contest_id=$1',[id.data])).rows[0].n)>=20)return 409;
+      await c.query('INSERT INTO org_contest_photos(contest_id,uploader_id,mime_type,image_data) VALUES($1,$2,$3,$4)',[id.data,user.id,mime,bytes]);return 201;
+    });
+    return reply.code(status).send({ok:status===201});
+  });
+  app.get('/api/organization/contests/photos/:id',async(req,reply)=>{
+    const user=await requireAuth(req,reply);if(!user)return;
+    if(user.isPreviewRole)return reply.code(403).send({ok:false});
+    const id=z.coerce.number().int().positive().safeParse((req.params as {id:string}).id);
+    if(!id.success)return reply.code(400).send({ok:false});
+    const manage=user.actualRole==='rektor'||(user.actualRole==='admin'&&user.permissions.has('structure.manage'));
+    const row=(await query('SELECT p.mime_type,p.image_data FROM org_contest_photos p JOIN org_contests c ON c.id=p.contest_id WHERE p.id=$1 AND (c.published OR $2::boolean)',[id.data,manage])).rows[0];
+    if(!row)return reply.code(404).send({ok:false});
+    return reply.header('Cache-Control','private, no-store').header('X-Content-Type-Options','nosniff').type(row.mime_type).send(row.image_data);
   });
 }
