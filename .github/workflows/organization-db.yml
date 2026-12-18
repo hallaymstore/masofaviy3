@@ -44,13 +44,15 @@ jobs:
           const client = new pg.Client({connectionString:process.env.DATABASE_URL});
           await client.connect();
           try {
-            const names=['org_staff_delegations','org_tutor_groups','org_work_tasks','org_task_events','org_work_zones','org_work_checkins','org_absence_requests','org_contests','org_contest_entries'];
+            const names=['org_staff_delegations','org_tutor_groups','org_work_tasks','org_task_events','org_work_zones','org_work_checkins','org_absence_requests','org_contests','org_contest_entries','org_reporting_lines','org_appeals','org_appeal_events','org_appeal_deadline_policy','org_appeal_attachments','org_contest_photos'];
             for(const name of names){
               const result=await client.query('SELECT to_regclass($1) AS relation',[name]);
               assert.ok(result.rows[0].relation,name);
             }
             const result=await client.query("SELECT count(*)::int AS n FROM schema_migrations WHERE version='20261218_organization_workflow.sql'");
             assert.equal(result.rows[0].n,1);
-            console.log('All nine organization tables verified; migration recorded once.');
+            const columns=await client.query("SELECT table_name,column_name FROM information_schema.columns WHERE table_schema='public' AND ((table_name='org_work_tasks' AND column_name='priority') OR (table_name='org_appeals' AND column_name='due_at'))");
+            assert.equal(columns.rowCount,2);
+            console.log('All organization tables and required columns verified.');
           } finally { await client.end(); }
           JS
