@@ -355,7 +355,7 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
     const bodyHtml=`<div class="hero-banner"><div><h2>Tashkilot markazi</h2><p class="section-sub">Topshiriqlar va universitet tanlovlari</p></div></div>
       ${student?'':`<div class="item-grid"><div class="item-card"><div class="item-title">Vakolatdagi xodimlar</div><h2>${ids.length}</h2></div><div class="item-card"><div class="item-title">So‘nggi topshiriqlar</div><h2>${tasks.length}</h2></div></div>
       <h3>Topshiriqlar</h3>${names.length?`<form class="card" method="post" action="${bp}/organization/task-create"><h3>Yangi topshiriq</h3><input type="hidden" name="_csrf" value="${esc(user.csrfToken)}"><div class="field"><label for="org-assignee">Ijrochi</label><select id="org-assignee" name="assigneeId" required>${names.map(n=>`<option value="${esc(n.id)}">${esc(n.full_name)}</option>`).join('')}</select></div><div class="field"><label for="org-title">Topshiriq nomi</label><input id="org-title" name="title" maxlength="200" required></div><div class="field"><label for="org-desc">Tavsif</label><textarea id="org-desc" name="description" maxlength="10000"></textarea></div><div class="field"><label for="org-priority">Muhimlik darajasi</label><select id="org-priority" name="priority"><option value="normal">Oddiy</option><option value="important">Muhim</option><option value="urgent">Shoshilinch</option></select></div><div class="field"><label for="org-due">Bajarish muddati (Toshkent vaqti)</label><input id="org-due" name="dueLocal" type="datetime-local" required></div><button class="btn btn-primary" type="submit">Biriktirish</button></form>`:''}<div class="item-grid">${tasks.map(taskCard).join('')||'<p>Topshiriqlar mavjud emas.</p>'}</div>`}
-      <h3>Tanlovlar</h3><div class="item-grid">${contests.map(t=>`<div class="item-card"><div class="item-title">${esc(t.title)}</div><p>${esc(t.description)}</p><div class="item-meta">Ro‘yxatdan o‘tish: ${esc(new Date(t.registration_until).toLocaleDateString('uz-UZ',{timeZone:'Asia/Tashkent'}))}</div></div>`).join('')||'<p>Hozircha e’lon qilingan tanlovlar yo‘q.</p>'}</div>
+      <a class="btn btn-primary" href="${bp}/organization/appeals">Elektron murojaatlar</a><h3>Tanlovlar</h3><div class="item-grid">${contests.map(t=>`<div class="item-card"><div class="item-title">${esc(t.title)}</div><p>${esc(t.description)}</p><div class="item-meta">Ro‘yxatdan o‘tish: ${esc(new Date(t.registration_until).toLocaleDateString('uz-UZ',{timeZone:'Asia/Tashkent'}))}</div></div>`).join('')||'<p>Hozircha e’lon qilingan tanlovlar yo‘q.</p>'}</div>
       <a class="btn" href="${bp}/">Bosh sahifa</a>`;
     return reply.type('text/html; charset=utf-8').send(renderAppShell({user,activeKey:'organization',title:'Tashkilot markazi',bodyHtml}));
   });
@@ -432,6 +432,7 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
       await c.query("INSERT INTO org_appeal_events(appeal_id,actor_id,to_handler_id,action) VALUES($1,$2,$3,'created')",[a.id,user.id,tutors[0].id]);
       return a;
     });
+    if(result&&req.headers['content-type']?.startsWith('application/x-www-form-urlencoded'))return reply.code(303).redirect(config.basePath+'/organization/appeals');
     return reply.code(result?201:409).send({ok:!!result,appeal:result,message:result?undefined:'Guruhga bitta faol tyutor biriktirilishi kerak'});
   });
   app.get('/api/organization/appeals',async(req,reply)=>{
@@ -470,6 +471,7 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
       await c.query('INSERT INTO org_appeal_events(appeal_id,actor_id,from_handler_id,to_handler_id,action,note) VALUES($1,$2,$3,$4,$5,$6)',[id.data,user.id,a.handler_id,handler,action,note]);
       return 200;
     });
+    if(result===200&&req.headers['content-type']?.startsWith('application/x-www-form-urlencoded'))return reply.code(303).redirect(config.basePath+'/organization/appeals');
     return reply.code(result).send({ok:result===200});
   });
 
@@ -514,5 +516,33 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
     const events=await query(`SELECT e.id,e.action,e.note,e.created_at,u.full_name AS actor_name,h.full_name AS recipient_name
       FROM org_appeal_events e JOIN users u ON u.id=e.actor_id LEFT JOIN users h ON h.id=e.to_handler_id WHERE e.appeal_id=$1 ORDER BY e.id`,[id.data]);
     return {ok:true,events:events.rows};
+  });
+
+  app.get('/organization/appeals',async(req,reply)=>{
+    const user=await requireAuth(req,reply);if(!user)return;
+    if(user.isPreviewRole)return reply.code(403).send('Ruxsat yo‘q');
+    const bp=config.basePath;
+    const student=user.primaryRole==='talaba';
+    const ids=student?[]:(await staffScope(user)).map(r=>r.id);
+    const rows=(await query(`SELECT a.*,u.full_name AS applicant_name,h.full_name AS handler_name,
+      (SELECT e.note FROM org_appeal_events e WHERE e.appeal_id=a.id AND e.action='resolved' ORDER BY e.id DESC LIMIT 1) AS resolution
+      FROM org_appeals a JOIN users u ON u.id=a.applicant_id LEFT JOIN users h ON h.id=a.handler_id
+      WHERE a.applicant_id=$1 OR a.handler_id=$1 OR (NOT a.confidential AND a.handler_id=ANY($2::bigint[]))
+      ORDER BY CASE WHEN a.status='resolved' THEN 1 ELSE 0 END,a.updated_at DESC LIMIT 200`,[user.id,ids])).rows;
+    const csrf=`<input type="hidden" name="_csrf" value="${esc(user.csrfToken)}">`;
+    const labels:Record<string,string>={pending:'Yangi',in_review:'Ko‘rib chiqilmoqda',resolved:'Hal etilgan',reopened:'Qayta ochilgan'};
+    const categories:Record<string,string>={application:'Ariza',complaint:'Shikoyat',suggestion:'Taklif',other:'Boshqa'};
+    const cards=rows.map(a=>{
+      const form=(action:string,label:string,placeholder?:string)=>`<form method="post" action="${bp}/api/organization/appeals/${esc(a.id)}/transition">${csrf}<input type="hidden" name="action" value="${action}">${placeholder?`<textarea name="note" required maxlength="20000" placeholder="${esc(placeholder)}"></textarea>`:''}<button class="btn" type="submit">${label}</button></form>`;
+      const handler=String(a.handler_id)===String(user.id);
+      return `<div class="item-card"><div class="item-title">#${esc(a.id)} · ${esc(a.title)}</div><span class="badge">${esc(labels[a.status]??a.status)}</span><div class="item-meta">${esc(categories[a.category]??a.category)} · ${esc(a.applicant_name)} → ${esc(a.handler_name??'')}</div><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(a.body)}</p>
+      ${a.resolution?`<p><strong>Yakuniy javob:</strong> ${esc(a.resolution)}</p>`:''}
+      ${handler&&a.status!=='resolved'?(a.status==='pending'?form('accepted','Qabul qilish'):'')+form('resolved','Hal etish','Yakuniy javob')+form('escalated','Yuqori rahbarga yuborish','Yo‘naltirish sababi'):''}
+      ${String(a.applicant_id)===String(user.id)&&a.status==='resolved'?form('reopened','Qayta ochish','Qoniqmaslik sababi'):''}</div>`;
+    }).join('');
+    const bodyHtml=`<div class="hero-banner"><div><h2>Elektron murojaatlar</h2><p class="section-sub">Ariza, shikoyat va takliflar</p></div></div>
+      ${student?`<form class="card" method="post" action="${bp}/api/organization/appeals">${csrf}<h3>Yangi murojaat</h3><label for="appeal-category">Murojaat turi</label><select id="appeal-category" name="category"><option value="application">Ariza</option><option value="complaint">Shikoyat</option><option value="suggestion">Taklif</option><option value="other">Boshqa</option></select><label for="appeal-title">Mavzu</label><input id="appeal-title" name="title" required minlength="3" maxlength="200"><label for="appeal-body">Murojaat matni</label><textarea id="appeal-body" name="body" required minlength="5" maxlength="20000"></textarea><p>Qabul qiluvchi: guruhingizga biriktirilgan tyutor.</p><button class="btn btn-primary" type="submit">Yuborish</button></form>`:''}
+      <h3>Murojaatlar</h3><div class="item-grid">${cards||'<p>Hozircha murojaatlar mavjud emas.</p>'}</div><a class="btn" href="${bp}/organization">Tashkilot markazi</a>`;
+    return reply.header('Cache-Control','no-store').type('text/html; charset=utf-8').send(renderAppShell({user,activeKey:'organization',title:'Elektron murojaatlar',bodyHtml}));
   });
 }
