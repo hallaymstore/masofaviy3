@@ -3,7 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requireAuth, verifyCsrf, type AuthUser } from '../auth/session.js';
 import { query, withTransaction } from '../db/pool.js';
-import { canViewStaff, type OrganizationMember } from './organization-scope.js';
+import { canViewStaff, canAssignStaff, type OrganizationMember } from './organization-scope.js';
 
 async function staffScope(user: AuthUser): Promise<OrganizationMember[]> {
   if (user.isPreviewRole || user.primaryRole === 'talaba') return [];
@@ -48,7 +48,7 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
     if(user.isPreviewRole || !verifyCsrf(req,user))return reply.code(403).send({ok:false});
     const p=taskInput.safeParse(req.body); if(!p.success)return reply.code(400).send({ok:false,message:'Topshiriq ma’lumotlari noto‘g‘ri'});
     const d=p.data;
-    if(String(d.assigneeId)===String(user.id) || !(await staffScope(user)).some(r=>r.id===d.assigneeId))return reply.code(403).send({ok:false,message:'Xodim sizga biriktirilmagan'});
+    if(String(d.assigneeId)===String(user.id) || !(await staffScope(user)).some(r=>r.id===d.assigneeId&&canAssignStaff(user,r)))return reply.code(403).send({ok:false,message:'Xodim sizga biriktirilmagan'});
     const task=await withTransaction(async c=>{
       const r=await c.query(`INSERT INTO org_work_tasks(creator_id,assignee_id,title,description,category,due_at)
         VALUES($1,$2,$3,$4,$5,$6) RETURNING *`,[user.id,d.assigneeId,d.title,d.description,d.category,d.dueAt??null]);
@@ -213,7 +213,7 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
     const id=z.coerce.number().int().positive().safeParse((req.params as {id:string}).id);
     const p=z.object({status:z.enum(['approved','rejected']),note:z.string().trim().min(1).max(4000)}).safeParse(req.body);
     if(!id.success||!p.success)return reply.code(400).send({ok:false});
-    const ids=(await staffScope(user)).map(r=>r.id).filter(i=>String(i)!==String(user.id));
+    const ids=(await staffScope(user)).filter(r=>canAssignStaff(user,r)).map(r=>r.id);
     const r=await query(`UPDATE org_absence_requests SET status=$2,review_note=$3,reviewer_id=$4,reviewed_at=now()
       WHERE id=$1 AND status='pending' AND user_id=ANY($5::bigint[]) RETURNING id,status`,[id.data,p.data.status,p.data.note,user.id,ids]);
     return reply.code(r.rowCount?200:404).send({ok:!!r.rowCount,absence:r.rows[0]});
@@ -237,7 +237,7 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
     const p=z.object({tutorId:z.coerce.number().int().positive(),groupId:z.coerce.number().int().positive(),assigned:z.boolean().default(true)}).safeParse(req.body);
     if(!p.success)return reply.code(400).send({ok:false});
     const d=p.data;
-    if(!(await staffScope(user)).some(r=>r.id===d.tutorId&&r.role==='tyutor'))return reply.code(403).send({ok:false});
+    if(!(await staffScope(user)).some(r=>r.id===d.tutorId&&r.role==='tyutor'&&canAssignStaff(user,r)))return reply.code(403).send({ok:false});
     const group=await query('SELECT id FROM groups WHERE id=$1 AND is_active AND ($2::boolean OR faculty_id=$3)',[d.groupId,user.actualRole!=='dekan',user.facultyId??null]);
     if(!group.rowCount)return reply.code(403).send({ok:false});
     if(d.assigned)await query('INSERT INTO org_tutor_groups(tutor_id,group_id) VALUES($1,$2) ON CONFLICT DO NOTHING',[d.tutorId,d.groupId]);
@@ -295,7 +295,7 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
     const p=taskInput.safeParse(req.body);
     if(!id.success||!p.success)return reply.code(400).send({ok:false});
     const d=p.data;
-    if(String(d.assigneeId)===String(user.id)||!(await staffScope(user)).some(r=>r.id===d.assigneeId))return reply.code(403).send({ok:false});
+    if(String(d.assigneeId)===String(user.id)||!(await staffScope(user)).some(r=>r.id===d.assigneeId&&canAssignStaff(user,r)))return reply.code(403).send({ok:false});
     const result=await withTransaction(async c=>{
       const parent=(await c.query('SELECT * FROM org_work_tasks WHERE id=$1 FOR UPDATE',[id.data])).rows[0];
       if(!parent||String(parent.assignee_id)!==String(user.id)||!['assigned','in_progress','returned'].includes(parent.status))return null;
