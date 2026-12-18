@@ -769,4 +769,25 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
     if(!result.rowCount)return reply.code(404).send({ok:false});
     return reply.code(303).redirect(config.basePath+'/organization/monitoring');
   });
+
+  app.get('/organization/reports',async(req,reply)=>{
+    const user=await requireAuth(req,reply);if(!user)return;
+    if(user.isPreviewRole||user.primaryRole==='talaba')return reply.code(403).send('Ruxsat yo‘q');
+    const p=z.object({period:z.enum(['day','week','month','quarter','year']).default('month'),from:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).default('2026-01-01'),to:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).default(new Date().toISOString().slice(0,10))}).safeParse(req.query);
+    if(!p.success)return reply.code(400).send('Sanalar noto‘g‘ri');
+    const {period,from,to}=p.data;
+    const start=Date.parse(from+'T00:00:00+05:00'),end=Date.parse(to+'T00:00:00+05:00')+86400000;
+    if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start||end-start>3660*86400000)return reply.code(400).send('Davr noto‘g‘ri');
+    const ids=(await staffScope(user)).map(m=>m.id);
+    const rows=(await query(`SELECT to_char(date_trunc($1,t.created_at AT TIME ZONE 'Asia/Tashkent'),'YYYY-MM-DD') AS period,
+      count(*)::int AS total,count(*) FILTER(WHERE t.status='approved')::int AS approved,
+      count(*) FILTER(WHERE t.status='submitted')::int AS submitted,
+      count(*) FILTER(WHERE t.status='returned')::int AS returned,
+      count(*) FILTER(WHERE t.due_at<now() AND t.status NOT IN ('approved','cancelled'))::int AS overdue
+      FROM org_work_tasks t WHERE t.created_at >= $2::timestamptz AND t.created_at < $3::timestamptz
+      AND (t.creator_id=$4 OR t.assignee_id=$4 OR t.assignee_id=ANY($5::bigint[])) GROUP BY 1 ORDER BY 1`,[period,new Date(start).toISOString(),new Date(end).toISOString(),user.id,ids])).rows;
+    const periods:Record<string,string>={day:'Kunlik',week:'Haftalik',month:'Oylik',quarter:'Choraklik',year:'Yillik'};
+    const bodyHtml=`<div class="hero-banner"><h2>Topshiriqlar hisoboti</h2><p>Yaratilgan sana bo‘yicha guruhlangan joriy holatlar</p></div><form class="card" method="get"><label>Davr<select name="period">${Object.entries(periods).map(([k,v])=>`<option value="${k}" ${k===period?'selected':''}>${v}</option>`).join('')}</select></label><label>Dan<input type="date" name="from" value="${esc(from)}"></label><label>Gacha<input type="date" name="to" value="${esc(to)}"></label><button class="btn">Hisoblash</button></form><div class="card" style="overflow-x:auto"><table><thead><tr><th>Davr</th><th>Jami</th><th>Tasdiqlangan</th><th>Tekshiruvda</th><th>Qaytarilgan</th><th>Muddati o‘tgan</th></tr></thead><tbody>${rows.map(r=>'<tr>'+[r.period,r.total,r.approved,r.submitted,r.returned,r.overdue].map(v=>'<td>'+esc(String(v))+'</td>').join('')+'</tr>').join('')}</tbody></table><a class="btn" href="${config.basePath}/api/organization/tasks/export.xlsx?from=${encodeURIComponent(new Date(start).toISOString())}&amp;to=${encodeURIComponent(new Date(end).toISOString())}">Excel yuklash</a></div>`;
+    return reply.header('Cache-Control','no-store').type('text/html; charset=utf-8').send(renderAppShell({user,activeKey:'reports',title:'Topshiriqlar hisoboti',bodyHtml}));
+  });
 }
