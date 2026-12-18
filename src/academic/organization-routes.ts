@@ -75,6 +75,10 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
         action==='approve'&&t.status==='submitted'?'approved':
         action==='return'&&t.status==='submitted'?'returned':null;
       if(!next)return 409;
+      if(action==='submit'||action==='approve'){
+        const pending=await c.query("SELECT 1 FROM org_work_tasks WHERE parent_id=$1 AND status NOT IN ('approved','cancelled') LIMIT 1",[id.data]);
+        if(pending.rowCount)return 409;
+      }
       await c.query('UPDATE org_work_tasks SET status=$2,updated_at=now() WHERE id=$1',[id.data,next]);
       await c.query('INSERT INTO org_task_events(task_id,actor_id,action,note) VALUES($1,$2,$3,$4)',[id.data,user.id,next,note]);
       return 200;
@@ -282,5 +286,39 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
     const buffer=await wb.xlsx.writeBuffer();
     return reply.header('Cache-Control','no-store').header('Content-Disposition','attachment; filename="topshiriqlar.xlsx"')
       .type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(Buffer.from(buffer));
+  });
+
+  app.post('/api/organization/tasks/:id/delegate',async(req,reply)=>{
+    const user=await requireAuth(req,reply); if(!user)return;
+    if(user.isPreviewRole||!verifyCsrf(req,user))return reply.code(403).send({ok:false});
+    const id=z.coerce.number().int().positive().safeParse((req.params as {id:string}).id);
+    const p=taskInput.safeParse(req.body);
+    if(!id.success||!p.success)return reply.code(400).send({ok:false});
+    const d=p.data;
+    if(String(d.assigneeId)===String(user.id)||!(await staffScope(user)).some(r=>r.id===d.assigneeId))return reply.code(403).send({ok:false});
+    const result=await withTransaction(async c=>{
+      const parent=(await c.query('SELECT * FROM org_work_tasks WHERE id=$1 FOR UPDATE',[id.data])).rows[0];
+      if(!parent||String(parent.assignee_id)!==String(user.id)||!['assigned','in_progress','returned'].includes(parent.status))return null;
+      const due=d.dueAt??parent.due_at??null;
+      if(parent.due_at&&due&&new Date(due).getTime()>new Date(parent.due_at).getTime())return null;
+      const child=(await c.query(`INSERT INTO org_work_tasks(parent_id,creator_id,assignee_id,title,description,category,due_at)
+        VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *`,[id.data,user.id,d.assigneeId,d.title,d.description,d.category,due])).rows[0];
+      await c.query('INSERT INTO org_task_events(task_id,actor_id,action,note) VALUES($1,$2,$3,$4),($5,$2,$6,$7)',
+        [child.id,user.id,'assigned','',id.data,'delegated',String(child.id)]);
+      return child;
+    });
+    return reply.code(result?201:409).send({ok:!!result,task:result});
+  });
+  app.get('/api/organization/tasks/:id/history',async(req,reply)=>{
+    const user=await requireAuth(req,reply); if(!user)return;
+    if(user.isPreviewRole||user.primaryRole==='talaba')return reply.code(403).send({ok:false});
+    const id=z.coerce.number().int().positive().safeParse((req.params as {id:string}).id);
+    if(!id.success)return reply.code(400).send({ok:false});
+    const ids=(await staffScope(user)).map(r=>r.id);
+    const task=await query('SELECT id FROM org_work_tasks WHERE id=$1 AND (creator_id=$2 OR assignee_id=$2 OR assignee_id=ANY($3::bigint[]))',[id.data,user.id,ids]);
+    if(!task.rowCount)return reply.code(404).send({ok:false});
+    const events=await query(`SELECT e.id,e.action,e.note,e.created_at,u.full_name AS actor_name
+      FROM org_task_events e JOIN users u ON u.id=e.actor_id WHERE e.task_id=$1 ORDER BY e.created_at,e.id`,[id.data]);
+    return {ok:true,events:events.rows};
   });
 }
