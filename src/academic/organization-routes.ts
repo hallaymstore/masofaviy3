@@ -511,6 +511,7 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
       await c.query('INSERT INTO org_reporting_lines(staff_id,manager_id) VALUES($1,$2) ON CONFLICT(staff_id) DO UPDATE SET manager_id=EXCLUDED.manager_id',[staffId,managerId]);
       return 200;
     });
+    if(result===200&&String(req.headers['content-type']).startsWith('application/x-www-form-urlencoded'))return reply.code(303).redirect(config.basePath+'/organization/monitoring');
     return reply.code(result).send({ok:result===200});
   });
   app.get('/api/organization/appeals/:id/history',async(req,reply)=>{
@@ -626,13 +627,17 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
       WHERE c.user_id=ANY($1::bigint[]) AND c.created_at>=date_trunc('day',now() AT TIME ZONE 'Asia/Tashkent') AT TIME ZONE 'Asia/Tashkent' ORDER BY c.user_id,c.created_at DESC,c.id DESC`,[ids]),
       query(`SELECT u.full_name AS staff,m.full_name AS manager FROM org_reporting_lines l JOIN users u ON u.id=l.staff_id JOIN users m ON m.id=l.manager_id WHERE l.staff_id=ANY($1::bigint[]) ORDER BY u.full_name`,[ids])
     ]);
+    const csrf=esc(user.csrfToken);
+    const canManage=user.primaryRole==='rektor'||(user.primaryRole==='admin'&&user.permissions.has('users.manage'));
+    const options=members.map(m=>'<option value="'+esc(m.id)+'">'+esc((m as unknown as {fullName:string}).fullName)+' · '+esc(m.role)+'</option>').join('');
+    const reportingForm=canManage?`<form method="post" action="${bp}/api/organization/reporting-lines"><input type="hidden" name="_csrf" value="${csrf}"><label>Xodim<select name="staffId" required>${options}</select></label><label>Bevosita rahbar<select name="managerId" required>${options}</select></label><button class="btn" type="submit">Biriktirish</button></form>`:'';
     const latest=new Map(checkins.rows.map(c=>[String(c.user_id),c]));
     const statuses:Record<string,string>={inside:'Hudud ichida',outside:'Hudud tashqarisida',unknown:'Aniqlanmagan'};
     const table=(headers:string[],rows:unknown[][])=>'<div style="overflow-x:auto"><table><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(v=>'<td>'+esc(String(v??'—'))+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
     const bodyHtml=`<div class="hero-banner"><div><h2>Tashkilot monitoringi</h2><p>Vakolatingiz doirasidagi xodimlar va darslar</p></div></div>
-      <div class="card"><h3>Bugungi joylashuv qaydlari</h3><p>Qayd mavjud emasligi ishga kelmaganlikni anglatmaydi.</p>${table(['Xodim','Holat','Hudud','Qayd vaqti'],members.map(m=>{const c=latest.get(String(m.id));return [(m as unknown as {fullName:string}).fullName,statuses[c?.status]??'Qayd yo‘q',c?.zone_name,c?new Date(c.created_at).toLocaleString('uz-UZ',{timeZone:'Asia/Tashkent'}):'—'];}))}</div>
+      <div class="card"><h3>Bugungi joylashuv qaydlari</h3><form id="org-checkin" data-endpoint="${bp}/api/organization/checkin"><input type="hidden" name="_csrf" value="${csrf}"><label><input type="checkbox" required> Joylashuvimni bir martalik tekshirishga roziman</label><button class="btn" type="submit">Joylashuvni tasdiqlash</button><p role="status"></p></form><script defer src="${bp}/public/org-checkin.js"></script><p>Qayd mavjud emasligi ishga kelmaganlikni anglatmaydi.</p>${table(['Xodim','Holat','Hudud','Qayd vaqti'],members.map(m=>{const c=latest.get(String(m.id));return [(m as unknown as {fullName:string}).fullName,statuses[c?.status]??'Qayd yo‘q',c?.zone_name,c?new Date(c.created_at).toLocaleString('uz-UZ',{timeZone:'Asia/Tashkent'}):'—'];}))}</div>
       <div class="card"><h3>Umumiy dars jadvali</h3><p>Ko‘pi bilan 2000 ta faol jadval yozuvi.</p>${table(['Hafta kuni','Boshlanish','Tugash','O‘qituvchi','Guruh','Fan','Xona'],schedule.rows.map(x=>[x.weekday,x.starts,x.ends,x.teacher,x.group_name,x.subject,x.room]))}</div>
-      <div class="card"><h3>Subordinatsiya</h3>${table(['Xodim','Bevosita rahbar'],lines.rows.map(x=>[x.staff,x.manager]))}</div><a class="btn" href="${bp}/organization">Tashkilot markazi</a>`;
+      <div class="card"><h3>Subordinatsiya</h3>${reportingForm}${table(['Xodim','Bevosita rahbar'],lines.rows.map(x=>[x.staff,x.manager]))}</div><a class="btn" href="${bp}/organization">Tashkilot markazi</a>`;
     return reply.header('Cache-Control','no-store').type('text/html; charset=utf-8').send(renderAppShell({user,activeKey:'monitoring',title:'Tashkilot monitoringi',bodyHtml}));
   });
 }
