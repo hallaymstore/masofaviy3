@@ -823,4 +823,22 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
     if(!row)return reply.code(404).send({ok:false});
     return reply.header('Cache-Control','private, no-store').header('X-Content-Type-Options','nosniff').type(row.mime_type).send(row.image_data);
   });
+
+  app.get('/organization/notifications',async(req,reply)=>{
+    const user=await requireAuth(req,reply);if(!user)return;
+    if(user.isPreviewRole||user.actualRole!==user.primaryRole)return reply.code(403).send('Ruxsat yo‘q');
+    const student=user.primaryRole==='talaba',bp=config.basePath;
+    const reviewIds=student?[]:(await staffScope(user)).filter(m=>canAssignStaff(user,m)).map(m=>m.id);
+    const [tasks,appeals,absences]=await Promise.all([
+      student?Promise.resolve({rows:[]}):query(`SELECT id,title,status,due_at,assignee_id,creator_id FROM org_work_tasks
+        WHERE (assignee_id=$1 AND status IN ('assigned','in_progress','returned')) OR (creator_id=$1 AND status='submitted')
+        ORDER BY due_at ASC NULLS LAST LIMIT 100`,[user.id]),
+      query(`SELECT id,title,status,due_at,handler_id FROM org_appeals WHERE (handler_id=$1 AND status IN ('pending','in_review','reopened')) OR (applicant_id=$1 AND status='resolved') ORDER BY updated_at DESC LIMIT 100`,[user.id]),
+      student?Promise.resolve({rows:[]}):query(`SELECT a.id,a.status,u.full_name FROM org_absence_requests a JOIN users u ON u.id=a.user_id WHERE (a.user_id=$1 AND a.status IN ('approved','rejected')) OR (a.user_id=ANY($2::bigint[]) AND a.status='pending') ORDER BY a.created_at DESC LIMIT 100`,[user.id,reviewIds])
+    ]);
+    const item=(title:unknown,detail:string,url:string)=>`<div class="item-card"><h3>${esc(String(title))}</h3><p>${esc(detail)}</p><a class="btn" href="${bp}${url}">Ko‘rish</a></div>`;
+    const deadline=(v:unknown)=>v&&Date.parse(String(v))<Date.now()?' · Muddati o‘tgan':v&&Date.parse(String(v))-Date.now()<86400000?' · 24 soatdan kam qoldi':'';
+    const bodyHtml=`<div class="hero-banner"><h2>Bildirishnomalar</h2><p>Joriy vazifalar va qarorlar · har ochilganda yangilanadi</p></div><h3>Topshiriqlar (${tasks.rows.length})</h3><div class="item-grid">${tasks.rows.map(t=>item(t.title,(t.status==='submitted'?'Tekshirish kerak':t.status==='returned'?'Qayta ishlash kerak':'Bajarish kerak')+deadline(t.due_at),'/organization')).join('')||'<p>Faol bildirishnoma yo‘q.</p>'}</div><h3>Murojaatlar (${appeals.rows.length})</h3><div class="item-grid">${appeals.rows.map(a=>item(a.title,(a.status==='resolved'?'Javob berildi':'Ko‘rib chiqish kerak')+(a.status==='resolved'?'':deadline(a.due_at)),'/organization/appeals')).join('')||'<p>Faol bildirishnoma yo‘q.</p>'}</div><h3>Arizalar (${absences.rows.length})</h3><div class="item-grid">${absences.rows.map(a=>item(a.full_name,a.status==='pending'?'Arizani ko‘rib chiqish kerak':a.status==='approved'?'Ariza tasdiqlandi':'Ariza rad etildi','/organization/absences')).join('')||'<p>Faol bildirishnoma yo‘q.</p>'}</div>`;
+    return reply.header('Cache-Control','no-store').type('text/html; charset=utf-8').send(renderAppShell({user,activeKey:'notifications',title:'Bildirishnomalar',bodyHtml}));
+  });
 }
