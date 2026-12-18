@@ -472,4 +472,47 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
     });
     return reply.code(result).send({ok:result===200});
   });
+
+  app.get('/api/organization/reporting-lines',async(req,reply)=>{
+    const user=await requireAuth(req,reply);if(!user)return;
+    if(user.isPreviewRole||user.primaryRole==='talaba')return reply.code(403).send({ok:false});
+    const ids=(await staffScope(user)).map(r=>r.id);
+    const rows=await query(`SELECT l.staff_id,l.manager_id,s.full_name AS staff_name,m.full_name AS manager_name
+      FROM org_reporting_lines l JOIN users s ON s.id=l.staff_id JOIN users m ON m.id=l.manager_id
+      WHERE l.staff_id=ANY($1::bigint[]) OR l.staff_id=$2 ORDER BY s.full_name`,[ids,user.id]);
+    return {ok:true,lines:rows.rows};
+  });
+  app.post('/api/organization/reporting-lines',async(req,reply)=>{
+    const user=await requireAuth(req,reply);if(!user)return;
+    if(user.isPreviewRole||!verifyCsrf(req,user)||!(user.primaryRole==='rektor'||(user.primaryRole==='admin'&&user.permissions.has('users.manage'))))return reply.code(403).send({ok:false});
+    const p=z.object({staffId:z.coerce.number().int().positive(),managerId:z.coerce.number().int().positive()}).safeParse(req.body);
+    if(!p.success||p.data.staffId===p.data.managerId)return reply.code(400).send({ok:false});
+    const {staffId,managerId}=p.data;
+    const result=await withTransaction(async c=>{
+      await c.query('LOCK TABLE org_reporting_lines IN SHARE ROW EXCLUSIVE MODE');
+      const people=(await c.query("SELECT id,primary_role FROM users WHERE id=ANY($1::bigint[]) AND is_active AND primary_role<>'talaba'",[[staffId,managerId]])).rows;
+      if(people.length!==2)return 404;
+      const staff=people.find(x=>Number(x.id)===staffId);
+      if(staff?.primary_role==='rektor')return 409;
+      const cycle=await c.query(`WITH RECURSIVE ancestors(id) AS (
+        SELECT $1::bigint UNION SELECT l.manager_id FROM org_reporting_lines l JOIN ancestors a ON l.staff_id=a.id
+      ) SELECT 1 FROM ancestors WHERE id=$2 LIMIT 1`,[managerId,staffId]);
+      if(cycle.rowCount)return 409;
+      await c.query('INSERT INTO org_reporting_lines(staff_id,manager_id) VALUES($1,$2) ON CONFLICT(staff_id) DO UPDATE SET manager_id=EXCLUDED.manager_id',[staffId,managerId]);
+      return 200;
+    });
+    return reply.code(result).send({ok:result===200});
+  });
+  app.get('/api/organization/appeals/:id/history',async(req,reply)=>{
+    const user=await requireAuth(req,reply);if(!user)return;
+    if(user.isPreviewRole)return reply.code(403).send({ok:false});
+    const id=z.coerce.number().int().positive().safeParse((req.params as {id:string}).id);
+    if(!id.success)return reply.code(400).send({ok:false});
+    const ids=user.primaryRole==='talaba'?[]:(await staffScope(user)).map(r=>r.id);
+    const allowed=await query('SELECT id FROM org_appeals WHERE id=$1 AND (applicant_id=$2 OR handler_id=$2 OR (NOT confidential AND handler_id=ANY($3::bigint[])))',[id.data,user.id,ids]);
+    if(!allowed.rowCount)return reply.code(404).send({ok:false});
+    const events=await query(`SELECT e.id,e.action,e.note,e.created_at,u.full_name AS actor_name,h.full_name AS recipient_name
+      FROM org_appeal_events e JOIN users u ON u.id=e.actor_id LEFT JOIN users h ON h.id=e.to_handler_id WHERE e.appeal_id=$1 ORDER BY e.id`,[id.data]);
+    return {ok:true,events:events.rows};
+  });
 }
