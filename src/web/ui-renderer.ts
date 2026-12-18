@@ -262,7 +262,8 @@ export function buildNavGroups(user: AuthUser): NavGroup[] {
   }
 
   if (!user.isPreviewRole) {
-    groups[0].items.push({ href: '/organization', label: isStudent ? 'Universitet tanlovlari' : 'Tashkilot markazi', ico: '▦', key: 'organization' });
+    groups[0].items.push({ href: isStudent ? '/organization/contests' : '/organization', label: isStudent ? 'Universitet tanlovlari' : 'Tashkilot markazi', ico: '▦', key: isStudent ? 'contests' : 'organization' });
+    if (!isStudent) groups[0].items.push({ href: '/organization/contests', label: 'Universitet tanlovlari', ico: '☆', key: 'contests' });
     groups[0].items.push({ href: '/organization/appeals', label: 'Elektron murojaatlar', ico: '✉', key: 'appeals' });
     if (!isStudent) groups[0].items.push({ href: '/organization/monitoring', label: 'Tashkilot monitoringi', ico: '▦', key: 'monitoring' });
     if (!isStudent) groups[0].items.push({ href: '/organization/absences', label: 'Ishda bo‘lmaslik arizalari', ico: '◷', key: 'absences' });
