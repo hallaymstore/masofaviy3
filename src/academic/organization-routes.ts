@@ -20,6 +20,15 @@ async function staffScope(user: AuthUser): Promise<OrganizationMember[]> {
   return staff.rows.map(r=>({...r,id:Number(r.id)})).filter(r=>canViewStaff(user,r,{delegatedUserIds,departmentId:teacher.rows[0]?.department_id}));
 }
 
+async function appealScopeIds(user:AuthUser):Promise<number[]> {
+  if(user.isPreviewRole||user.primaryRole==='talaba')return [];
+  const scoped=(await staffScope(user)).map(m=>m.id);
+  const descendants=await query(`WITH RECURSIVE tree(id) AS (
+    SELECT $1::bigint UNION SELECT l.staff_id FROM org_reporting_lines l JOIN tree t ON l.manager_id=t.id
+  ) SELECT t.id FROM tree t JOIN users u ON u.id=t.id WHERE u.is_active AND u.primary_role<>'talaba'`,[user.id]);
+  return [...new Set([...scoped,...descendants.rows.map(r=>Number(r.id))])];
+}
+
 const taskInput = z.object({
   priority:z.enum(['normal','important','urgent']).default('normal'),
   assigneeId:z.coerce.number().int().positive(),
@@ -450,7 +459,7 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
   app.get('/api/organization/appeals',async(req,reply)=>{
     const user=await requireAuth(req,reply);if(!user)return;
     if(user.isPreviewRole)return reply.code(403).send({ok:false});
-    const ids=user.primaryRole==='talaba'?[]:(await staffScope(user)).map(r=>r.id);
+    const ids=await appealScopeIds(user);
     const rows=await query(`SELECT a.*,u.full_name AS applicant_name,h.full_name AS handler_name FROM org_appeals a
       JOIN users u ON u.id=a.applicant_id LEFT JOIN users h ON h.id=a.handler_id
       WHERE a.applicant_id=$1 OR a.handler_id=$1 OR (NOT a.confidential AND a.handler_id=ANY($2::bigint[]))
@@ -523,7 +532,7 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
     if(user.isPreviewRole)return reply.code(403).send({ok:false});
     const id=z.coerce.number().int().positive().safeParse((req.params as {id:string}).id);
     if(!id.success)return reply.code(400).send({ok:false});
-    const ids=user.primaryRole==='talaba'?[]:(await staffScope(user)).map(r=>r.id);
+    const ids=await appealScopeIds(user);
     const allowed=await query('SELECT id FROM org_appeals WHERE id=$1 AND (applicant_id=$2 OR handler_id=$2 OR (NOT confidential AND handler_id=ANY($3::bigint[])))',[id.data,user.id,ids]);
     if(!allowed.rowCount)return reply.code(404).send({ok:false});
     const events=await query(`SELECT e.id,e.action,e.note,e.created_at,u.full_name AS actor_name,h.full_name AS recipient_name
@@ -536,7 +545,7 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
     if(user.isPreviewRole)return reply.code(403).send('Ruxsat yo‘q');
     const bp=config.basePath;
     const student=user.primaryRole==='talaba';
-    const ids=student?[]:(await staffScope(user)).map(r=>r.id);
+    const ids=await appealScopeIds(user);
     const rows=(await query(`SELECT a.*,u.full_name AS applicant_name,h.full_name AS handler_name,
       (SELECT e.note FROM org_appeal_events e WHERE e.appeal_id=a.id AND e.action='resolved' ORDER BY e.id DESC LIMIT 1) AS resolution
       FROM org_appeals a JOIN users u ON u.id=a.applicant_id LEFT JOIN users h ON h.id=a.handler_id
@@ -601,7 +610,7 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
     if(user.isPreviewRole)return reply.code(403).send({ok:false});
     const id=z.coerce.number().int().positive().safeParse((req.params as {id:string}).id);
     if(!id.success)return reply.code(400).send({ok:false});
-    const ids=user.primaryRole==='talaba'?[]:(await staffScope(user)).map(r=>r.id);
+    const ids=await appealScopeIds(user);
     const allowed=await query('SELECT id FROM org_appeals WHERE id=$1 AND (applicant_id=$2 OR handler_id=$2 OR (NOT confidential AND handler_id=ANY($3::bigint[])))',[id.data,user.id,ids]);
     if(!allowed.rowCount)return reply.code(404).send({ok:false});
     const rows=await query('SELECT id,mime_type,created_at,octet_length(image_data) AS size FROM org_appeal_attachments WHERE appeal_id=$1 ORDER BY id',[id.data]);
@@ -612,7 +621,7 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
     if(user.isPreviewRole)return reply.code(403).send({ok:false});
     const id=z.coerce.number().int().positive().safeParse((req.params as {id:string}).id);
     if(!id.success)return reply.code(400).send({ok:false});
-    const ids=user.primaryRole==='talaba'?[]:(await staffScope(user)).map(r=>r.id);
+    const ids=await appealScopeIds(user);
     const row=(await query(`SELECT f.mime_type,f.image_data FROM org_appeal_attachments f JOIN org_appeals a ON a.id=f.appeal_id
       WHERE f.id=$1 AND (a.applicant_id=$2 OR a.handler_id=$2 OR (NOT a.confidential AND a.handler_id=ANY($3::bigint[])))`,[id.data,user.id,ids])).rows[0];
     if(!row)return reply.code(404).send({ok:false});
@@ -676,7 +685,7 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
     const date=(v:unknown)=>esc(new Date(String(v)).toLocaleString('uz-UZ',{timeZone:'Asia/Tashkent'}));
     const bodyHtml=`<div class="hero-banner"><h2>Universitet tanlovlari</h2><p>Tanlovlar, ro‘yxatdan o‘tish va natijalar</p></div>
       ${manage?`<form class="card" method="post" action="${bp}/api/organization/contests">${csrf}<h3>Yangi tanlov</h3><label>Nomi<input name="title" required minlength="3" maxlength="200"></label><label>Tavsif<textarea name="description" required maxlength="20000"></textarea></label><label>Ro‘yxatdan o‘tish muddati<input type="datetime-local" name="registrationUntil" required></label><label>Boshlanish<input type="datetime-local" name="startsAt" required></label><label>Tugash<input type="datetime-local" name="endsAt" required></label><label><input type="checkbox" name="published" value="yes"> E’lon qilish</label><button class="btn btn-primary">Saqlash</button></form>`:''}
-      <div class="item-grid">${rows.map(c=>{const ended=Date.parse(c.ends_at)<=Date.now(),open=c.published&&Date.parse(c.registration_until)>Date.now()&&!ended;return `<div class="item-card"><h3>${esc(c.title)}</h3><span class="badge">${!c.published?'Qoralama':ended?'Yakunlangan':open?'Ro‘yxat ochiq':'Ro‘yxat yopilgan'}</span><p style="white-space:pre-wrap">${esc(c.description)}</p><p>Ro‘yxat muddati: ${date(c.registration_until)}</p><p>Tanlov: ${date(c.starts_at)} — ${date(c.ends_at)}</p>${c.registered?'<p>Ro‘yxatdan o‘tilgan</p>':open&&user.actualRole==='talaba'?`<form method="post" action="${bp}/api/organization/contests/${esc(c.id)}/register">${csrf}<button class="btn btn-primary">Qatnashish</button></form>`:''}${ended&&c.results?`<p>Natijalar: ${esc(c.results)}</p>`:''}${manage?`<p>Ishtirokchilar: ${esc(c.entries)}</p><form method="post" action="${bp}/api/organization/contests/${esc(c.id)}/manage">${csrf}<button class="btn" name="action" value="${c.published?'unpublish':'publish'}">${c.published?'E’lonni yashirish':'E’lon qilish'}</button></form>${ended?`<form method="post" action="${bp}/api/organization/contests/${esc(c.id)}/manage">${csrf}<textarea name="results" required maxlength="20000">${esc(c.results??'')}</textarea><button class="btn" name="action" value="results">Natijalarni saqlash</button></form>`:''}`:''}</div>`;}).join('')||'<p>Tanlovlar mavjud emas.</p>'}</div>`;
+      <div class="item-grid">${rows.map(c=>{const ended=Date.parse(c.ends_at)<=Date.now(),open=c.published&&Date.parse(c.registration_until)>Date.now()&&!ended;return `<div class="item-card"><h3>${esc(c.title)}</h3><span class="badge">${!c.published?'Qoralama':ended?'Yakunlangan':open?'Ro‘yxat ochiq':'Ro‘yxat yopilgan'}</span><p style="white-space:pre-wrap">${esc(c.description)}</p><p>Ro‘yxat muddati: ${date(c.registration_until)}</p><p>Tanlov: ${date(c.starts_at)} — ${date(c.ends_at)}</p>${c.registered?'<p>Ro‘yxatdan o‘tilgan</p>':open&&user.actualRole==='talaba'?`<form method="post" action="${bp}/api/organization/contests/${esc(c.id)}/register">${csrf}<button class="btn btn-primary">Qatnashish</button></form>`:''}${ended&&c.results?`<p>Natijalar: ${esc(c.results)}</p>`:''}${manage?`<p>Ishtirokchilar: ${esc(c.entries)}</p><a class="btn" href="${bp}/api/organization/contests/${esc(c.id)}/entries.xlsx">Excel yuklash</a><form method="post" action="${bp}/api/organization/contests/${esc(c.id)}/manage">${csrf}<button class="btn" name="action" value="${c.published?'unpublish':'publish'}">${c.published?'E’lonni yashirish':'E’lon qilish'}</button></form>${ended?`<form method="post" action="${bp}/api/organization/contests/${esc(c.id)}/manage">${csrf}<textarea name="results" required maxlength="20000">${esc(c.results??'')}</textarea><button class="btn" name="action" value="results">Natijalarni saqlash</button></form>`:''}`:''}</div>`;}).join('')||'<p>Tanlovlar mavjud emas.</p>'}</div>`;
     return reply.header('Cache-Control','no-store').type('text/html; charset=utf-8').send(renderAppShell({user,activeKey:'contests',title:'Universitet tanlovlari',bodyHtml}));
   });
   app.post('/api/organization/contests/:id/manage',async(req,reply)=>{
@@ -690,5 +699,23 @@ export async function registerOrganizationRoutes(app: FastifyInstance): Promise<
     if(!result.rowCount)return reply.code(409).send({ok:false});
     if(String(req.headers['content-type']).startsWith('application/x-www-form-urlencoded'))return reply.code(303).redirect(config.basePath+'/organization/contests');
     return {ok:true};
+  });
+
+  app.get('/api/organization/contests/:id/entries.xlsx',async(req,reply)=>{
+    const user=await requireAuth(req,reply);if(!user)return;
+    if(user.isPreviewRole||!(user.actualRole==='rektor'||(user.actualRole==='admin'&&user.permissions.has('structure.manage'))))return reply.code(403).send({ok:false});
+    const id=z.coerce.number().int().positive().safeParse((req.params as {id:string}).id);
+    if(!id.success)return reply.code(400).send({ok:false});
+    const contest=(await query('SELECT title FROM org_contests WHERE id=$1',[id.data])).rows[0];
+    if(!contest)return reply.code(404).send({ok:false});
+    const rows=(await query(`SELECT u.full_name,g.name AS group_name,e.created_at FROM org_contest_entries e JOIN users u ON u.id=e.user_id LEFT JOIN students s ON s.user_id=u.id LEFT JOIN groups g ON g.id=s.group_id WHERE e.contest_id=$1 ORDER BY e.created_at,u.full_name LIMIT 10001`,[id.data])).rows;
+    if(rows.length>10000)return reply.code(413).send({ok:false});
+    const book=new ExcelJS.Workbook(),sheet=book.addWorksheet('Ishtirokchilar',{views:[{state:'frozen',ySplit:1}]});
+    sheet.columns=[{header:'№',width:8},{header:'F.I.Sh.',width:42},{header:'Guruh',width:22},{header:'Ro‘yxatdan o‘tgan vaqt',width:30}];
+    rows.forEach((r,i)=>sheet.addRow([i+1,String(r.full_name),String(r.group_name??''),new Date(r.created_at).toLocaleString('uz-UZ',{timeZone:'Asia/Tashkent'})]));
+    sheet.getRow(1).font={bold:true,color:{argb:'FFFFFFFF'}};
+    sheet.getRow(1).fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF087F5B'}};
+    sheet.autoFilter='A1:D1';
+    return reply.header('Cache-Control','private, no-store').header('Content-Disposition','attachment; filename="contest-'+id.data+'-entries.xlsx"').type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').send(Buffer.from(await book.xlsx.writeBuffer()));
   });
 }
